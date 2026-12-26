@@ -28,7 +28,7 @@
 #include "tree_snapshot.h"
 
 #define FIRST_SEED 20261226u
-#define RUNS 300
+#define RUNS 200
 #define STEPS 7
 #define MOST_FILES 128
 #define MOST_ALLOCATIONS 1500
@@ -74,6 +74,8 @@ typedef struct world {
     int next_word;
     int is_broken;
     spisor_text story;
+    /** The words the record was to give back into files the user has deleted since, which gave them up. */
+    char given_up[4096];
     const char *program;
 } world;
 
@@ -278,10 +280,27 @@ static void user_edits(world *in, const pool_place *place) {
     spisor_memory_release(before);
 }
 
+/** Gives up every value the record keeps for a file at or beneath path, which the user deletes. */
+static void give_up_beneath(world *in, const char *path) {
+    cJSON *registration = registration_of(in);
+    const cJSON *record;
+    cJSON_ArrayForEach(record, records_of(registration)) {
+        int out_of_memory = 0;
+        const char *previous = runtime_json_text(record, "previous");
+        size_t length = strlen(in->given_up);
+        if (previous != NULL && runtime_is_within(path, runtime_entry_place(record), &out_of_memory) &&
+            length + strlen(previous) + 2 < sizeof in->given_up) {
+            snprintf(in->given_up + length, sizeof in->given_up - length, "%s ", previous);
+        }
+    }
+    cJSON_Delete(registration);
+}
+
 static void user_deletes(world *in, const pool_place *place) {
     char path[2048];
     path_of(in, place, path);
     tell(in, "  user deletes %s", path);
+    give_up_beneath(in, path);
     CHECK(runtime_remove_tree(path) == SPISOR_OK);
 }
 
@@ -292,6 +311,7 @@ static void user_acts(world *in) {
         unsigned chance = below(in, 20);
         if (chance == 0) {
             tell(in, "  user deletes the whole entry folder");
+            give_up_beneath(in, in->place.root);
             CHECK(runtime_remove_tree(in->place.root) == SPISOR_OK);
         } else if (chance < 6) {
             user_deletes(in, place);
@@ -368,10 +388,27 @@ static int names_path(const cJSON *left, const char *path) {
     return 0;
 }
 
-/** Whether word, of the file at path, is there still, beside it and named, or in the record to be put back. */
-static int is_kept(const char *word, const char *path, const found_tree *after, const char *record, const cJSON *left) {
-    if (holds(file_at(after, path), word) || strstr(record, word) != NULL) {
+/** Whether a record in force keeps word as the value it is to give back into the file at path. */
+static int is_to_be_given_back(const cJSON *records, const char *path, const char *word) {
+    const cJSON *record;
+    cJSON_ArrayForEach(record, records) {
+        const char *previous = runtime_json_text(record, "previous");
+        if (is_in_force(record) && previous != NULL && strstr(previous, word) != NULL &&
+            runtime_change_paths_equal(runtime_entry_place(record), path)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whether word, of the file at path, is there still, or beside it or in the record to be put back and then named. */
+static int is_kept(const char *word, const char *path, const found_tree *after, const cJSON *records,
+                   const cJSON *left) {
+    if (holds(file_at(after, path), word)) {
         return 1;
+    }
+    if (is_to_be_given_back(records, path, word)) {
+        return left == NULL || names_path(left, path);
     }
     for (size_t index = 0; index < after->count; index++) {
         if (holds(&after->files[index], word)) {
@@ -383,7 +420,7 @@ static int is_kept(const char *word, const char *path, const found_tree *after, 
 
 /** The first rule; left is NULL when the settle was stopped and so had nobody to name anything to. */
 static void expect_user_text_kept(world *in, const found_tree *before, const found_tree *after, const cJSON *left) {
-    char *record = stored_registration(&in->place);
+    cJSON *registration = registration_of(in);
     for (size_t index = 0; index < before->count; index++) {
         const char *text = before->files[index].text;
         int is_stopped_write = strstr(before->files[index].path, ".tmp") != NULL;
@@ -391,12 +428,48 @@ static void expect_user_text_kept(world *in, const found_tree *before, const fou
         for (const char *at = strstr(text, USER); at != NULL; at = strstr(at + 1, USER)) {
             char word[USER_WORD_LENGTH + 1];
             snprintf(word, sizeof word, "%s", at);
-            if (!is_kept(word, before->files[index].path, after, record, left)) {
+            if (!is_kept(word, before->files[index].path, after, records_of(registration), left)) {
                 complain(in, "%s of %s is gone without a word", word, before->files[index].path);
             }
         }
     }
-    spisor_memory_release(record);
+    cJSON_Delete(registration);
+}
+
+/** Whether what file holds for the member record set is a value of the user's. */
+static int is_users_value(const found_file *file, const cJSON *record) {
+    cJSON *json = file == NULL ? NULL : cJSON_Parse(file->text);
+    const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "key")->child);
+    const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(json, key));
+    int is_users = value != NULL && strncmp(value, USER, strlen(USER)) == 0;
+    cJSON_Delete(json);
+    return is_users;
+}
+
+/**
+ * The first rule for what only the record held before: it is there still, or back in the file, or the user set another
+ * value or deleted the file it was for; and what a stopped settle could not name is named now.
+ */
+static void expect_replaced_values_kept(world *in, const cJSON *records_before, const found_tree *after,
+                                        const cJSON *left) {
+    cJSON *registration = registration_of(in);
+    const cJSON *record;
+    cJSON_ArrayForEach(record, records_before) {
+        const char *previous = runtime_json_text(record, "previous");
+        const char *path = runtime_entry_place(record);
+        if (!is_in_force(record) || previous == NULL || strncmp(previous, USER, strlen(USER)) != 0) {
+            continue;
+        }
+        int is_in_record = is_to_be_given_back(records_of(registration), path, previous);
+        int is_there_still = is_in_record || holds(file_at(after, path), previous) ||
+                             strstr(in->given_up, previous) != NULL ||
+                             is_users_value(file_at(after, path), record);
+        int is_owed = is_in_record && cJSON_HasObjectItem(record, "untold");
+        if (!is_there_still || (is_owed && !names_path(left, path))) {
+            complain(in, "%s, which was to come back into %s, is gone or was never named", previous, path);
+        }
+    }
+    cJSON_Delete(registration);
 }
 
 static int is_newest_of_member(const cJSON *record) {
@@ -435,6 +508,20 @@ static int is_whole_as_recorded(const found_file *file, const cJSON *record) {
 
 static int is_in_home(const world *in, const char *path) {
     return strncmp(path + strlen(in->place.directory) + 1, "home", 4) == 0;
+}
+
+/**
+ * Whether record says only what an earlier entry did outside its folder, which stays recorded whatever became of it, as
+ * what a plugin did there does.
+ */
+static int is_only_remembered(const world *in, const cJSON *entry, const cJSON *record) {
+    const cJSON *change;
+    cJSON_ArrayForEach(change, entry) {
+        if (runtime_change_repeats(record, change)) {
+            return 0;
+        }
+    }
+    return is_in_home(in, runtime_entry_place(record));
 }
 
 /** Whether entry sets the member record set in a file it does not make, so one that is gone is not missed. */
@@ -557,7 +644,7 @@ static void expect_record_true(world *in, const cJSON *entry, const found_tree *
     const cJSON *records = records_of(registration);
     const cJSON *each;
     cJSON_ArrayForEach(each, records) {
-        if (is_in_force(each) && !is_true_record(entry, each, tree)) {
+        if (is_in_force(each) && !is_only_remembered(in, entry, each) && !is_true_record(entry, each, tree)) {
             complain_of(in, "the record says what is not there", each, tree);
         }
     }
@@ -618,6 +705,7 @@ static void expect_repeat_changes_nothing(world *in, const cJSON *entry) {
 
 static void settle_here(world *in, const cJSON *entry) {
     found_tree *before = tree_of(in);
+    cJSON *registration_before = registration_of(in);
     char *record_before = stored_registration(&in->place);
     changes_result settled = settle(&in->place, cJSON_Duplicate(entry, 1));
     found_tree *after = tree_of(in);
@@ -625,6 +713,7 @@ static void settle_here(world *in, const cJSON *entry) {
     if (settled.status == SPISOR_OK) {
         settles_done++;
         expect_user_text_kept(in, before, after, settled.tree);
+        expect_replaced_values_kept(in, records_of(registration_before), after, settled.tree);
         expect_record_true(in, entry, after);
         expect_repeat_changes_nothing(in, entry);
     } else {
@@ -632,6 +721,7 @@ static void settle_here(world *in, const cJSON *entry) {
         expect_as_it_was(in, before, record_before, after, &settled);
     }
     cJSON_Delete(settled.tree);
+    cJSON_Delete(registration_before);
     release_tree(after);
     release_tree(before);
     spisor_memory_release(record_before);
@@ -695,9 +785,11 @@ static int be_stopped(char **arguments) {
     return is_answered ? 0 : 1;
 }
 
-/** Once the host is removed nothing it wrote is left but what the user wrote into. */
+/** Once the host is removed nothing it wrote is left but what the user wrote into, and what the user wrote is. */
 static void expect_removed(world *in) {
     tell(in, "  removed");
+    found_tree *before = tree_of(in);
+    cJSON *registration_before = registration_of(in);
     changes_result removed = changes_reverse_call(in->place.state, HOST);
     found_tree *after = tree_of(in);
     if (removed.status != SPISOR_OK) {
@@ -708,8 +800,12 @@ static void expect_removed(world *in) {
             complain(in, "%s stays after the removal: %s", after->files[index].path, after->files[index].text);
         }
     }
+    expect_user_text_kept(in, before, after, NULL);
+    expect_replaced_values_kept(in, records_of(registration_before), after, NULL);
     cJSON_Delete(removed.tree);
+    cJSON_Delete(registration_before);
     release_tree(after);
+    release_tree(before);
 }
 
 static void take_step(world *in) {

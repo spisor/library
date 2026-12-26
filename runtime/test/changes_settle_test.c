@@ -534,7 +534,9 @@ static void a_folder_that_keeps_a_value_given_back_is_named(void) {
     path_below(place.root, "one/settings.json", settings);
     write_text(settings, "{\"editor\":\"quill\",\"theme\":\"mine\"}");
     add_setting(entry, place.root, "one/settings.json", "theme");
-    settle_whole(&place, entry);
+    changes_result replaced = settle(&place, entry);
+    expect_left(&replaced, "one/settings.json");
+    cJSON_Delete(replaced.tree);
     changes_result settled = settle(&place, entry_of(&place, "later", 0));
     expect_left(&settled, "/one");
     cJSON_Delete(settled.tree);
@@ -599,6 +601,15 @@ static void a_file_keeps_its_rights_and_gets_those_asked_for(void) {
     expect_rights(&place, "hook.sh", 0750);
     settle_whole(&place, entry_with_hook(&place, "two", 0));
     expect_rights(&place, "hook.sh", 0640);
+    CHECK(chmod(hook, 0711) == 0);
+    settle_whole(&place, entry_with_hook(&place, "again", 0));
+    expect_rights(&place, "hook.sh", 0711);
+    write_text(hook, "mine alone");
+    settle_whole(&place, entry_with_hook(&place, "again", 1));
+    CHECK(file_is(place.root, "hook.sh", "mine alone"));
+    CHECK(remove(hook) == 0);
+    settle_whole(&place, entry_with_hook(&place, "two", 0));
+    CHECK(chmod(hook, 0640) == 0);
     settle_whole(&place, entry_with_hook(&place, "two", 1));
     expect_rights(&place, "hook.sh", 0750);
     write_text(hook, "mine");
@@ -728,6 +739,117 @@ static void plugin_writes(const scratch *place, const char *folder, const char *
     cJSON_Delete(changes);
 }
 
+/** The host's plugins record under its id, and the drive a file of theirs is on may not be connected just now. */
+static void what_a_plugin_wrote_is_remembered_while_it_is_out_of_sight(void) {
+    scratch place;
+    char drive[2048];
+    char away[2048];
+    start_scratch(&place, "out-of-sight");
+    path_below(place.home, "drive", drive);
+    path_below(place.home, "away", away);
+    make_folder(drive);
+    settle_whole(&place, earlier_entry(&place));
+    plugin_writes(&place, drive, "plugin.txt");
+    CHECK(rename(drive, away) == 0);
+    settle_whole(&place, later_entry(&place));
+    CHECK(rename(away, drive) == 0);
+    plugin_writes(&place, drive, "plugin.txt");
+    changes_result removed = changes_reverse_call(place.state, HOST);
+    CHECK(removed.status == SPISOR_OK && !is_there(drive, "plugin.txt"));
+    cJSON_Delete(removed.tree);
+    finish_scratch(&place);
+}
+
+static cJSON *entry_setting(const scratch *place, const char *value) {
+    cJSON *entry = cJSON_CreateArray();
+    add_setting(entry, place->home, "settings.json", "editor");
+    cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(entry->child, "value"), value);
+    return entry;
+}
+
+/** Expects entry to name the settings file and the setting whose value it replaced, but never the value. */
+static void expect_replaced(const scratch *place, cJSON *entry) {
+    changes_result settled = settle(place, entry);
+    expect_left(&settled, "home/settings.json");
+    const char *reason = runtime_json_text(cJSON_GetArrayItem(settled.tree, 0), "reason");
+    CHECK(reason != NULL && strstr(reason, "editor") != NULL && strstr(reason, "MINE") == NULL);
+    cJSON_Delete(settled.tree);
+}
+
+static void a_value_that_is_replaced_is_named_once_and_comes_back(void) {
+    for (int is_taken_out = 0; is_taken_out < 2; is_taken_out++) {
+        scratch place;
+        char settings[2048];
+        start_scratch(&place, "replaced");
+        path_below(place.home, "settings.json", settings);
+        settle_whole(&place, entry_setting(&place, "quill"));
+        write_text(settings, "{\"editor\":\"MINE\"}");
+        settle_whole(&place, entry_setting(&place, "quill"));
+        CHECK(file_is(place.home, "settings.json", "{\"editor\":\"MINE\"}"));
+        expect_replaced(&place, entry_setting(&place, "nib"));
+        settle_whole(&place, entry_setting(&place, "nib"));
+        if (is_taken_out) {
+            write_text(settings, "{}");
+            settle_whole(&place, entry_setting(&place, "nib"));
+        }
+        settle_whole(&place, entry_setting(&place, "ink"));
+        changes_result removed = changes_reverse_call(place.state, HOST);
+        CHECK(removed.status == SPISOR_OK && file_is(place.home, "settings.json", "{\"editor\":\"MINE\"}"));
+        cJSON_Delete(removed.tree);
+        finish_scratch(&place);
+    }
+}
+
+static void a_value_of_the_users_is_named_by_the_first_entry_too(void) {
+    scratch place;
+    char settings[2048];
+    start_scratch(&place, "replaced-first");
+    path_below(place.home, "settings.json", settings);
+    write_text(settings, "{\"editor\":\"MINE\"}");
+    expect_replaced(&place, entry_setting(&place, "quill"));
+    finish_scratch(&place);
+}
+
+static void a_removal_leaves_and_names_a_file_the_user_changed(void) {
+    scratch place;
+    char hook[2048];
+    start_scratch(&place, "removal");
+    settle_whole(&place, earlier_entry(&place));
+    path_below(place.root, "hook.txt", hook);
+    write_text(hook, "mine");
+    changes_result removed = changes_reverse_call(place.state, HOST);
+    CHECK(removed.status == SPISOR_OK);
+    const cJSON *drifted = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(removed.tree, "drifted"), 0);
+    CHECK(drifted != NULL && strstr(runtime_json_text(drifted, "detail"), "hook.txt") != NULL);
+    cJSON_Delete(removed.tree);
+    CHECK(file_is(place.root, "hook.txt", "mine") && !is_there(place.root, "commands"));
+    finish_scratch(&place);
+}
+
+static cJSON *entry_with_member_in_member(const scratch *place, int has_outer, int has_inner) {
+    cJSON *entry = cJSON_CreateArray();
+    if (has_outer) {
+        add_setting(entry, place->root, TABLE_PATH, "outer");
+    }
+    if (has_inner) {
+        add_setting(entry, place->root, TABLE_PATH, "outer");
+        cJSON *inner = cJSON_GetArrayItem(entry, cJSON_GetArraySize(entry) - 1);
+        cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(inner, "key"), cJSON_CreateString("inner"));
+    }
+    return entry;
+}
+
+static void a_member_within_another_is_refused(void) {
+    scratch place;
+    start_scratch(&place, "within");
+    expect_malformed(&place, HOST, place.root, entry_with_member_in_member(&place, 1, 1));
+    settle_whole(&place, entry_with_member_in_member(&place, 0, 1));
+    changes_result refused = settle(&place, entry_with_member_in_member(&place, 1, 0));
+    CHECK(refused.status == SPISOR_REFUSED && strstr(refused.detail, TABLE_PATH) != NULL);
+    cJSON_Delete(refused.tree);
+    finish_scratch(&place);
+}
+
 static void only_the_root_is_swept(void) {
     scratch place;
     start_scratch(&place, "root-alone");
@@ -854,6 +976,11 @@ int main(void) {
     what_the_user_changed_stays_and_is_named_until_it_is_gone();
     what_is_held_open_is_named_and_taken_back_the_next_time();
     the_same_entry_again_records_nothing();
+    what_a_plugin_wrote_is_remembered_while_it_is_out_of_sight();
+    a_value_that_is_replaced_is_named_once_and_comes_back();
+    a_value_of_the_users_is_named_by_the_first_entry_too();
+    a_removal_leaves_and_names_a_file_the_user_changed();
+    a_member_within_another_is_refused();
     only_the_root_is_swept();
     a_root_written_in_another_form_is_the_same_root();
     without_a_root_nothing_is_taken_back();

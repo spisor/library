@@ -14,20 +14,6 @@
 #include "text_builder.h"
 #include "text_copy.h"
 
-/** Whether path is root or lies beneath it; 0 with *out_of_memory set when memory runs out. */
-static int is_within(const char *root, const char *path, int *out_of_memory) {
-    size_t length = strlen(root);
-    if (path == NULL || strlen(path) < length ||
-        (path[length] != 0 && path[length] != '/' && path[length] != '\\')) {
-        return 0;
-    }
-    char *beginning = spisor_copy_bytes(path, length);
-    int within = beginning != NULL && runtime_change_paths_equal(root, beginning);
-    *out_of_memory = beginning == NULL;
-    spisor_memory_release(beginning);
-    return within;
-}
-
 /** Whether path or a folder above it is a link, up to place, which is not asked; 0 with *out_of_memory set. */
 static int is_through_a_link(const char *place, const char *path, int *out_of_memory) {
     char *part = spisor_copy_text(path);
@@ -50,7 +36,7 @@ static int is_through_a_link(const char *place, const char *path, int *out_of_me
 static int holds_one_of(const char *folder, const cJSON *paths, int *out_of_memory) {
     const cJSON *path;
     cJSON_ArrayForEach(path, paths) {
-        if (is_within(folder, path->valuestring, out_of_memory) || *out_of_memory) {
+        if (runtime_is_within(folder, path->valuestring, out_of_memory) || *out_of_memory) {
             return !*out_of_memory;
         }
     }
@@ -79,7 +65,7 @@ void runtime_free_entry_leftovers(runtime_entry_leftovers *found) {
  */
 static char *trusted_folder(const char *state, const char *root) {
     int out_of_memory = 0;
-    int is_in_state = is_within(state, root, &out_of_memory);
+    int is_in_state = runtime_is_within(state, root, &out_of_memory);
     size_t length = strlen(root);
     while (length > 0 && !spisor_is_host_separator(root[length - 1])) {
         length--;
@@ -88,10 +74,10 @@ static char *trusted_folder(const char *state, const char *root) {
 }
 
 /** runtime_entry_step_of, but what lies behind a link beneath trusted is the user's own; 0 when memory runs out. */
-static int step_of(const char *trusted, const cJSON *changes, const cJSON *records, const cJSON *record,
-                   runtime_entry_step *step) {
+static int step_of(const char *trusted, const char *root, const cJSON *changes, const cJSON *records,
+                   const cJSON *record, runtime_entry_step *step) {
     int out_of_memory = 0;
-    if (!runtime_entry_step_of(records, record, changes, step)) {
+    if (!runtime_entry_step_of(records, record, changes, root, step)) {
         return 0;
     }
     if (*step == RUNTIME_ENTRY_TAKEN_BACK &&
@@ -107,10 +93,10 @@ static int sort_leftover(const char *trusted, const char *root, const cJSON *cha
     int out_of_memory = 0;
     const char *path = runtime_entry_place(record);
     runtime_entry_step step = RUNTIME_ENTRY_STANDS;
-    if (!is_within(root, path, &out_of_memory)) {
+    if (!runtime_is_within(root, path, &out_of_memory)) {
         return !out_of_memory;
     }
-    if (!step_of(trusted, changes, records, record, &step)) {
+    if (!step_of(trusted, root, changes, records, record, &step)) {
         return 0;
     }
     if (among_changed) {
