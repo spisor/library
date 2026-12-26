@@ -530,6 +530,24 @@ static void a_yes_is_for_one_run_alone(void) {
     close_world(world);
 }
 
+static void a_yes_lasts_for_the_questions_its_run_asks_and_no_longer(void) {
+    pages_world *world = open_world("pages-confirm-asked");
+    page_book *book = &world->book;
+    open_plugin(world);
+    book_choose(book, "action/ask-twice");
+    book_choose(book, "yes");
+    book_wait(book);
+    book_expect(book, "text which?\n");
+    book_fill(book, "input/tags", "fail");
+    book_choose(book, "run");
+    check_text(book_page(book), ACTION_PAGE("ask-twice"), "the page while its question is answered");
+    book_wait(book);
+    book_expect(book, "asked and failed");
+    book_choose(book, "run");
+    check_text(book_page(book), AGREE_PAGE("ask-twice"), "the page before it runs anew");
+    close_world(world);
+}
+
 static void starts_nothing_on_a_page_opened_by_name(void) {
     pages_world *world = open_world("pages-by-name");
     page_book *book = &world->book;
@@ -661,6 +679,7 @@ int main(void) {
     asks_before_an_action_reaches_more();
     asks_an_action_s_own_question_each_time();
     a_yes_is_for_one_run_alone();
+    a_yes_lasts_for_the_questions_its_run_asks_and_no_longer();
     starts_nothing_on_a_page_opened_by_name();
     stops_a_hung_action_and_all_it_started();
     stops_an_action_that_has_not_started_yet();

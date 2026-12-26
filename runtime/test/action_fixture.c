@@ -250,7 +250,11 @@ int main(int count, char **arguments) {
     if (strcmp(action, "look-place") == 0) {
         keep_access_store();
     }
-    if (strcmp(action, "ask-place") == 0 || strcmp(action, "look-place") == 0) {
+    if (strcmp(action, "ask-twice") == 0 && strstr(arguments[7], "\"fail\"") != NULL) {
+        fputs("asked and failed", stderr);
+        return 3;
+    }
+    if (strcmp(action, "ask-twice") == 0 || strcmp(action, "ask-place") == 0 || strcmp(action, "look-place") == 0) {
         const char *asks = strstr(arguments[7], "\"tags\"") == NULL ? "{\"ask\":{\"input\":\"tags\",\"say\":\"which?\"}}" : "{}";
         return write_result(result, asks);
     }

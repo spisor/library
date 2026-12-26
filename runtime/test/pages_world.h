@@ -46,6 +46,7 @@
     "\"add-place\":{" CHILD_CALL ",\"label\":\"Add a place\",\"inputs\":{\"name\":{\"type\":\"text\"},"  \
     "\"url\":{\"type\":\"text\"}},"                                                                \
     "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\"}}},"                 \
+    "\"ask-twice\":{" CHILD_CALL ",\"confirm\":\"Ask them?\",\"inputs\":{\"tags\":{\"type\":\"list\",\"asked\":true}}},"  \
     "\"forget\":{" CHILD_CALL ",\"label\":\"Forget all\",\"confirm\":\"Forget everything?\",\"tone\":\"danger\"}," \
     "\"fail-with-reason\":{" CHILD_CALL ",\"confirm\":\"Remove it?\",\"inputs\":{\"name\":{\"type\":\"text\"}}}," \
     "\"remove-place\":{" CHILD_CALL ",\"item\":\"name\",\"confirm\":\"Remove it?\",\"tone\":\"danger\","  \
