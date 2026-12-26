@@ -284,6 +284,10 @@ static spisor_quiet_end end_of_status(const posix_run *run, int status) {
     return end;
 }
 
+static int is_given_up(const spisor_quiet_run *asked) {
+    return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
+}
+
 static spisor_quiet_end await_end(posix_run *run) {
     unsigned most = run->asked->most_milliseconds;
     double deadline = most == 0 ? HUGE_VAL : spisor_monotonic_milliseconds() + most;
@@ -300,7 +304,7 @@ static spisor_quiet_end await_end(posix_run *run) {
             end.outcome = SPISOR_QUIET_LOST;
             return end;
         }
-        if (spisor_monotonic_milliseconds() > deadline) {
+        if (spisor_monotonic_milliseconds() > deadline || is_given_up(run->asked)) {
             end_child(run);
             return end;
         }

@@ -17,6 +17,8 @@ typedef struct runtime_cache_install_request {
     const cJSON *item;
     const char *version;
     const char *platform;
+    /** Has it end early, as runtime_cache_install_version says; NULL for none. */
+    download_cancel *stop;
 } runtime_cache_install_request;
 
 /**

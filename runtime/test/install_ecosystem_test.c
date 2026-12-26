@@ -837,7 +837,7 @@ static void serve_runtime_build(install_base *base, size_t size, served_build *s
     cJSON_AddItemToArray(arguments, cJSON_CreateString(stem));
     int exit_code = -1;
     char *problem = NULL;
-    CHECK(runtime_run_to_exit(tar, arguments, 120000, &exit_code, NULL, &problem) && exit_code == 0);
+    CHECK(runtime_run_to_exit(tar, arguments, 120000, NULL, &exit_code, NULL, &problem) && exit_code == 0);
     CHECK(spisor_sha256_file(archive, served->sha256) == SPISOR_OK);
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, archive, &url);

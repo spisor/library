@@ -12,6 +12,7 @@
 #include "directory_tree.h"
 #include "download/file.h"
 #include "fetch_file.h"
+#include "fetch_stoppable.h"
 #include "file_stream.h"
 #include "paths.h"
 #include "prepared_undo.h"
@@ -37,6 +38,7 @@ typedef struct fetch_order {
     int limited;
     uint64_t max_bytes;
     unsigned deadline_milliseconds;
+    download_cancel *stop;
 } fetch_order;
 
 static int is_header_value(const char *text) {
@@ -171,6 +173,9 @@ static spisor_status refuse_answer(const fetch_order *order, const download_answ
         return refuse_hash(order, received->sha256, refusal);
     case DOWNLOAD_UNWRITABLE:
         return refuse_unwritable(order->destination, refusal);
+    case DOWNLOAD_CANCELLED:
+        snprintf(message, sizeof message, "the download of %s was stopped", order->url);
+        return refuse(refusal, message, "start it again");
     default:
         return refuse(refusal, received->detail, received->fix != NULL ? received->fix : DOWNLOAD_NETWORK_FIX);
     }
@@ -295,7 +300,8 @@ static spisor_status move_into_place(const char *staging, const char *destinatio
 /** The body goes to staging, a file of this call's own beside the destination, which settle moves into place. */
 static void transfer(const fetch_order *order, url_scheme scheme, const char *staging, download_answer *received) {
     if (scheme == SCHEME_FILE) {
-        runtime_fetch_file_url(order->url, staging, order->sha256, order->limited, order->max_bytes, received);
+        runtime_fetch_file_url(order->url, staging, order->sha256, order->limited, order->max_bytes, order->stop,
+                               received);
         return;
     }
     download_request request;
@@ -307,6 +313,7 @@ static void transfer(const fetch_order *order, url_scheme scheme, const char *st
     request.deadline_milliseconds = order->deadline_milliseconds;
     request.limited = order->limited;
     request.byte_limit = order->max_bytes;
+    request.cancel = order->stop;
     download_fetch_into_file(&request, staging, order->sha256, received);
 }
 
@@ -372,17 +379,23 @@ static spisor_status fetch(const fetch_order *order, runtime_fetch_get_answer *a
 #define ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_fetch_get_argument, timeout_seconds)
 #define ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_fetch_get_answer, storage)
 
-static spisor_status get(void *context, const runtime_fetch_get_argument *argument, runtime_fetch_get_answer *answer,
-                         spisor_refusal *refusal) {
+spisor_status runtime_fetch_stoppable(const runtime_fetch_get_argument *argument, download_cancel *stop,
+                                      runtime_fetch_get_answer *answer, spisor_refusal *refusal) {
     fetch_order order;
     spisor_status status;
-    (void)context;
     if (argument == NULL || !spisor_has_shape(argument->size, ARGUMENT_SHAPE) ||
         !SPISOR_IS_EMPTY_ANSWER(answer, ANSWER_SHAPE)) {
         return spisor_refuse_shape(refusal, "fetch's get");
     }
     status = read_order(argument, &order, refusal);
+    order.stop = stop;
     return status == SPISOR_OK ? fetch(&order, answer, refusal) : status;
+}
+
+static spisor_status get(void *context, const runtime_fetch_get_argument *argument, runtime_fetch_get_answer *answer,
+                         spisor_refusal *refusal) {
+    (void)context;
+    return runtime_fetch_stoppable(argument, NULL, answer, refusal);
 }
 
 static void release_answer(void *context, runtime_fetch_get_answer *answer) {

@@ -9,6 +9,12 @@
  */
 cJSON *runtime_cache_folder_names(const char *const *segments, size_t count);
 
+/**
+ * Removes directory when it is empty or gone, then each folder above it that this leaves empty, up to cache, which stays.
+ * What cannot be removed, or asked about when memory runs out, stays.
+ */
+void runtime_cache_remove_empty_folders(const char *cache, const char *directory);
+
 #define RUNTIME_JSON_EXTENSION ".json"
 
 /**

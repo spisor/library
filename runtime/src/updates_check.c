@@ -282,7 +282,7 @@ static int install_target(const runtime_updates_check_request *request, const ch
     const runtime_updates_target *host_target = &request->target;
     cJSON *refusal = NULL;
     cJSON *answer = runtime_cache_install_version(host_target->cache, id, runtime_updates_item(plan->catalog, id),
-                                                  version, host_target->platform, &refusal);
+                                                  version, host_target->platform, NULL, &refusal);
     int done = answer != NULL ? cJSON_AddItemToArray(progress->fetched, cJSON_CreateString(name))
                : refusal != NULL ? add_refused(progress->refused, name, runtime_map_version(refusal, "message"),
                                                runtime_map_version(refusal, "fix"))

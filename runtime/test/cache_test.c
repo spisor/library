@@ -10,6 +10,7 @@
 #include "download/sha256.h"
 #include "spisor/allocation.h"
 #include "cache_damaged.h"
+#include "cache_install.h"
 #include "cache_call.h"
 #include "catalog_call.h"
 #include "catalog_path.h"
@@ -584,6 +585,44 @@ static void it_leaves_no_runnable_version_when_the_second_of_two_files_is_refuse
     catalog_answer check = check_directory(directory);
     expect_answer(check, "{\"kind\":\"absent\"}", "second leaves the version absent");
     spisor_memory_release(directory);
+    finish_cache();
+}
+
+/** Installs the plugin a, told to stop before its first download. */
+static void expect_stopped(const char *label) {
+    cJSON *item = plugin_item();
+    cJSON *refusal = NULL;
+    download_cancel *stop = download_cancel_create();
+    CHECK(stop != NULL);
+    download_cancel_stop(stop);
+    cJSON *answer = runtime_cache_install_version(cache, "a", item, "1.0.0", "linux-x64", stop, &refusal);
+    if (answer != NULL || refusal == NULL) {
+        fprintf(stderr, "%s: it was not refused\n", label);
+        check_failures++;
+    }
+    download_cancel_release(stop);
+    cJSON_Delete(answer);
+    cJSON_Delete(refusal);
+    cJSON_Delete(item);
+}
+
+static void a_stopped_install_leaves_what_was_there_before_it(void) {
+    start_cache("stopped");
+    write_in(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON);
+    expect_stopped("a version that was not whole");
+    expect_file_text(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON, "the file that was there");
+    expect_listing("bundles/a/1.0.0", "[\"plugin.json\"]", "what the stopped install left");
+    finish_cache();
+}
+
+static void a_stopped_mend_takes_nothing_of_an_installed_version(void) {
+    start_cache("stopped-mend");
+    cJSON_Delete(install("a", plugin_item(), "1.0.0", "linux-x64").tree);
+    write_in(cache, "bundles/a/1.0.0/dist/index.js", "damaged");
+    expect_stopped("a damaged version");
+    expect_file_text(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON, "the file that was whole");
+    expect_file_text(cache, "bundles/a/1.0.0/dist/index.js", "damaged", "the damaged file");
+    CHECK(exists_in_cache("bundles/a/1.0.0/.stored.json"));
     finish_cache();
 }
 
@@ -1551,6 +1590,8 @@ int main(void) {
     it_reports_each_installed_version_a_start_would_refuse_or_whose_hash_changed();
     it_reports_nothing_for_a_version_whose_marker_is_gone();
     it_leaves_no_runnable_version_when_the_second_of_two_files_is_refused();
+    a_stopped_install_leaves_what_was_there_before_it();
+    a_stopped_mend_takes_nothing_of_an_installed_version();
     it_stores_files_in_the_order_javascript_enumerates_their_keys();
     it_refuses_as_ambiguous_a_file_listed_both_for_every_platform_and_for_this_one();
     it_refuses_a_file_that_would_take_the_completion_marker_s_name();

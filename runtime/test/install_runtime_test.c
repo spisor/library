@@ -13,7 +13,9 @@
 #include "install_hooks.h"
 #include "file_times.h"
 #include "install_runtime.h"
+#include "pause.h"
 #include "process_run.h"
+#include "thread.h"
 
 #include "hooks.h"
 
@@ -92,7 +94,7 @@ static void pack_archive_as(runtime_fixture *fixture, const char *executable_con
     char *tar = system_tar();
     int exit_code = -1;
     char *problem = NULL;
-    CHECK(runtime_run_to_exit(tar, arguments, 120000, &exit_code, NULL, &problem) && exit_code == 0);
+    CHECK(runtime_run_to_exit(tar, arguments, 120000, NULL, &exit_code, NULL, &problem) && exit_code == 0);
     CHECK(spisor_sha256_file(fixture->archive, fixture->archive_sha256) == SPISOR_OK);
     spisor_memory_release(problem);
     spisor_memory_release(tar);
@@ -516,8 +518,8 @@ static void ignores_a_node_on_the_path_whose_version_is_the_minimum_with_a_suffi
     finish_runtime(&fixture);
 }
 
-/** A program that would run for half a minute, which a bounded run stops. */
-static void stops_a_run_that_does_not_exit_in_time_and_refuses_it(void) {
+/** Runs a program that would run for half a minute, and expects it ended and refused long before that. */
+static void expect_ended_early(unsigned timeout_milliseconds, download_cancel *stop) {
     cJSON *arguments = cJSON_CreateArray();
 #if defined(_WIN32)
     wchar_t folder[MAX_PATH];
@@ -538,13 +540,31 @@ static void stops_a_run_that_does_not_exit_in_time_and_refuses_it(void) {
     int exit_code = -1;
     char *output = NULL;
     char *problem = NULL;
-    CHECK(!runtime_run_to_exit(program, arguments, 500, &exit_code, &output, &problem));
+    CHECK(!runtime_run_to_exit(program, arguments, timeout_milliseconds, stop, &exit_code, &output, &problem));
     CHECK(runtime_now_milliseconds() - started < 10000);
     CHECK(problem != NULL && strstr(problem, "in time") != NULL);
     spisor_memory_release(problem);
     spisor_memory_release(output);
     spisor_memory_release(program);
     cJSON_Delete(arguments);
+}
+
+static void stops_a_run_that_does_not_exit_in_time_and_refuses_it(void) {
+    expect_ended_early(500, NULL);
+}
+
+static void stop_after_a_while(void *stop) {
+    runtime_pause_milliseconds(300);
+    download_cancel_stop(stop);
+}
+
+static void ends_a_run_that_another_thread_stops(void) {
+    download_cancel *stop = download_cancel_create();
+    runtime_thread stopper;
+    CHECK(stop != NULL && runtime_thread_start(&stopper, stop_after_a_while, stop));
+    expect_ended_early(60000, stop);
+    runtime_thread_join(&stopper);
+    download_cancel_release(stop);
 }
 
 #if defined(_WIN32)
@@ -598,7 +618,7 @@ static void returns_when_the_child_exits_though_a_grandchild_holds_its_output(vo
     int exit_code = -1;
     char *output = NULL;
     char *problem = NULL;
-    CHECK(runtime_run_to_exit(program, arguments, 20000, &exit_code, &output, &problem));
+    CHECK(runtime_run_to_exit(program, arguments, 20000, NULL, &exit_code, &output, &problem));
     CHECK(runtime_now_milliseconds() - started < 5000);
     if (exit_code != 0 || problem != NULL) {
         fprintf(stderr, "grandchild run: exit %d, %s\n", exit_code, problem == NULL ? "(no problem)" : problem);
@@ -709,6 +729,7 @@ int main(void) {
     refuses_two_installed_javascript_items_that_pin_different_nodes_naming_both();
     reads_no_pin_from_an_item_not_started_on_javascript();
     stops_a_run_that_does_not_exit_in_time_and_refuses_it();
+    ends_a_run_that_another_thread_stops();
     returns_when_the_child_exits_though_a_grandchild_holds_its_output();
     sweeps_staging_folders_left_over_a_day_and_keeps_a_fresh_one();
 #if defined(_WIN32)

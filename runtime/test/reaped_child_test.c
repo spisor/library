@@ -29,7 +29,7 @@ int main(void) {
     char *problem = NULL;
     int exit_code = 0;
     signal(SIGCHLD, SIG_IGN);
-    CHECK(!runtime_run_to_exit("/bin/sh", NULL, 5000, &exit_code, NULL, &problem));
+    CHECK(!runtime_run_to_exit("/bin/sh", NULL, 5000, NULL, &exit_code, NULL, &problem));
     CHECK(problem != NULL);
     CHECK(signals_sent == 0);
     spisor_memory_release(problem);

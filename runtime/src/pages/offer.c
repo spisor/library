@@ -99,7 +99,7 @@ static cJSON *fetch_and_read(const offer_work *work, const runtime_loader_layers
     cJSON *fetched = version == NULL ? NULL
                                      : runtime_cache_install_version(runtime_json_text(work->place->places, "cache"),
                                                                      work->plugin, item, version, runtime_platform_key(),
-                                                                     refusal);
+                                                                     NULL, refusal);
     cJSON *access = fetched == NULL ? NULL : runtime_pages_access_of(work->place->places, work->plugin, version, refusal);
     cJSON_Delete(fetched);
     spisor_memory_release(version);
