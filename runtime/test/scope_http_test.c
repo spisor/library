@@ -6,6 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #include "allocation.h"
 #include "check.h"
@@ -903,6 +907,43 @@ static void a_cancel_from_another_thread_ends_a_waiting_read(void) {
     spisor_memory_release(http_fixture_stop(server));
     spisor_memory_release(manifest);
 }
+
+#if !defined(_WIN32)
+/** @implNote The server's threads start while it is held back, so they take it as little as this one. */
+static void a_response_that_streams_takes_no_signal_of_the_programs(void) {
+    http_route route = {"/held", 200, NULL, "never sent", 10, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    char *manifest = NULL;
+    sigset_t held;
+    sigset_t before;
+    sigset_t waiting;
+    int number = 0;
+    sigemptyset(&held);
+    sigaddset(&held, SIGUSR1);
+    CHECK(pthread_sigmask(SIG_BLOCK, &held, &before) == 0);
+    http_fixture *server = http_fixture_start_holding_body(&route, 1);
+    CHECK(pthread_sigmask(SIG_SETMASK, &before, NULL) == 0);
+    const runtime_http *http = open_on(server, "beside-signals", &scope, &manifest);
+    runtime_http_cancel *cancel = http == NULL ? NULL : opened_cancel(http);
+    CHECK(cancel != NULL && open_held(http, server, cancel, &response, &refusal) == SPISOR_OK);
+    CHECK(pthread_sigmask(SIG_BLOCK, &held, NULL) == 0);
+    CHECK(kill(getpid(), SIGUSR1) == 0);
+    runtime_pause_milliseconds(200);
+    CHECK(sigpending(&waiting) == 0 && sigismember(&waiting, SIGUSR1) == 1);
+    CHECK(sigwait(&held, &number) == 0 && number == SIGUSR1);
+    CHECK(pthread_sigmask(SIG_SETMASK, &before, NULL) == 0);
+    if (http != NULL) {
+        http->release_response(http->context, &response);
+        http->release_refusal(http->context, &refusal);
+        http->release_cancel(http->context, cancel);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+#endif
 
 static void a_cancel_from_another_thread_ends_an_open_waiting_for_its_head(void) {
     http_route route = {"/held", 200, NULL, "never sent", 10, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
@@ -1918,6 +1959,9 @@ static const named_test TESTS[] = {
     NAMED(a_body_streams_whole_and_in_order),
     NAMED(a_byte_limit_ends_the_body),
     NAMED(a_cancel_from_another_thread_ends_a_waiting_read),
+#if !defined(_WIN32)
+    NAMED(a_response_that_streams_takes_no_signal_of_the_programs),
+#endif
     NAMED(a_cancel_from_another_thread_ends_an_open_waiting_for_its_head),
     NAMED(a_cancelled_cancel_refuses_the_next_open_unsent),
     NAMED(a_cancel_serves_one_request_at_a_time),
