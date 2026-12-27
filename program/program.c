@@ -269,12 +269,12 @@ int spisor_program_action(spisor_program *program, int count, char **arguments) 
     return code;
 }
 
-void spisor_program_say(spisor_program *program, const char *text) {
-    program_say_line(&program->said, text);
+void spisor_program_say(spisor_program *program, const char *text, const char *fix) {
+    program_say_entry(&program->said, text, fix);
 }
 
 void spisor_program_say_again(spisor_program *program) {
-    program_say_lines_again(&program->said);
+    program_say_entries_again(&program->said);
 }
 
 void spisor_program_close(spisor_program *program) {
