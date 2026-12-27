@@ -1486,7 +1486,8 @@ includes nothing but the headers in `program/` named here and the public ones of
 - `spisor_program_open` finds the program's id, version and cache from where its file lies, and refuses one that lies
   anywhere but in the cache its environment names. **It is recorded as running before it reads what is in use**, and its
   libraries before the first of them is loaded, so no sweep takes a file it runs from and no install replaces one while it
-  is open. One an update overtook in between is told to start again. A library cut short is refused before it is loaded.
+  is open. That record is stamped again soon after a sleep of the machine or a change of its clock, or it would look like
+  that of a program gone. One an update overtook in between is told to start again. A library cut short is refused before it is loaded.
 - Started with `register` it goes by the folders it was handed, and what refuses it is written to the result too.
   `spisor_program_environment` names them as well, and `spisor_program_state` and `spisor_program_cache` answer the two
   a program needs, so it never asks `places` where things lie.
