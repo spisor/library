@@ -200,7 +200,6 @@ static spisor_program *new_program(void) {
     const spisor_mutex unheld = SPISOR_MUTEX_INIT;
     const runtime_places_answer unresolved = SPISOR_INIT(runtime_places_answer);
     program->saying = unheld;
-    program->run.mutex = unheld;
     program->places = unresolved;
     program->said = cJSON_CreateArray();
     if (program->said == NULL) {
