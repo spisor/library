@@ -1,6 +1,7 @@
 #include "install_fixture.h"
 #include "recorded_hints.h"
 #include "active_set.h"
+#include "boot.h"
 
 #include <stdint.h>
 
@@ -41,6 +42,12 @@
 #define UNREACHABLE_VERSION "99.0.0"
 #define UNREACHABLE_SHA256 "0000000000000000000000000000000000000000000000000000000000000000"
 #define WRONG_RUN ((spisor_status)99)
+#define CARRIED_STARTER "y"
+#if defined(_WIN32)
+#define PLACED_STARTER "boot/spisor-boot.exe"
+#else
+#define PLACED_STARTER "boot/spisor-boot"
+#endif
 
 /**
  * One install operation to fail allocation by allocation. `prepare` builds its base afresh with no failure, `run`
@@ -755,7 +762,7 @@ static void prepare_boot(void) {
     snprintf(rest, sizeof rest, "bundles/spisor-host/1.0.0/%s", executable);
     write_in(base.cache, rest, "x");
     snprintf(rest, sizeof rest, "bundles/spisor-host/1.0.0/%s", stub);
-    write_in(base.cache, rest, "y");
+    write_in(base.cache, rest, CARRIED_STARTER);
     snprintf(marker, sizeof marker,
              "{\"files\":{\"%s\":\"%s\",\"%s\":\"%s\"},\"sizes\":{\"%s\":1,\"%s\":1}}", executable,
              UNREACHABLE_SHA256, stub, UNREACHABLE_SHA256, executable, stub);
@@ -825,38 +832,49 @@ static spisor_status run_boot_resolve(void) {
     return last_status;
 }
 
+/** prepare_boot with another spisor-boot in place than the one 1.0.0 carries. */
+static void prepare_boot_place(void) {
+    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
+    char stub[64];
+    prepare_boot();
+    cJSON *marker = json_in(base.cache, "bundles/spisor-host/1.0.0/.stored.json");
+    host_file_key(stub, sizeof stub, "spisor-boot");
+    sha256_of_text(CARRIED_STARTER, sha256);
+    cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(marker, "files"), stub,
+                                           cJSON_CreateString(sha256));
+    char *text = cJSON_PrintUnformatted(marker);
+    write_in(base.cache, "bundles/spisor-host/1.0.0/.stored.json", text);
+    write_in(base.cache, PLACED_STARTER, "the starter before");
+    cJSON_free(text);
+    cJSON_Delete(marker);
+}
+
 static spisor_status run_boot_place(void) {
-    const runtime_boot_definition *boot = runtime_boot_definition_of();
-    runtime_boot_place_argument argument = SPISOR_INIT(runtime_boot_place_argument);
-    runtime_boot_place_answer answer;
-    start_empty(&answer, sizeof answer);
-    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    argument.cache = base.cache;
-    last_status = boot->place(boot->context, &argument, &answer, &refusal);
-    if (last_status == SPISOR_OK && !answer.placed) {
-        last_status = WRONG_RUN;
-    }
-    last_status = empty_unless_answered(last_status, &answer, sizeof answer);
-    boot->release_place_answer(boot->context, &answer);
-    keep_refusal(&refusal);
+    cJSON *refusal = NULL;
+    int placed = runtime_boot_place(base.cache, "1.0.0", &refusal);
+    last_status = placed ? SPISOR_OK : refusal == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
+    snprintf(refusal_detail, sizeof refusal_detail, "%s", refusal == NULL ? "" : text_at(refusal, "message"));
+    cJSON_Delete(refusal);
     return last_status;
 }
 
-/** Whether a place that did not answer OK left no spisor-boot in cache/boot, as its header promises. */
-static int placed_nothing_unless_placed(void) {
-    if (last_status != SPISOR_OK && exists_in(base.cache, "boot")) {
-        runtime_directory_listing listing = {NULL, 0};
-        char *folder = runtime_joined(base.cache, "boot");
-        CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
-        spisor_memory_release(folder);
-        int empty = listing.count == 0;
-        runtime_free_directory_listing(&listing);
-        if (!empty) {
-            fprintf(stderr, "boot's place: an answer of %d left spisor-boot in place\n", (int)last_status);
-        }
-        return empty;
+/** Whether the one file in cache/boot is the starter before or, once a call answered OK, the one carried. */
+static int holds_one_whole_starter(void) {
+    runtime_directory_listing listing = {NULL, 0};
+    char *folder = runtime_joined(base.cache, "boot");
+    char *starter = text_in(base.cache, PLACED_STARTER);
+    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    int is_carried = starter != NULL && strcmp(starter, CARRIED_STARTER) == 0;
+    int is_before = starter != NULL && strcmp(starter, "the starter before") == 0;
+    int whole = listing.count == 1 && (is_carried || (is_before && last_status != SPISOR_OK));
+    if (!whole) {
+        fprintf(stderr, "boot's place: an answer of %d left %d files and \"%s\"\n", (int)last_status,
+                (int)listing.count, starter == NULL ? "(none)" : starter);
     }
-    return 1;
+    runtime_free_directory_listing(&listing);
+    spisor_memory_release(starter);
+    spisor_memory_release(folder);
+    return whole;
 }
 
 #define BACKGROUND_HOST "background-host"
@@ -1814,8 +1832,8 @@ int main(int argc, char **argv) {
     static const operation_case boot_cases[4] = {{"boot's read", prepare_boot, run_boot_read, NULL},
                                                  {"boot's write", prepare_boot, run_boot_write, NULL},
                                                  {"boot's resolve", prepare_boot, run_boot_resolve, NULL},
-                                                 {"boot's place", prepare_boot, run_boot_place,
-                                                  placed_nothing_unless_placed}};
+                                                 {"boot's place", prepare_boot_place, run_boot_place,
+                                                  holds_one_whole_starter}};
     static const operation_case processes_cases[8] = {
         {"processes' hold", prepare_processes, run_hold, holders_unchanged_unless_ok},
         {"processes' release", prepare_processes, run_release, NULL},

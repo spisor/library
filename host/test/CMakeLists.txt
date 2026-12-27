@@ -61,13 +61,11 @@ function(session_numbers_library target header)
     add_library(${target} SHARED)
     set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
-    weivel_describe(${target}
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${header}
-        PREFIX ${target}_described_
-        EXPORT SESSION_NUMBERS_API
-        STATUS spisor_status
-        REFUSAL spisor_refusal
-        SERVICE session_numbers_definition SYMBOL session_numbers_definition_description)
+    foreach(id session.numbers session.deep)
+        weivel_contract(${target} ${id} DEFINITION session_numbers_definition PROVIDED_BY_PLUGINS
+            HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${header} STATUS spisor_status REFUSAL spisor_refusal)
+    endforeach()
+    weivel_carry_contracts(${target} FUNCTION session_numbers_contracts EXPORT SESSION_NUMBERS_API INCLUDE ${header})
 endfunction()
 session_numbers_library(session_numbers session/numbers.h)
 session_numbers_library(session_numbers_later session/numbers_later.h)
@@ -123,11 +121,17 @@ target_compile_definitions(session_keeper_test PRIVATE
 add_dependencies(session_keeper_test keeping_application)
 
 # What installs a world per case or waits out a layer's time is a run of its own.
-foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung last_moment last_answer late unstartable unreached answers unjoined stranger)
+foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung leaving last_moment last_answer late unstartable unreached answers unjoined stranger)
     add_test(NAME host_session_${part}_test COMMAND session_repair_test ${part})
     set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endforeach()
 
+if(NOT WIN32)
+    host_test(ended_by_signal_test)
+endif()
+if(APPLE AND SPISOR_SANITIZE)
+    host_test(spawned_program_test)
+endif()
 host_test(c_plugin_http_test)
 host_test(contract_refusal_test)
 
@@ -186,13 +190,11 @@ if(typescript_unavailable STREQUAL "")
     set_target_properties(crossing_contract PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden
         SPISOR_TEST_ONLY TRUE)
     target_include_directories(crossing_contract PRIVATE ${PROJECT_SOURCE_DIR}/include)
-    weivel_describe(crossing_contract
+    weivel_contract(crossing_contract crossing.words DEFINITION crossing_words_definition PROVIDED_BY_PLUGINS
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h crossing/contract.h
-        PREFIX crossing_described_
-        EXPORT CROSSING_API
-        STATUS spisor_status
-        REFUSAL spisor_refusal
-        SERVICE crossing_words_definition SYMBOL crossing_words_definition_description)
+        STATUS spisor_status REFUSAL spisor_refusal)
+    weivel_carry_contracts(crossing_contract FUNCTION crossing_contracts
+        EXPORT CROSSING_API INCLUDE crossing/contract.h)
 
     add_library(crossing_provider SHARED crossing/provider.c)
     target_link_libraries(crossing_provider PRIVATE spisor_library naula spisor_allocator weivel_c_shared)
@@ -229,6 +231,7 @@ host_test(open_command_test)
 host_test(hook_test)
 host_test(install_command_test)
 host_test(boot_stub_test)
+host_test(starter_replaced_test)
 host_test(lifecycle_command_test)
 host_test(profile_test)
 host_test(command_line_test)
@@ -276,6 +279,8 @@ host_executable(marketplace_command_test marketplace_command_test TEST_HOOKS mar
     $<TARGET_OBJECTS:host_objects> ${host_marketplace_test_objects})
 if(WIN32)
     target_link_libraries(marketplace_command_test PRIVATE Ws2_32)
+else()
+    target_sources(marketplace_command_test PRIVATE spawned_program.c)
 endif()
 target_include_directories(marketplace_command_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 target_link_libraries(marketplace_command_test PRIVATE spisor_vector_reader)
@@ -289,6 +294,8 @@ host_executable(install_by_name_test install_by_name_test TEST_HOOKS install_by_
     $<TARGET_OBJECTS:host_objects> ${host_marketplace_test_objects})
 if(WIN32)
     target_link_libraries(install_by_name_test PRIVATE Ws2_32)
+else()
+    target_sources(install_by_name_test PRIVATE spawned_program.c)
 endif()
 target_include_directories(install_by_name_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 target_link_libraries(install_by_name_test PRIVATE spisor_vector_reader)
@@ -308,7 +315,7 @@ target_include_directories(application_environment_test PRIVATE ${PROJECT_SOURCE
 target_compile_definitions(application_environment_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME host_application_environment_test COMMAND application_environment_test)
 
-foreach(name launch_note_test session_awaited_test session_tiers_test session_variables_test session_vendor_test)
+foreach(name launch_note_test session_awaited_test session_ending_test session_tiers_test session_variables_test session_vendor_test)
     host_executable(${name} ${name} ${name}.c ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c
         $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})
     if(WIN32)

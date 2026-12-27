@@ -145,7 +145,7 @@ static void stages_a_native_language_host_under_its_platform_with_the_host_data_
     CHECK(!exists_in(directory, "weivel-host") && !exists_in(directory, "data"));
     char expected[1024];
     snprintf(expected, sizeof expected,
-             "{\"kind\": \"language-host\", \"id\": \"fixture-one-host\", \"version\": \"3.2.1\", "
+             "{\"kind\": \"language-host\", \"id\": \"fixture-one-host\", \"version\": \"3.2.1\", \"libraryForm\": 1, "
              "\"language\": \"fixture-one\", \"runtime\": \"native\", \"entry\": \"%s/weivel-host\", "
              "\"flavour\": {\"sweet\": true}}",
              runtime_platform_key());
@@ -211,7 +211,7 @@ static void stages_an_interface_binary_under_its_platform(void) {
     expect_file(directory, key, "the core");
     char expected[512];
     snprintf(expected, sizeof expected,
-             "{\"kind\": \"interface\", \"id\": \"fixture-interface\", \"version\": \"0.4.0\", "
+             "{\"kind\": \"interface\", \"id\": \"fixture-interface\", \"version\": \"0.4.0\", \"libraryForm\": 1, "
              "\"runtime\": \"native\", \"entry\": \"%s/drawer.exe\"}",
              runtime_platform_key());
     expect_manifest(directory, expected);
@@ -436,7 +436,7 @@ static void expect_typescript_bundle_files(const char *directory) {
 
 static void expect_typescript_host_manifest(const char *directory) {
     cJSON *manifest = json_in(directory, "host.json");
-    cJSON *expected = parsed("{\"kind\": \"language-host\", \"id\": \"typescript-host\", \"version\": \"9.8.7\", "
+    cJSON *expected = parsed("{\"kind\": \"language-host\", \"id\": \"typescript-host\", \"version\": \"9.8.7\", \"libraryForm\": 1, "
                              "\"language\": \"typescript\", \"runtime\": \"javascript\", "
                              "\"entry\": \"weivel-host.mjs\", \"inProcessEntry\": \"weivel-host-in-process.mjs\", "
                              "\"node\": {\"pinned\": \"26.0.1\", \"minimum\": \"22.18.0\"}}");
@@ -651,7 +651,7 @@ static void the_c_host_target_stages_weivel_host_beside_the_libraries_it_links_a
     expect_c_host_bundle_files(directory);
     char expected[512];
     snprintf(expected, sizeof expected,
-             "{\"kind\": \"language-host\", \"id\": \"c-host\", \"version\": \"4.5.6\", \"language\": \"c\", "
+             "{\"kind\": \"language-host\", \"id\": \"c-host\", \"version\": \"4.5.6\", \"libraryForm\": 1, \"language\": \"c\", "
              "\"runtime\": \"native\", \"entry\": \"%s/weivel-host\"}",
              runtime_platform_key());
     expect_manifest(directory, expected);

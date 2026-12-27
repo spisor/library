@@ -3,6 +3,7 @@
 
 #include "cJSON.h"
 #include "spisor/status.h"
+#include "work_end.h"
 
 /** The file an install writes last, so its presence means every file it names was stored and verified. */
 #define RUNTIME_INSTALL_MARKER ".stored.json"
@@ -10,9 +11,9 @@
 /**
  * The marker spisor-host's version holds beside its own, and every version installed by a spisor-host before 0.2.0.
  *
- * @implNote A spisor-boot that is placed is never replaced, and one from before looks for this file before it starts
- * spisor-host. The other items go without it, so a spisor-host from before does not see, and never runs, what an install
- * stores while it is still the one in use.
+ * @implNote A spisor-boot from before looks for this file before it starts spisor-host, and one stands until the first
+ * install that replaces it. The other items go without it, so a spisor-host from before does not see, and never runs,
+ * what an install stores while it is still the one in use.
  */
 #define RUNTIME_BOOTED_MARKER ".installed.json"
 
@@ -69,6 +70,9 @@ spisor_status runtime_cache_write_booted_marker(const char *directory, const cJS
  * {kind: absent}, {kind: intact} or {kind: damaged, detail, fix, file?}. NULL when memory runs out.
  */
 cJSON *runtime_cache_check_version(const char *directory);
+
+/** runtime_cache_check_version that stops once until says so, answering {kind: unread} then. */
+cJSON *runtime_cache_check_version_until(const char *directory, const runtime_work_end *until);
 
 /**
  * runtime_cache_check_version's answer from sizes alone: whether the marker is readable and every file it

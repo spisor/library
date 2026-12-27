@@ -3,6 +3,7 @@
 
 #include "cJSON.h"
 #include "updates_target.h"
+#include "work_end.h"
 
 /**
  * @file
@@ -40,7 +41,8 @@ cJSON *runtime_updates_apply(const runtime_updates_apply_request *request, cJSON
 
 /**
  * What a check checks at now, the time of the check as toISOString writes it and the only time it reads: settings
- * and defaults as an apply takes them, and problems, an array of the {id, version} found damaged, or NULL.
+ * and defaults as an apply takes them, problems, an array of the {id, version} found damaged, or NULL, and end, asked
+ * whether nobody waits for it any more, or NULL.
  */
 typedef struct runtime_updates_check_request {
     runtime_updates_target target;
@@ -48,6 +50,7 @@ typedef struct runtime_updates_check_request {
     const cJSON *settings;
     const cJSON *defaults;
     const cJSON *problems;
+    const runtime_work_end *end;
 } runtime_updates_check_request;
 
 /**
@@ -58,6 +61,9 @@ typedef struct runtime_updates_check_request {
  * removed}. A newer host or library is named in refused and never fetched: spisor-host update switches the whole set.
  *
  * A version a rollback moved away from is not scheduled again until the catalog's latest is another one.
+ *
+ * Once end says that it is over, it stops between two files and in one it reads, answering NULL without a refusal; what
+ * it had not come to is left to the next check. It does not end a download or a question to a source.
  *
  * @implNote next is recorded under the registry lock before anything is fetched, so no sweep takes a
  * version still arriving, and the downloads themselves hold no lock, so no start or registration waits

@@ -8,6 +8,7 @@
 
 #include "catalog_patterns.h"
 #include "catalog_schema.h"
+#include "library_form.h"
 #include "text_builder.h"
 #include "cJSON.h"
 #include "spisor/json_write.h"
@@ -326,12 +327,20 @@ static int check_candidate(checker *check, const cJSON *value) {
     return check_patterned(check, value, runtime_catalog_is_candidate, PATTERN_CANDIDATE);
 }
 
-static int check_size(checker *check, const cJSON *value) {
+static int check_integer(checker *check, const cJSON *value, runtime_catalog_bound_index least) {
     int integer = cJSON_IsNumber(value) && isfinite(value->valuedouble) && floor(value->valuedouble) == value->valuedouble;
     if (!integer) {
         return fail_type(check, "integer");
     }
-    return value->valuedouble >= bound(MINIMUM_SIZE) ? 1 : fail_bound(check, "must be >= %g", MINIMUM_SIZE, FIX_MINIMUM);
+    return value->valuedouble >= bound(least) ? 1 : fail_bound(check, "must be >= %g", least, FIX_MINIMUM);
+}
+
+static int check_size(checker *check, const cJSON *value) {
+    return check_integer(check, value, MINIMUM_SIZE);
+}
+
+static int check_library_form(checker *check, const cJSON *value) {
+    return check_integer(check, value, MINIMUM_LIBRARY_FORM);
 }
 
 static int check_kind(checker *check, const cJSON *value) {
@@ -376,7 +385,8 @@ static int check_platforms(checker *check, const cJSON *value) {
 }
 
 static const runtime_catalog_property_rule VERSION_PROPERTIES[] = {
-    {"files", check_files}, {"platforms", check_platforms}, {"packages", check_object}, {NULL, NULL}};
+    {"files", check_files}, {"platforms", check_platforms}, {"packages", check_object},
+    {RUNTIME_LIBRARY_FORM_MEMBER, check_library_form}, {NULL, NULL}};
 
 static int check_version(checker *check, const cJSON *value) {
     int either = first_missing(value, list(REQUIRED_VERSION_FILES)) == NULL ||

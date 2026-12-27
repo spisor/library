@@ -6,6 +6,7 @@
 #include "allocation.h"
 #include "definition_support.h"
 #include "json_members.h"
+#include "own_contracts.h"
 #include "remembered_settings.h"
 #include "sendable_text.h"
 #include "session_entry.h"
@@ -365,5 +366,5 @@ void runtime_scope_session_fill(runtime_plugin_scope *scope) {
     weivel_standard_scope_service *service = &scope->services[scope->service_count++];
     service->id = RUNTIME_SESSION_SERVICE;
     service->definition = session;
-    service->description = runtime_session_description();
+    service->description = runtime_own_description(RUNTIME_SESSION_SERVICE);
 }

@@ -75,6 +75,8 @@ typedef int socket_handle;
 #define CAPABILITY "session.numbers"
 /** What a front door provides to the plugins beside it alone. */
 #define INNER_CAPABILITY "session.inner"
+/** What a provider in one layer needs of another in a third. */
+#define DEEP_CAPABILITY "session.deep"
 #define POLL_MICROSECONDS 50000
 #define LEAST_SLOW_NUMBER 1000
 #define MOST_CONNECTIONS 64
@@ -472,7 +474,8 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         return WEIVEL_C_ENTRY_FAILED;
     }
     misbehave(manifest->import_name);
-    if (!provides_as_listed(context, manifest, CAPABILITY) || !provides_as_listed(context, manifest, INNER_CAPABILITY)) {
+    if (!provides_as_listed(context, manifest, CAPABILITY) || !provides_as_listed(context, manifest, INNER_CAPABILITY) ||
+        !provides_as_listed(context, manifest, DEEP_CAPABILITY)) {
         *reason = "a capability its manifest lists could not be provided";
         return WEIVEL_C_ENTRY_FAILED;
     }

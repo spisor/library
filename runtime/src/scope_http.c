@@ -8,6 +8,7 @@
 #include "download/origin.h"
 #include "http_access.h"
 #include "http_transfer.h"
+#include "own_contracts.h"
 #include "plugin_scope.h"
 #include "scope_routes.h"
 #include "spisor/definition.h"
@@ -506,7 +507,7 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     http->clear_note = entered_clear_note;
     scope->services[0].id = RUNTIME_HTTP_SERVICE;
     scope->services[0].definition = http;
-    scope->services[0].description = runtime_http_description();
+    scope->services[0].description = runtime_own_description(RUNTIME_HTTP_SERVICE);
     scope->service_count = 1;
 }
 

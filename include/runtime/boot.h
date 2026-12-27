@@ -90,20 +90,6 @@ typedef struct runtime_boot_resolve_answer {
     void *storage;
 } runtime_boot_resolve_answer;
 
-/** The `cache` place to put spisor-boot in. First shape ends at `cache`. */
-typedef struct runtime_boot_place_argument {
-    uint32_t size;
-    const char *cache;
-} runtime_boot_place_argument;
-
-/** Whether this call put spisor-boot there, 0 or 1, and its path. First shape ends at `storage`. */
-typedef struct runtime_boot_place_answer {
-    uint32_t size;
-    uint32_t placed;
-    const char *path;
-    void *storage;
-} runtime_boot_place_answer;
-
 /**
  * The boot service. Every operation answers MALFORMED for an argument short of its first shape, a place or a required
  * text that is NULL or empty, a host id that is not a plain file name, an array whose count has no elements or holds a
@@ -144,18 +130,8 @@ typedef struct runtime_boot_definition {
      */
     spisor_status (*resolve)(void *context, const runtime_boot_resolve_argument *argument,
                              runtime_boot_resolve_answer *answer, spisor_refusal *refusal);
-    /**
-     * Copies the spisor-boot the hinted spisor-host version carries to cache/boot when none is there yet, made
-     * runnable, never replacing one that is there, since spisor-boot runs every command.
-     *
-     * @return OK, `placed` 0 when one was there or no hinted version carries one; MALFORMED; REFUSED when the copy
-     * cannot be written; OUT_OF_MEMORY. A call that does not answer OK has put nothing in place.
-     */
-    spisor_status (*place)(void *context, const runtime_boot_place_argument *argument,
-                           runtime_boot_place_answer *answer, spisor_refusal *refusal);
     void (*release_hint_answer)(void *context, runtime_boot_hint_answer *answer);
     void (*release_resolve_answer)(void *context, runtime_boot_resolve_answer *answer);
-    void (*release_place_answer)(void *context, runtime_boot_place_answer *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_boot_definition;
 

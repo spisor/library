@@ -65,7 +65,4 @@ void runtime_routes_end_owned_by(runtime_plugin_scope *scope);
 /** The scope's `routes` (runtime/routes.h), listed as a further service when the plugin's access grants routes. */
 void runtime_scope_routes_fill(runtime_plugin_scope *scope);
 
-/** runtime's description of runtime_routes, which weivel-describe writes from include/runtime/routes.h. */
-const weivel_standard_description *runtime_routes_description(void);
-
 #endif

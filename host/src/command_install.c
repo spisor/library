@@ -130,19 +130,6 @@ static int merge_approved(const host_context *context, cJSON *approved, const cJ
     return any;
 }
 
-/** boot.place for the context's cache: NULL when spisor-boot is in place, else its refusal. */
-static cJSON *place_boot_stub(const host_context *context) {
-    cJSON *refusal = NULL;
-    if (host_place_boot(context->cache, &refusal)) {
-        return NULL;
-    }
-    if (refusal == NULL) {
-        const char *parts[1] = {"spisor-host ran out of memory"};
-        refusal = cli_refusal(parts, 1, "close other programs, then run install again");
-    }
-    return refusal;
-}
-
 /** Refuses the plugins the report could not install; the exit code, CLI_EXIT_DONE when it installed each. */
 static int refuse_unavailable(const cJSON *unavailable) {
     if (cJSON_GetArraySize(unavailable) == 0) {
@@ -161,12 +148,10 @@ static int refuse_unavailable(const cJSON *unavailable) {
 }
 
 /** Refuses everything the report left undone, each on standard error; the exit code, CLI_EXIT_DONE when nothing was. */
-static int refuse_undone(const host_context *context, const cJSON *report) {
-    cJSON *placed = place_boot_stub(context);
-    int unplaced = placed == NULL ? CLI_EXIT_DONE : cli_refuse(placed);
+static int refuse_undone(const cJSON *report) {
     int unavailable = refuse_unavailable(cJSON_GetObjectItemCaseSensitive(report, "unavailable"));
     int absent = host_refuse_absent_applications(cJSON_GetObjectItemCaseSensitive(report, "applications"));
-    return unplaced != CLI_EXIT_DONE ? unplaced : unavailable != CLI_EXIT_DONE ? unavailable : absent;
+    return unavailable != CLI_EXIT_DONE ? unavailable : absent;
 }
 
 /** Names on standard error the files of an earlier version that lie beside an entry, which nothing here moves. */
@@ -212,7 +197,7 @@ static int install_through(const host_context *context, const cJSON *sources, co
     host_print_install_warnings(context, report);
     int untaken = host_report_names_left_out(cJSON_GetObjectItemCaseSensitive(report, "loaders"), approved);
     say_earlier_files(cJSON_GetObjectItemCaseSensitive(report, "loaders"));
-    int undone = refuse_undone(context, report);
+    int undone = refuse_undone(report);
     int code = undone != CLI_EXIT_DONE ? undone : untaken;
     cJSON_Delete(report);
     return code;

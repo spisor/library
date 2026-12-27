@@ -1,4 +1,5 @@
 #include "c_plugin_fixture.h"
+#include "old_starter.h"
 
 #define FRONT_DOOR_PLUGIN "compiled-one"
 #define SERVING_PLUGIN "serving-one"
@@ -244,6 +245,25 @@ static void warns_of_a_value_that_looks_like_a_secret_where_none_is_declared(hos
     CHECK(!is_warned_of(world, "keyboard=german"));
 }
 
+#if defined(_WIN32)
+/** Nothing but the open session's own processes runs until the starter is there again. */
+static void a_running_layer_puts_the_starter_back(host_world *world) {
+    leave_no_starter(world);
+    char *starter = starter_path_of(world);
+    double since = runtime_now_milliseconds();
+    while (spisor_probe_file(starter) != SPISOR_FILE_PRESENT &&
+           runtime_now_milliseconds() - since < 2 * RUNTIME_PRUNE_MILLISECONDS + STOP_ALLOWANCE) {
+        runtime_pause_milliseconds(50);
+    }
+    CHECK(is_starter(world, SPISOR_BOOT_PATH));
+    program run;
+    const char *arguments[] = {"spisor-host", "status", NULL};
+    CHECK(run_starter(world, &run, arguments) == 0);
+    program_free(&run);
+    spisor_memory_release(starter);
+}
+#endif
+
 static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session(void) {
     host_world world;
     install_language_world(&world, "three-layers");
@@ -278,6 +298,9 @@ static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_
     hands_a_secret_to_the_plugin_from_standard_input_and_refuses_it_as_name_equals_value(&world);
     warns_of_a_value_that_looks_like_a_secret_where_none_is_declared(&world);
 
+#if defined(_WIN32)
+    a_running_layer_puts_the_starter_back(&world);
+#endif
     release_application(&world, "layers");
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(front, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));

@@ -4,47 +4,35 @@
 
 #include "host_fixture.h"
 
-#include "atomic.h"
 #include "catalog_hooks.h"
 #include "file_times.h"
 #include "http_fixture.h"
 #include "spisor/json_allocation.h"
-#include "thread.h"
 #include "hooks.h"
 
 /**
  * @file
- * A plugin's `config.get` through its scope on one thread while another runs a blocking `tick` of `weivel.host`, as a
- * host program calls `tick` on a worker. The tick's update check asks an https catalog source the loopback
- * fixture answers only after STALL_MILLISECONDS, so the tick waits on I/O as a real one does.
+ * What goes on while an update check waits: the ticks of `weivel.host`, which begin it and say that the run lives, and a
+ * plugin's `config.get` through its scope. The check asks an https catalog source the loopback fixture answers only
+ * after STALL_MILLISECONDS, so it waits on I/O as a real one does.
  */
 
 #define STALL_MILLISECONDS 1500
+#define NOW 1700000000000LL
+#define TURN 5000LL
 #define SOURCE "https://catalog.test"
 #define VIEWER_MANIFEST                                                                                             \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                            \
     "\"config\": {\"name\": \"a\", \"defaults\": {\"theme\": \"dark\"}}}"
 
-typedef struct blocking_tick {
-    weivel_status status;
-    volatile long finished;
-} blocking_tick;
-
-static void tick_once(void *argument) {
-    blocking_tick *blocked = argument;
+/** Ticks at now, which must be OK and over long before the source answers. */
+static void ticks_at_once(int64_t now) {
     const weivel_standard_host *host = host_definition();
     weivel_standard_host_next next = WEIVEL_INIT(weivel_standard_host_next);
-    blocked->status = host->tick(host->context, 1700000000000LL, &next, NULL);
+    double began = runtime_now_milliseconds();
+    CHECK(host->tick(host->context, now, &next, NULL) == WEIVEL_STATUS_OK);
+    CHECK(runtime_now_milliseconds() - began < STALL_MILLISECONDS / 4);
     host->release_next(host->context, &next);
-    runtime_atomic_increment(&blocked->finished);
-}
-
-static int has_finished(blocking_tick *blocked) {
-#if defined(_WIN32)
-    return InterlockedCompareExchange(&blocked->finished, 0, 0) != 0;
-#else
-    return __atomic_load_n(&blocked->finished, __ATOMIC_ACQUIRE) != 0;
-#endif
 }
 
 static int reads_theme(const weivel_standard_config *config) {
@@ -87,42 +75,32 @@ static void started_with_its_plugin(const started_run *run) {
 }
 
 /**
- * Reads the config until the tick returns, requiring every read to finish while the tick still waits: the slowest read
- * far below the stall, so no read waited for the tick, and reads made in the middle of the stall.
+ * Ticks, which begins the check, and again a turn later, and reads the config until two thirds of the stall are over:
+ * no tick and no read waits for the check, which waits all the while.
  */
-static void reads_while(const weivel_standard_config *config, blocking_tick *blocked) {
+static void ticks_and_reads_beside_the_check(const weivel_standard_config *config) {
     long reads = 0;
     long failed_reads = 0;
-    long reads_mid_stall = 0;
     double slowest = 0;
     double began = runtime_now_milliseconds();
-    double took;
-    runtime_thread ticker;
-    CHECK(runtime_thread_start(&ticker, tick_once, blocked));
-    while (!has_finished(blocked)) {
+    ticks_at_once(NOW);
+    while (runtime_now_milliseconds() - began <= 2 * STALL_MILLISECONDS / 3) {
         double read_began = runtime_now_milliseconds();
         int read = reads_theme(config);
-        double read_took = runtime_now_milliseconds() - read_began;
-        slowest = read_took > slowest ? read_took : slowest;
+        double took = runtime_now_milliseconds() - read_began;
+        slowest = took > slowest ? took : slowest;
         reads += read;
         failed_reads += !read;
-        reads_mid_stall += read && read_began - began >= STALL_MILLISECONDS / 3 &&
-                           read_began - began <= 2 * STALL_MILLISECONDS / 3;
     }
-    runtime_thread_join(&ticker);
-    took = runtime_now_milliseconds() - began;
-    printf("%ld reads of config.get while a tick blocked for %.0f ms, %ld of them mid-stall, the slowest %.0f ms, "
-           "%ld failed\n",
-           reads, took, reads_mid_stall, slowest, failed_reads);
-    CHECK(failed_reads == 0 && blocked->status == WEIVEL_STATUS_OK && took >= STALL_MILLISECONDS / 2);
-    CHECK(reads_mid_stall > 0 && slowest < STALL_MILLISECONDS / 4);
+    ticks_at_once(NOW + TURN);
+    printf("%ld reads of config.get beside a check, the slowest %.0f ms, %ld failed\n", reads, slowest, failed_reads);
+    CHECK(reads > 0 && failed_reads == 0 && slowest < STALL_MILLISECONDS / 4);
 }
 
-static void config_reads_while_a_tick_blocks(void) {
+static void a_check_that_waits_holds_nothing_up(void) {
     const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
     const weivel_standard_scopes *scopes = runtime_standard_scope_definition_of();
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
-    blocking_tick blocked = {WEIVEL_STATUS_MALFORMED, 0};
     http_route route = {"/index.json", 200, NULL, NULL, 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, STALL_MILLISECONDS, 0};
     char target[64];
     char *body;
@@ -146,12 +124,12 @@ static void config_reads_while_a_tick_blocks(void) {
         CHECK(scopes->open(scopes->context, run.plan.plugins[0].manifest, &scope, NULL) == WEIVEL_STATUS_OK);
     }
     if (scope.config != NULL) {
-        reads_while(scope.config, &blocked);
+        ticks_and_reads_beside_the_check(scope.config);
         scopes->release_scope(scopes->context, &scope);
     }
     release_run(&run);
     if (run.status == WEIVEL_STATUS_OK) {
-        stop_expecting(0, "a serve run whose tick blocked");
+        stop_expecting(0, "a serve run whose check waited");
     }
     seen = http_fixture_stop(fixture);
     CHECK(seen != NULL && strstr(seen, "GET /index.json") != NULL);
@@ -164,6 +142,6 @@ static void config_reads_while_a_tick_blocks(void) {
 
 int main(void) {
     spisor_json_use_library_allocator();
-    config_reads_while_a_tick_blocks();
+    a_check_that_waits_holds_nothing_up();
     return check_summary("host_tick_threads_test");
 }

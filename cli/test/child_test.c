@@ -1,0 +1,199 @@
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#else
+#define _DEFAULT_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <sys/resource.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "check.h"
+#include "cli/child.h"
+
+/** Far past what a child that ends at once takes, on any machine. */
+#define LONGEST_WAIT_SECONDS 60
+
+static int ends_after_a_look = 0;
+static atomic_int is_collected = 0;
+static atomic_int signals_after_collection = 0;
+static int waits_for_collection = 0;
+
+static void pause_briefly(void) {
+    struct timespec moment = {0, 10 * 1000000L};
+    nanosleep(&moment, NULL);
+}
+
+/** Gives the thread that is to take the signal of a child's end the time for it, which this one holds back. */
+static void await_taking(void) {
+    sigset_t pending;
+    int is_pending = 1;
+    for (int turn = 0; is_pending && turn < 50; turn++) {
+        pause_briefly();
+        sigpending(&pending);
+        is_pending = sigismember(&pending, SIGCHLD);
+    }
+}
+
+/**
+ * Stands in for the system's waitpid: a child found running ends before the look at it returns, so its SIGCHLD comes in
+ * the gap between that look and the wait for a signal.
+ */
+pid_t waitpid(pid_t child, int *status, int options) {
+    siginfo_t ended;
+    pid_t waited = wait4(child, status, options, NULL);
+    if (waited == 0 && ends_after_a_look) {
+        while (waitid(P_PID, (id_t)child, &ended, WEXITED | WNOWAIT) != 0) {
+        }
+        await_taking();
+    }
+    if (waited == child) {
+        is_collected = 1;
+    }
+    return waited;
+}
+
+/** The system's own kill. @implNote macOS calls syscall deprecated and offers nothing in its place. */
+static int send_signal(pid_t process, int signal_number) {
+#if defined(__APPLE__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return syscall(SYS_kill, process, signal_number, 1);
+#pragma clang diagnostic pop
+#else
+    return (int)syscall(SYS_kill, process, signal_number);
+#endif
+}
+
+/** Stands in for the system's kill: a signal waits until the child was collected, where another thread can do that. */
+int kill(pid_t process, int signal_number) {
+    for (int turn = 0; waits_for_collection && !is_collected && turn < 100; turn++) {
+        pause_briefly();
+    }
+    signals_after_collection += is_collected;
+    return is_collected ? 0 : send_signal(process, signal_number);
+}
+
+static void say_nobody_woke_the_wait(int signal_number) {
+    static const char message[] = "nobody woke the wait for a child that ended\n";
+    (void)signal_number;
+    (void)!write(STDERR_FILENO, message, sizeof message - 1);
+    _exit(1);
+}
+
+static int run_child(const char *script, const cli_child_watch *watch) {
+    cJSON *arguments = cJSON_CreateArray();
+    cJSON *refusal = NULL;
+    int exit_code = -1;
+    cJSON_AddItemToArray(arguments, cJSON_CreateString("-c"));
+    cJSON_AddItemToArray(arguments, cJSON_CreateString(script));
+    CHECK(cli_run_child("/bin/sh", arguments, NULL, NULL, watch, &exit_code, &refusal));
+    CHECK(refusal == NULL);
+    cJSON_Delete(refusal);
+    cJSON_Delete(arguments);
+    return exit_code;
+}
+
+static int run_ending_child(void) {
+    return run_child("sleep 0.2; exit 7", NULL);
+}
+
+static void *stand_by(void *told) {
+    char byte;
+    while (read(*(int *)told, &byte, 1) < 0) {
+    }
+    return NULL;
+}
+
+/** The system gives the signal of a child's end to any thread that takes it, while the waiting one holds it back. */
+static void a_child_s_end_is_seen_though_another_thread_takes_its_signal(void) {
+    pthread_t other;
+    int told[2];
+    CHECK(pipe(told) == 0);
+    CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
+    ends_after_a_look = 1;
+    CHECK(run_ending_child() == 7);
+    ends_after_a_look = 0;
+    close(told[1]);
+    pthread_join(other, NULL);
+    close(told[0]);
+}
+
+static void terminate_through(double pid, void *other) {
+    (void)pid;
+    CHECK(pthread_kill(*(pthread_t *)other, SIGTERM) == 0);
+}
+
+/** Its id may be anybody's by then. The child ends by itself meanwhile, or by the signal that is passed on in time. */
+static void a_terminate_another_thread_takes_never_goes_to_a_collected_child(void) {
+    pthread_t other;
+    int told[2];
+    cli_child_watch watch = {terminate_through, NULL, 0, &other};
+    CHECK(pipe(told) == 0);
+    CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
+    is_collected = 0;
+    waits_for_collection = 1;
+    int exit_code = run_child("exec sleep 0.3", &watch);
+    CHECK(exit_code == 0 || exit_code == 128 + SIGTERM);
+    close(told[1]);
+    pthread_join(other, NULL);
+    waits_for_collection = 0;
+    CHECK(signals_after_collection == 0);
+    close(told[0]);
+}
+
+static void a_terminate_another_thread_takes_reaches_the_child(void) {
+    pthread_t other;
+    int told[2];
+    cli_child_watch watch = {terminate_through, NULL, 0, &other};
+    CHECK(pipe(told) == 0);
+    CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
+    is_collected = 0;
+    CHECK(run_child("exec sleep 30", &watch) == 128 + SIGTERM);
+    close(told[1]);
+    pthread_join(other, NULL);
+    close(told[0]);
+}
+
+static void a_child_s_end_is_seen_though_its_caller_holds_the_signal_back(void) {
+    sigset_t held;
+    sigset_t before;
+    sigset_t after;
+    sigemptyset(&held);
+    sigaddset(&held, SIGCHLD);
+    pthread_sigmask(SIG_BLOCK, &held, &before);
+    CHECK(run_ending_child() == 7);
+    pthread_sigmask(SIG_SETMASK, &before, &after);
+    CHECK(sigismember(&after, SIGCHLD) == 1);
+}
+
+static int is_asked(const char *only, const char *name) {
+    return only == NULL || strcmp(only, name) == 0;
+}
+
+int main(int count, char **arguments) {
+    const char *only = count > 1 ? arguments[1] : NULL;
+    signal(SIGALRM, say_nobody_woke_the_wait);
+    alarm(LONGEST_WAIT_SECONDS);
+    if (is_asked(only, "taken")) {
+        a_child_s_end_is_seen_though_another_thread_takes_its_signal();
+    }
+    if (is_asked(only, "held")) {
+        a_child_s_end_is_seen_though_its_caller_holds_the_signal_back();
+    }
+    if (is_asked(only, "collected")) {
+        a_terminate_another_thread_takes_never_goes_to_a_collected_child();
+    }
+    if (is_asked(only, "terminate")) {
+        a_terminate_another_thread_takes_reaches_the_child();
+    }
+    return check_summary("cli_child_test");
+}

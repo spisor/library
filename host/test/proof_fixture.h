@@ -146,16 +146,17 @@ static inline char *write_proof_plugin(const host_world *world) {
 static inline char *write_proof_language_host(const host_world *world) {
     char *directory = runtime_joined(world->base.root, "inputs/fixture-one-host");
     write_in(directory, "host.json",
-             "{\"kind\": \"language-host\", \"id\": \"fixture-one-host\", \"version\": \"1.0.0\", "
+             "{\"kind\": \"language-host\", \"id\": \"fixture-one-host\", \"version\": \"1.0.0\", \"libraryForm\": 1, "
              "\"language\": \"fixture-one\", \"runtime\": \"native\", \"entry\": \"program\"}");
     write_in(directory, "program", "native host bytes");
     return directory;
 }
 
-/** forebay-library's directory, which every language host is hinted with, a version and no binary. */
+/** forebay-library's directory, which every language host is hinted with, the bytes of no library its binary. */
 static inline char *write_proof_forebay_library(const host_world *world) {
     char *directory = runtime_joined(world->base.root, "inputs/forebay-library");
-    write_in(directory, "package.json", "{\"version\": \"0.1.0\"}");
+    write_in(directory, "library.json", "{\"version\": \"0.1.0\", \"libraryForm\": 1}");
+    write_in(directory, RUNTIME_FIXTURE_BINARY, "native library bytes");
     return directory;
 }
 

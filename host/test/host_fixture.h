@@ -25,6 +25,9 @@
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+
+#include "ended_by_signal.h"
+#include "spawned_program.h"
 #define EXECUTABLE_ENDING ""
 #endif
 
@@ -45,6 +48,9 @@ typedef struct program {
     char err_path[1200];
     /** The file its standard input reads, the null device when empty. */
     char in_path[1200];
+    /** The state folder of its world, NULL for one of none. */
+    const char *state;
+    double started;
     int exit_code;
     char *out;
     char *err;
@@ -192,27 +198,18 @@ static inline void program_start(program *run, const char *executable, const cJS
         variables[index] = spisor_memory_allocate(strlen(entry->string) + strlen(entry->valuestring) + 2);
         sprintf(variables[index++], "%s=%s", entry->string, entry->valuestring);
     }
-    pid_t pid = fork();
-    if (pid == 0) {
-        setsid();
-        int input = open(run->in_path[0] == 0 ? "/dev/null" : run->in_path, O_RDONLY);
-        int output = open(run->out_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        int error = open(run->err_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        dup2(input, 0);
-        dup2(output, 1);
-        dup2(error, 2);
-        if (chdir(directory) != 0) {
-            _exit(126);
-        }
-        execve(executable, values, variables);
-        _exit(127);
+    const spawned_program spawned = {values, variables, directory, run->in_path[0] == 0 ? "/dev/null" : run->in_path,
+                                     run->out_path, run->err_path};
+    run->child.pid = spawn_program(&spawned);
+    run->started = runtime_now_milliseconds();
+    if (run->child.pid == 0) {
+        fprintf(stderr, "could not start %s: %s\n", executable, strerror(errno));
     }
     for (index = 0; index < variables_count; index++) {
         spisor_memory_release(variables[index]);
     }
     spisor_memory_release(variables);
     spisor_memory_release(values);
-    run->child.pid = pid > 0 ? (long)pid : 0;
 }
 
 static inline int program_wait(program *run, unsigned milliseconds) {
@@ -221,6 +218,7 @@ static inline int program_wait(program *run, unsigned milliseconds) {
         int status = 0;
         pid_t waited = run->child.pid <= 0 ? -1 : waitpid((pid_t)run->child.pid, &status, WNOHANG);
         if (waited == (pid_t)run->child.pid) {
+            tell_ended_by_signal(&(ended_program){run->child.pid, run->started, run->state, status});
             run->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
             run->child.pid = 0;
             return 1;
@@ -249,7 +247,9 @@ static inline char *read_text_file(const char *path) {
 /** Waits for run to exit, killing it after milliseconds, and reads what it wrote; its exit code, -1 when killed. */
 static inline int program_finish(program *run, unsigned milliseconds) {
     if (!program_wait(run, milliseconds)) {
-        fprintf(stderr, "a program did not exit within %u ms and was killed\n", milliseconds);
+        if (run->child.pid != 0) {
+            fprintf(stderr, "a program did not exit within %u ms and was killed\n", milliseconds);
+        }
         kill_child(&run->child);
         run->exit_code = -1;
     }
@@ -338,6 +338,8 @@ typedef struct host_world {
     int tags_layer;
     const char *application_exit_code;
     const char *interface_exit_code;
+    /** Ends an install right before it replaces the set in use, as if it were killed there. */
+    int stops_before_switch;
     int terminal_attached;
     /** What the environment calls the terminal, NULL for nothing. */
     const char *terminal;
@@ -363,6 +365,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->tags_layer = 0;
     world->application_exit_code = NULL;
     world->interface_exit_code = NULL;
+    world->stops_before_switch = 0;
     world->terminal_attached = 0;
     world->terminal = NULL;
     CHECK(spisor_make_directories(world->bin) == SPISOR_OK && spisor_make_directories(world->signals) == SPISOR_OK &&
@@ -441,6 +444,9 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     if (world->interface_exit_code != NULL) {
         cJSON_AddStringToObject(environment, "FAKE_INTERFACE_EXIT_CODE", world->interface_exit_code);
     }
+    if (world->stops_before_switch) {
+        cJSON_AddStringToObject(environment, "SPISOR_TEST_STOP_BEFORE_SWITCH", "1");
+    }
     if (world->terminal != NULL) {
         cJSON_AddStringToObject(environment, "TERM", world->terminal);
     }
@@ -465,6 +471,7 @@ static inline void world_start_in(host_world *world, program *run, const char *e
     char label[32];
     snprintf(label, sizeof label, "run-%d", ++world->runs);
     prepare_program(run, world->streams, label);
+    run->state = world->base.state;
     cJSON *list = strings_of(arguments);
     cJSON *environment = world_environment_with_path(world, path == NULL ? world->bin : path);
     program_start(run, executable, list, environment, directory, detached);
@@ -483,6 +490,7 @@ static inline int world_run_reading(host_world *world, program *run, const char 
     char label[32];
     snprintf(label, sizeof label, "run-%d", ++world->runs);
     prepare_program(run, world->streams, label);
+    run->state = world->base.state;
     snprintf(run->in_path, sizeof run->in_path, "%s", input);
     cJSON *list = strings_of(arguments);
     cJSON *environment = world_environment_with_path(world, world->bin);
@@ -510,7 +518,7 @@ static inline void list_platform_copy(install_base *base, cJSON *item, const cha
                                       const char *source) {
     cJSON *versions = cJSON_GetObjectItemCaseSensitive(item, "versions");
     cJSON *entry = cJSON_GetObjectItemCaseSensitive(versions, version);
-    entry = entry != NULL ? entry : cJSON_AddObjectToObject(versions, version);
+    entry = entry != NULL ? entry : add_version(item, version);
     cJSON *platforms = cJSON_GetObjectItemCaseSensitive(entry, "platforms");
     platforms = platforms != NULL ? platforms : cJSON_AddObjectToObject(entry, "platforms");
     cJSON *platform = cJSON_GetObjectItemCaseSensitive(platforms, runtime_platform_key());
@@ -520,24 +528,31 @@ static inline void list_platform_copy(install_base *base, cJSON *item, const cha
     cJSON_AddItemToObject(files, key, served_copy(base, id, version, key, source));
 }
 
-/** spisor-host at version as the one command would publish it: its executable, spisor-boot and the launcher shims copy. */
-static inline void list_native_spisor_host(install_base *base, const char *version) {
+/**
+ * spisor-host at version as the one command would publish it: its executable, the program at starter as its spisor-boot
+ * and the launcher shims copy.
+ */
+static inline void list_spisor_host_carrying(install_base *base, const char *version, const char *starter) {
     cJSON *item = catalog_item(base, "spisor-host", "host", "native", version);
     char key[256];
     snprintf(key, sizeof key, "%s/spisor-host" EXECUTABLE_ENDING, runtime_platform_key());
     list_platform_copy(base, item, "spisor-host", version, key, SPISOR_HOST_PATH);
     snprintf(key, sizeof key, "%s/spisor-boot" EXECUTABLE_ENDING, runtime_platform_key());
-    list_platform_copy(base, item, "spisor-host", version, key, SPISOR_BOOT_PATH);
+    list_platform_copy(base, item, "spisor-host", version, key, starter);
 #if defined(_WIN32)
     snprintf(key, sizeof key, "%s/runtime-launcher.exe", runtime_platform_key());
     list_platform_copy(base, item, "spisor-host", version, key, RUNTIME_LAUNCHER_PATH);
 #endif
 }
 
+static inline void list_native_spisor_host(install_base *base, const char *version) {
+    list_spisor_host_carrying(base, version, SPISOR_BOOT_PATH);
+}
+
 /** A native background host whose layer is the fixture, its host.json naming it as the entry. */
 static inline void list_native_background(install_base *base, const char *id, int with_entry) {
     cJSON *item = catalog_item(base, id, "host", "native", "1.0.0");
-    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "1.0.0");
+    cJSON *entry = add_version(item, "1.0.0");
     cJSON *files = cJSON_AddObjectToObject(entry, "files");
     const char *manifest = with_entry ? "{\"entry\": \"background-host" EXECUTABLE_ENDING "\"}" : "{}";
     cJSON_AddItemToObject(files, "host.json", served_reference(base, id, "1.0.0", "host.json", manifest));
@@ -556,7 +571,7 @@ static inline void list_native_background(install_base *base, const char *id, in
 /** The runtime library with its declaration and a binary, so a layer's hint names the binary its start passes on. */
 static inline void list_runtime_library(install_base *base) {
     cJSON *item = catalog_item(base, "runtime", "library", NULL, "0.1.0");
-    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "0.1.0");
+    cJSON *entry = add_version(item, "0.1.0");
     cJSON *platform = cJSON_AddObjectToObject(cJSON_AddObjectToObject(entry, "platforms"), runtime_platform_key());
     cJSON *files = cJSON_AddObjectToObject(platform, "files");
     cJSON_AddItemToObject(files, "library.json", served_reference(base, "runtime", "0.1.0", "library.json", "{}"));
@@ -590,7 +605,7 @@ static inline void list_launch_catalog_requiring(host_world *world, const char *
         list_hinted_library(base);
         cJSON *item = catalog_item(base, "typescript-host", "language-host", "javascript", "1.0.0");
         cJSON_AddStringToObject(item, "language", "typescript");
-        cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "1.0.0");
+        cJSON *entry = add_version(item, "1.0.0");
         cJSON *files = cJSON_AddObjectToObject(entry, "files");
         cJSON_AddItemToObject(files, "host.json", served_reference(base, "typescript-host", "1.0.0", "host.json",
                                                                    "{\"entry\": \"host.js\", \"runtime\": \"javascript\", "
@@ -864,9 +879,7 @@ static inline char *await_activations_holding(const host_world *world, const cha
 /** Lists interface item id, native, its bundle the fake application as its entry. */
 static inline void list_interface(install_base *base, const char *id) {
     cJSON *item = catalog_item(base, id, "interface", "native", "1.0.0");
-    cJSON *files = cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"),
-                                                                   "1.0.0"),
-                                           "files");
+    cJSON *files = cJSON_AddObjectToObject(add_version(item, "1.0.0"), "files");
     cJSON_AddItemToObject(files, "host.json",
                           served_reference(base, id, "1.0.0", "host.json",
                                            "{\"kind\": \"interface\", \"runtime\": \"native\", \"entry\": \""

@@ -128,25 +128,24 @@ shorten. Both walk the description each
 definition answers, its operations' parameters, its types' first shapes and the members its arrays name as their
 counts, so an operation added to a header is checked without a test changing. The walk is
 `testing/described_checks.c`, test-only, and `spisor_add_described_checks(LIBRARY <target> DECLARATION
-<library.json>)` adds the same two tests, named after the library, for another one; each also requires every
-declared description to answer the definition its service's function answers. `testing/another_definition.c` is the
-check a library's host load test runs to prove weivel/c's host refuses one service served by another's definition.
+<library.json>)` adds the same two tests, named after the library, for another one; each also holds
+the library's text to its declaration first.
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.5.1, each service one
-function of kind `definition` and its `description`, `runtime_<service>_definition_description`, or for a standard
-service `weivel.<name>` the getter `runtime_standard_<name>_definition_of` and its `_description`, and a test keeps
-it complete against the headers; another loads the built `runtime` through `weivel/c`'s host, which checks every
-description with the standard's check, and calls `paths` and `weivel.scope` through the registered definitions, and
-refuses the declaration with `paths` served by `identity`'s getter under its own description. Each
-description is generated at build time by the weivel standard's `weivel_describe` from `spisor/status.h` and every
-`include/runtime` header, or for a standard service from the standard's headers, each naming as its `answered_by`
-the getter the service declares, so a language that cannot read a C header binds the definition from it, and
-`description_test` loads each one from the built `runtime` and runs the standard's own check on it. The symbol is the
-definition's name with `_description`, which is the name another library nesting a runtime definition looks for.
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.7.1, each service a definition,
+and names `runtime_contracts`, the exported function answering the text of its contracts. The build writes that text with
+the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header, or for a standard service
+from the standard's headers, so a language that cannot read a C header binds a definition from it. It names the function
+answering each definition, `runtime_<service>_definition_of`, or `runtime_standard_<name>_definition_of` for a standard
+service `weivel.<name>`, and holds the three contracts each scope makes for itself, `spisor.http`, `spisor.routes` and
+`spisor.session`. The build holds the finished library to its declaration and its text and stops at a difference.
+`runtime/recorded.contracts` is the committed record of the text: `runtime_contracts` fails when a contract changes
+without it, and says whether the change breaks who was built with the record. `runtime_offsets` compares every offset the
+compiler chose with the text's, `declaration_test` the record with the headers, and `weivel_host_load_test` loads the
+built `runtime` through `weivel/c`'s host and calls `paths` and `weivel.scope` through the registered definitions.
 `runtime` links `weivel_standard` statically, and no other weivel library. It declares no `release`, since
-every definition releases its own answers, and the binary exports its definitions and their descriptions and
+every definition releases its own answers, and the binary exports its definitions and its text and
 nothing else, which `runtime_exports_only_definitions_test` holds: what it links statically is hidden by
 `--exclude-libs` on Linux and by an exported symbols list on macOS, generated from the same headers the test reads.
 Each header documents its operations, what they take and answer, and every refusal; this file says what they
@@ -177,7 +176,7 @@ off the include path.
 | `catalog` | `include/runtime/catalog.h` | `read`, `sources`, `merge`, `check`, `current`, `resolve` |
 | `cache` | `include/runtime/cache.h` | `install`, `installed`, `check`, `damaged`, `locate`, `platform`, `sweep`, `deploy` |
 | `updates` | `include/runtime/updates.h` | `apply`, `check`, `rollback`, `recorded`, `run` |
-| `boot` | `include/runtime/boot.h` | `read`, `write`, `resolve`, `place` |
+| `boot` | `include/runtime/boot.h` | `read`, `write`, `resolve` |
 | `processes` | `include/runtime/processes.h` | `hold`, `release`, `prune`, `ready`, `await_ready`, `record_run`, `live_runs`, `remove_runs`, `run_action` |
 | `hosts` | `include/runtime/hosts.h` | `register_host`, `list`, `remove`, `provenance`, `start`, `layer_start` |
 | `loader` | `include/runtime/loader.h` | `check`, `home`, `installed` |
@@ -208,17 +207,15 @@ newer record still runs, and one function judges it for a launch, a repair, the 
 A launch never starts an application whose front door is missing: told of no address, it would send every prompt to its own
 service, whatever the user chose.
 
-25 services, 121 operations.
+25 services, 120 operations.
 
 A `places` argument is what `places.resolve` answers.
 
 ### The standard services
 
 `include/runtime/standard.h` serves the weivel standard's own definitions under the standard's ids, with the
-standard's structs (`weivel/host.h`, `weivel/scope.h`). runtime describes each itself, generated by `weivel_describe`
-from the standard's own headers, since a description names the one function answering its definition and so cannot be
-shared by every library serving the service; the config, secrets, paths and log a scope holds are nested as the
-standard's own descriptions. runtime serves `weivel.host` and `weivel.scope` and declares none of `weivel.config`,
+standard's structs (`weivel/host.h`, `weivel/scope.h`). runtime's text describes each from the standard's own headers and
+copies the config, secrets, paths and log a scope holds from the standard's text. runtime serves `weivel.host` and `weivel.scope` and declares none of `weivel.config`,
 `weivel.secrets`, `weivel.paths` and `weivel.log`, which a plugin reaches only through its own scope.
 
 `weivel.host` is what weivel's host program runs a loader's plugins on, one run a process, from a `start` answering OK
@@ -1210,14 +1207,23 @@ there, never the newest on disk. An install works in three parts:
 
 1. It stores every item beside the installed ones, each version in its own folder. Nothing that runs reads any of it.
 2. It takes the registry lock, which a start takes to record its run, looks once more that nothing runs, checks that
-   every item is there and whole, and replaces that one record. A part that could not be stored, or a window that opened
-   meanwhile, means no switch: the installed set stays as it was, and the report names the part.
+   every item is there and whole, puts `spisor-boot` in place, and replaces that one record. A part that could not be
+   stored, a window that opened meanwhile, or a `spisor-boot` that cannot be written means no switch: the installed set
+   stays as it was, and the report names the part.
 3. It does what is left: the catalog put first in `catalog.sources`, since an earlier source wins an item and the next
    update would else go back to an older one; the plugins enabled; the hosts registered with their commands and entries.
    The record keeps what is left as `unfinished` until it is done, so whatever starts next, a command or an
    application's own entry, finishes an install that was stopped, without the network (`runtime/src/install_finish.h`).
    The commands and entries of the version before stand until theirs are replaced, and `spisor-host update` tries again
    what was refused.
+
+**`<cache>/boot/spisor-boot` is replaced by the one of the `spisor-host` about to be used**, when its bytes differ
+(`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not
+read the new. So an install stopped between the two leaves every command working. On Windows one that runs, which it
+does for as long as the window it started, is renamed to `spisor-boot.exe.old` and goes on; a sweep deletes it once it
+ended. For the instant between that and the new one taking the name there is none, and an install ended right there
+leaves none: every command of `spisor-host`, every start and every turn of a running layer first moves the newest one
+set aside back (`runtime/src/boot_restore.h`). Adding a plugin to a set does not touch it.
 
 So an install stopped at any moment leaves the set before or the new one, never a part of each. The set before stays on
 disk until another one takes the place of this one, and installing from its catalog again is the same switch backwards.
@@ -1237,6 +1243,20 @@ a window runs, so any open one is in the way. A window of a spisor-host before 0
 so one opened in the last half second before the switch is not seen: both scripts say at the start that every window is
 to be closed and none opened until they have ended. A start that began before a switch and records its
 run after it is refused, to be started again.
+
+**A library and a program loading it have to be of one library form** (`runtime/src/library_form.h`), the number that says
+how a library offers itself: 1 is a library carrying the text of its contracts. `library.json` and the `host.json` of a
+language host and of an interface state it as `libraryForm`, and a catalog lists it at each version. Right before a set
+would come into use, by an install or because a plugin brings the first host of its language, each host it would start is
+compared with the libraries it boots: one stating none, or another number, keeps the whole set out of use, and what is
+installed runs on unchanged, its spisor-boot too. What the catalog lists and nobody uses is not compared, and a version it
+lists no more is read from its manifest on the disk. The versions fetched by then stay beside the installed ones, so that
+the next install fetches none of them again, until a newer one is there and the sweep takes them. `catalog build` leaves
+out every version of another form than its own and names it on stderr.
+
+**Whoever pinned a language host before this number existed takes the pin out** (`plugins.<language>-host.pin`), then
+runs `spisor-host update` again. A spisor-host before 0.7.0 keeps the pinned one beside the new libraries, which it
+cannot load, so no plugin in that language starts until then.
 
 A plugin moves by itself, by `updates.check` and the next start, only while the catalog lists every host and library of
 the set at the version it holds. Once it lists a newer one, its plugins are written for that, so the check fetches
@@ -1266,15 +1286,15 @@ stage-bundle language-host <directory> <version> <language> <runtime> <entry> <h
 stage-bundle interface <directory> <version> <interface id> <binary> <weivel_core> <weivel_standard>
 ```
 
-`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version", "language",
-"runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file or
+`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version",
+"libraryForm", "language", "runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file or
 directory and the build's `weivel_core` and `weivel_standard` into the bundle. The host-data file is trusted build
 input, written by the build that stages the item: it must be a JSON object naming each member once, and neither
-`application` nor any of those six. The entry and the files are relative paths read from the working directory and
+`application` nor any of those seven. The entry and the files are relative paths read from the working directory and
 keep that path in the bundle, under `<platform>/` for a `native` runtime, whose entry `host.json` then names as
 `<platform>/<entry>`. Every source must be a real file or folder: a link, or on Windows any reparse point, is refused
 wherever it stands, at the top of an argument or inside a folder. `interface`
-writes `{"kind": "interface", "id", "version", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the
+writes `{"kind": "interface", "id", "version", "libraryForm", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the
 binary and both libraries under `<platform>/`; the binary's name must be one a catalog can list and neither library's.
 Both modes check every argument before writing anything. `<directory>` loses its trailing separators and must name a
 folder of its own, never a root, a drive, `.` or `..`. The item is staged in the sibling `<directory>.staging` and, once

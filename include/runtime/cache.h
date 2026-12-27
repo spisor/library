@@ -266,7 +266,7 @@ typedef struct runtime_cache_definition {
      * call. It reads every reference and decides every removal before it removes anything, so a sweep that runs out
      * of memory reading a reference removes nothing; one that runs out later may have removed some versions, each of
      * them one the sweep was removing, never a referenced one or a kept rollback. A version that cannot be removed is
-     * skipped for the next sweep.
+     * skipped for the next sweep. It also deletes a spisor-boot that was replaced while it ran and runs no more.
      *
      * @return OK; MALFORMED; REFUSED when the registry lock cannot be taken; OUT_OF_MEMORY.
      */

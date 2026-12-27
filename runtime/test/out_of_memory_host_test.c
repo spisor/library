@@ -5,6 +5,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "host_fixture.h"
+#include "host_run_hooks.h"
 #include "loopback_port.h"
 #include "json_of.h"
 #include "run_records.h"
@@ -573,6 +574,7 @@ static void every_failure_of_one_layer(void) {
 /** The runs of one layer, or with the word crossing those of layers that cross into each other. */
 int main(int count, char **arguments) {
     spisor_json_use_library_allocator();
+    runtime_host_run_await_checks(1);
     if (count > 1 && strcmp(arguments[1], "crossing") == 0) {
         every_crossing_failure();
     } else if (count > 1 && strcmp(arguments[1], "secret") == 0) {

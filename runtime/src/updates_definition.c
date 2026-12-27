@@ -356,7 +356,7 @@ static spisor_status serve_check(const runtime_updates_check_argument *argument,
     cJSON *call = check_call(argument);
     runtime_updates_target target = {argument->state, argument->cache, argument->host_id, argument->platform};
     runtime_updates_check_request request = {with_platform(target), argument->now, member_of(call, "settings"),
-                                             member_of(call, "defaults"), member_of(call, "problems")};
+                                             member_of(call, "defaults"), member_of(call, "problems"), NULL};
     cJSON *answered = call == NULL ? NULL : runtime_updates_check(&request, &operation_refusal);
     cJSON_Delete(call);
     return runtime_serve_answered(answered, operation_refusal, fill_check, answer, CHECK_ANSWER_SHAPE, refusal);

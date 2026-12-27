@@ -73,7 +73,7 @@ set(host_boot_runtime_sources active_set.c active_set_shape.c alive_stamp.c boot
     user_home.c)
 list(TRANSFORM host_boot_runtime_sources PREPEND ${PROJECT_SOURCE_DIR}/runtime/src/)
 
-# spisor-boot changes almost never once published, so it carries only what boot.resolve needs.
+# Every command starts through spisor-boot, so it carries only what boot.resolve needs.
 add_executable(spisor_boot src/boot_main.c src/host_output.c src/host_service.c ${host_boot_runtime_sources})
 target_link_libraries(spisor_boot PRIVATE spisor_cli spisor_library spisor_allocator)
 runtime_link_naula(spisor_boot)
@@ -86,11 +86,11 @@ if(WIN32)
     add_dependencies(spisor_host runtime_launcher)
 endif()
 
-set(SPISOR_HOST_VERSION 0.5.0)
+set(SPISOR_HOST_VERSION 0.7.1)
 
 host_executable(stage_bundle stage-bundle bundle/stage_bundle.c ${host_runtime_objects})
 
-set(SPISOR_C_HOST_VERSION 0.2.0)
+set(SPISOR_C_HOST_VERSION 0.3.0)
 set(SPISOR_C_HOST_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/bundle/c_host_bundle.cmake)
 
 function(stage_bundles target executable directory)
@@ -119,7 +119,7 @@ stage_bundles(spisor_host_bundles spisor_host $<TARGET_FILE_DIR:spisor_host>/bun
 # Not built by default: it runs weivel/typescript's bundler, so it needs node and that checkout installed and built.
 # CMake's string(JSON) writes the host data's keys in its own sorted order, so host.json's node members read builds,
 # minimum, pinned: the content is what the pin says, and every reader and test compares it as JSON.
-set(SPISOR_TYPESCRIPT_HOST_VERSION 0.3.0)
+set(SPISOR_TYPESCRIPT_HOST_VERSION 0.4.0)
 set(SPISOR_TYPESCRIPT_HOST_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/bundle/typescript_host_bundle.cmake)
 add_custom_target(typescript_host_bundle
     COMMAND ${CMAKE_COMMAND} -DSTAGE_BUNDLE=$<TARGET_FILE:stage_bundle>

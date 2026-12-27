@@ -183,10 +183,4 @@ void runtime_scope_http_end(runtime_plugin_scope *scope);
 /** The scope's `session` (runtime/session.h), listed under RUNTIME_SESSION_SERVICE. */
 void runtime_scope_session_fill(runtime_plugin_scope *scope);
 
-/** runtime's description of runtime_session, which weivel-describe writes from include/runtime/session.h. */
-const weivel_standard_description *runtime_session_description(void);
-
-/** runtime's description of runtime_http, which weivel-describe writes from include/runtime/http.h. */
-const weivel_standard_description *runtime_http_description(void);
-
 #endif

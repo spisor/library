@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 #include <windows.h>
 
@@ -117,28 +118,30 @@ static int is_executable_name(const wchar_t *destination) {
 }
 
 #define MOST_SET_ASIDE 64
+#define SET_ASIDE_ROOM 24
 
-/** destination.old for number 0, else destination.old-<number>, freed. */
-static wchar_t *set_aside_name(const wchar_t *destination, int number) {
-    size_t length = wcslen(destination) + 24;
-    wchar_t *aside = spisor_memory_allocate(length * sizeof *aside);
-    if (aside != NULL && number == 0) {
+/** What name_set_aside writes for destination, freed; NULL when memory runs out. */
+static wchar_t *set_aside_buffer(const wchar_t *destination) {
+    return spisor_memory_allocate((wcslen(destination) + SET_ASIDE_ROOM) * sizeof(wchar_t));
+}
+
+/** Writes destination.old for number 0, else destination.old-<number>, to aside, a set_aside_buffer of it. */
+static void name_set_aside(wchar_t *aside, const wchar_t *destination, int number) {
+    size_t length = wcslen(destination) + SET_ASIDE_ROOM;
+    if (number == 0) {
         swprintf(aside, length, L"%ls.old", destination);
-    } else if (aside != NULL) {
+    } else {
         swprintf(aside, length, L"%ls.old-%d", destination, number);
     }
-    return aside;
 }
 
 /** Renames destination to the first set-aside name it can take, one still running from an earlier update kept. */
-static int set_aside(const wchar_t *destination, wchar_t **aside) {
+static int set_aside(const wchar_t *destination, wchar_t *aside) {
     for (int number = 0; number < MOST_SET_ASIDE; number++) {
-        *aside = set_aside_name(destination, number);
-        if (*aside != NULL && MoveFileExW(destination, *aside, MOVEFILE_REPLACE_EXISTING)) {
+        name_set_aside(aside, destination, number);
+        if (MoveFileExW(destination, aside, MOVEFILE_REPLACE_EXISTING)) {
             return 1;
         }
-        spisor_memory_release(*aside);
-        *aside = NULL;
     }
     return 0;
 }
@@ -150,9 +153,9 @@ static int set_aside(const wchar_t *destination, wchar_t **aside) {
 static int replace_running_image(const char *from, const char *to) {
     wchar_t *wide_from = spisor_wide_path(from);
     wchar_t *wide_to = spisor_wide_path(to);
-    wchar_t *aside = NULL;
+    wchar_t *aside = wide_to == NULL ? NULL : set_aside_buffer(wide_to);
     int moved = 0;
-    if (wide_from != NULL && wide_to != NULL && set_aside(wide_to, &aside)) {
+    if (wide_from != NULL && aside != NULL && set_aside(wide_to, aside)) {
         moved = MoveFileExW(wide_from, wide_to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
         if (!moved) {
             MoveFileExW(aside, wide_to, 0);
@@ -166,21 +169,66 @@ static int replace_running_image(const char *from, const char *to) {
 
 int spisor_windows_remove_set_aside(const char *path) {
     wchar_t *wide = spisor_wide_path(path);
-    if (wide == NULL || !is_executable_name(wide)) {
-        spisor_memory_release(wide);
-        return 0;
-    }
-    int left = 0;
-    for (int number = 0; number < MOST_SET_ASIDE; number++) {
-        wchar_t *aside = set_aside_name(wide, number);
-        DWORD attributes = aside == NULL ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(aside);
+    wchar_t *aside = wide == NULL ? NULL : set_aside_buffer(wide);
+    int left = aside == NULL ? -1 : 0;
+    for (int number = 0; aside != NULL && is_executable_name(wide) && number < MOST_SET_ASIDE; number++) {
+        name_set_aside(aside, wide, number);
+        DWORD attributes = GetFileAttributesW(aside);
         if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && !DeleteFileW(aside)) {
             left++;
         }
-        spisor_memory_release(aside);
     }
+    spisor_memory_release(aside);
     spisor_memory_release(wide);
     return left;
+}
+
+static int is_missing(const wchar_t *path) {
+    return GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES &&
+           (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND);
+}
+
+/** Writes the name of what was set aside for destination and written last to aside, a set_aside_buffer; 0 for none. */
+static int find_newest_set_aside(const wchar_t *destination, wchar_t *aside) {
+    int newest = -1;
+    FILETIME latest = {0, 0};
+    for (int number = 0; number < MOST_SET_ASIDE; number++) {
+        WIN32_FILE_ATTRIBUTE_DATA found;
+        name_set_aside(aside, destination, number);
+        if (GetFileAttributesExW(aside, GetFileExInfoStandard, &found) &&
+            (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 &&
+            (newest < 0 || CompareFileTime(&found.ftLastWriteTime, &latest) > 0)) {
+            newest = number;
+            latest = found.ftLastWriteTime;
+        }
+    }
+    if (newest >= 0) {
+        name_set_aside(aside, destination, newest);
+    }
+    return newest >= 0;
+}
+
+/**
+ * Whether nothing stands at the executable path while something is set aside for it, moved back when restoring:
+ * SPISOR_OK, SPISOR_REFUSED when not or it could not be moved, SPISOR_OUT_OF_MEMORY.
+ */
+static spisor_status only_set_aside(const char *path, int restoring) {
+    wchar_t *wide = spisor_wide_path(path);
+    wchar_t *aside = wide == NULL ? NULL : set_aside_buffer(wide);
+    int only = aside != NULL && is_executable_name(wide) && is_missing(wide) && find_newest_set_aside(wide, aside) &&
+               (!restoring || MoveFileExW(aside, wide, MOVEFILE_WRITE_THROUGH) != 0);
+    spisor_status status = aside == NULL ? SPISOR_OUT_OF_MEMORY : only ? SPISOR_OK : SPISOR_REFUSED;
+    spisor_memory_release(aside);
+    spisor_memory_release(wide);
+    return status;
+}
+
+spisor_status spisor_windows_is_only_set_aside(const char *path) {
+    return only_set_aside(path, 0);
+}
+
+spisor_status spisor_windows_restore_set_aside(const char *path) {
+    return only_set_aside(path, 1);
 }
 
 static int is_running_image_refusal(DWORD error, const char *to) {
@@ -189,6 +237,16 @@ static int is_running_image_refusal(DWORD error, const char *to) {
                 GetFileAttributesW(wide_to) != INVALID_FILE_ATTRIBUTES && !is_unreplaceable(wide_to);
     spisor_memory_release(wide_to);
     return image;
+}
+
+/** Whether path ends in .exe, in any case. */
+static int names_an_executable(const char *path) {
+    size_t length = strlen(path);
+    return length > 4 && _stricmp(path + length - 4, ".exe") == 0;
+}
+
+int spisor_windows_is_ready_for(FILE *file, const char *path) {
+    return !names_an_executable(path) || (fflush(file) == 0 && _commit(_fileno(file)) == 0);
 }
 
 int spisor_windows_move_over(const char *from, const char *to, int *out_of_memory) {

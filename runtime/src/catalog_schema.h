@@ -78,6 +78,7 @@ typedef enum runtime_catalog_bound_index {
     MIN_LENGTH_ENV_OVERRIDE,
     MIN_LENGTH_NATIVE_ENV,
     MINIMUM_SIZE,
+    MINIMUM_LIBRARY_FORM,
     MIN_ITEMS_CANDIDATES,
     BOUND_COUNT
 } runtime_catalog_bound_index;

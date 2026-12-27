@@ -656,24 +656,17 @@ static const weivel_standard_described_operation stray_operations[] = {
 
 static weivel_standard_description described(const weivel_standard_described_operation *operations,
                                              size_t operation_count) {
-    weivel_standard_description description = {(uint32_t)sizeof(weivel_standard_description),
-                                               "probe_definition",
-                                               probe_types,
-                                               sizeof probe_types / sizeof probe_types[0],
-                                               probe_enums,
-                                               sizeof probe_enums / sizeof probe_enums[0],
-                                               operations,
-                                               operation_count,
-                                               NULL,
-                                               0,
-                                               NULL,
-                                               0,
-                                               NULL,
-                                               NULL,
-                                               0,
-                                               NULL,
-                                               0,
-                                               1};
+    weivel_standard_description description = {
+        .size = (uint32_t)sizeof(weivel_standard_description),
+        .definition = "probe_definition",
+        .types = probe_types,
+        .type_count = sizeof probe_types / sizeof probe_types[0],
+        .enums = probe_enums,
+        .enum_count = sizeof probe_enums / sizeof probe_enums[0],
+        .operations = operations,
+        .operation_count = operation_count,
+        .revision = 1,
+    };
     return description;
 }
 

@@ -89,37 +89,64 @@ char *runtime_run_identity(const char *host_id, const char *language, const char
     return spisor_joined_text(parts, front_door == NULL || strcmp(front_door, language) == 0 ? 1 : 3);
 }
 
-/** spisor-host's settings values, NULL when it is not registered usably, and NULL with *out_of_memory set when memory runs out. */
-static cJSON *ecosystem_settings(const char *state, const char *portable, int *out_of_memory, cJSON **refusal) {
+/**
+ * spisor-host's settings values, *unread then the refusal of a file that cannot be read, NULL for none; NULL when it is
+ * not registered usably, with *refusal set when its home is no full path, and with *out_of_memory set when memory runs out.
+ */
+static cJSON *ecosystem_settings(const char *state, const char *portable, cJSON **unread, int *out_of_memory,
+                                 cJSON **refusal) {
     cJSON *unregistered = NULL;
+    runtime_settings_doubt doubt = {NULL, 0};
     cJSON *registration = runtime_usable_registration(state, RUNTIME_ECOSYSTEM_HOST_ID, &unregistered);
-    cJSON *settings = registration == NULL ? NULL
-                                           : runtime_ecosystem_settings_values(runtime_json_text(registration, "home"),
-                                                                               portable, refusal);
-    *out_of_memory = registration == NULL ? unregistered == NULL : (settings == NULL && *refusal == NULL);
+    const char *home = runtime_json_text(registration, "home");
+    cJSON *settings = registration == NULL ? NULL : runtime_ecosystem_settings_or_doubt(home, portable, &doubt);
+    int is_refused = settings == NULL && doubt.refusal != NULL;
+    *out_of_memory = registration == NULL ? unregistered == NULL : settings == NULL && !is_refused;
+    *refusal = is_refused ? doubt.refusal : NULL;
+    *unread = doubt.is_unreadable ? doubt.refusal : NULL;
+    if (!is_refused && !doubt.is_unreadable) {
+        cJSON_Delete(doubt.refusal);
+    }
     cJSON_Delete(unregistered);
     cJSON_Delete(registration);
     return settings;
 }
 
-cJSON *runtime_layer_sources(const char *state, const char *portable, const cJSON *settings, cJSON **refusal) {
+/**
+ * The catalog sources of a host's layers, as catalog.sources answers them, *unread as ecosystem_settings sets it; NULL
+ * with *refusal set, or with it NULL when memory runs out.
+ *
+ * @implNote install records a catalog source in spisor-host's own layer, which no other host reads, so a loader's own
+ * settings name no catalog and no plugin would read as written in any language; updates' run lends that source to a
+ * loader's check for the same reason.
+ */
+static cJSON *layer_sources(const char *state, const char *portable, const cJSON *settings, cJSON **unread,
+                            cJSON **refusal) {
     int out_of_memory = 0;
-    *refusal = NULL;
-    cJSON *ecosystem = ecosystem_settings(state, portable, &out_of_memory, refusal);
-    int unreadable = ecosystem == NULL && *refusal != NULL;
-    cJSON *sources = out_of_memory || unreadable ? NULL
-                                                 : runtime_updates_sources(ecosystem == NULL ? settings : ecosystem,
-                                                                           refusal);
+    cJSON *ecosystem = ecosystem_settings(state, portable, unread, &out_of_memory, refusal);
+    int is_refused = *refusal != NULL;
+    cJSON *sources = out_of_memory || is_refused
+                         ? NULL
+                         : runtime_updates_sources(ecosystem == NULL ? settings : ecosystem, refusal);
     cJSON_Delete(ecosystem);
     return sources;
 }
 
-cJSON *runtime_layer_catalog(const char *state, const char *cache, const char *portable, const cJSON *settings,
-                             cJSON **refusal) {
-    cJSON *sources = runtime_layer_sources(state, portable, settings, refusal);
-    cJSON *catalog = sources == NULL ? NULL : runtime_catalog_current(sources, cache, refusal);
-    cJSON_Delete(sources);
-    return catalog;
+cJSON *runtime_unready_settings(const char *state, const char *home, const char *portable, int *out_of_memory) {
+    runtime_settings_doubt doubt;
+    cJSON *unread = NULL;
+    cJSON *refused = NULL;
+    cJSON *own = runtime_ecosystem_settings_or_doubt(home, portable, &doubt);
+    *out_of_memory = own == NULL && doubt.refusal == NULL;
+    if (own != NULL && !doubt.is_unreadable) {
+        cJSON_Delete(ecosystem_settings(state, portable, &unread, out_of_memory, &refused));
+    }
+    cJSON_Delete(own);
+    if (unread != NULL || refused != NULL) {
+        cJSON_Delete(doubt.refusal);
+        return unread != NULL ? unread : refused;
+    }
+    return doubt.refusal;
 }
 
 static cJSON *settings_of(const cJSON *registration, const char *portable, cJSON **refusal) {
@@ -154,6 +181,9 @@ static cJSON *two_doors_refusal(const char *first, const char *second) {
 /** @implNote Settings that cannot be read name no catalog source either, so the plugin is only blamed when they can. */
 static cJSON *no_door_refusal(const runtime_loader_layers *layers, const char *plugin) {
     cJSON *unread = NULL;
+    if (layers->unread != NULL) {
+        return cJSON_Duplicate(layers->unread, 1);
+    }
     cJSON *settings = runtime_sure_ecosystem_settings(runtime_json_text(layers->registration, "home"), layers->portable,
                                                       &unread);
     cJSON *refusal = settings == NULL ? unread : doorless_refusal(plugin);
@@ -180,18 +210,28 @@ int runtime_read_front_door(runtime_loader_layers *layers, cJSON **refusal) {
     return 1;
 }
 
-/** The settings of the loader layers are read of, as its standard reads them; NULL as settings_of refuses. */
-static cJSON *own_settings(const cJSON *places, const runtime_loader_layers *layers, cJSON **refusal) {
-    cJSON *settings = settings_of(layers->registration, runtime_json_text(places, "portable"), refusal);
+/**
+ * The settings of the loader layers are read of, as its standard reads them, from given, or read when that is NULL; NULL
+ * as settings_of refuses.
+ */
+static cJSON *own_settings(const cJSON *places, const cJSON *given, const runtime_loader_layers *layers,
+                           cJSON **refusal) {
+    cJSON *read = given != NULL ? NULL : settings_of(layers->registration, runtime_json_text(places, "portable"), refusal);
+    const cJSON *settings = given != NULL ? given : read;
     cJSON *own = settings == NULL ? NULL
                                   : runtime_settings_of_standard(settings, layers->standard,
                                                                  runtime_json_text(places, "cache"));
-    cJSON_Delete(settings);
+    cJSON_Delete(read);
     return own;
 }
 
 int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime_loader_layers *layers,
                                cJSON **refusal) {
+    return runtime_read_loader_layers_by(places, host_id, NULL, layers, refusal);
+}
+
+int runtime_read_loader_layers_by(const cJSON *places, const char *host_id, const cJSON *settings,
+                                  runtime_loader_layers *layers, cJSON **refusal) {
     const char *cache = runtime_json_text(places, "cache");
     cJSON *resolving = NULL;
     int out_of_memory = 0;
@@ -201,7 +241,7 @@ int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime
     layers->registration = runtime_usable_registration(runtime_json_text(places, "state"), host_id, refusal);
     layers->standard = runtime_loader_standard(cache, host_id, runtime_json_text(layers->registration, "version"),
                                                &out_of_memory);
-    layers->settings = layers->registration == NULL || out_of_memory ? NULL : own_settings(places, layers, refusal);
+    layers->settings = layers->registration == NULL || out_of_memory ? NULL : own_settings(places, settings, layers, refusal);
     layers->resolved = layers->settings == NULL
                            ? NULL
                            : runtime_updates_resolve_plugins(layers->settings, NULL, cache, &resolving, refusal);
@@ -209,8 +249,8 @@ int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime
     layers->plugins = cJSON_GetObjectItemCaseSensitive(layers->resolved, "run");
     layers->sources = layers->resolved == NULL
                           ? NULL
-                          : runtime_layer_sources(runtime_json_text(places, "state"),
-                                                  runtime_json_text(places, "portable"), layers->settings, refusal);
+                          : layer_sources(runtime_json_text(places, "state"), runtime_json_text(places, "portable"),
+                                          layers->settings, &layers->unread, refusal);
     layers->catalog = layers->sources == NULL ? NULL
                                               : runtime_catalog_current_counted(layers->sources, cache,
                                                                                 &layers->yielding, refusal);
@@ -239,6 +279,7 @@ void runtime_free_loader_layers(runtime_loader_layers *layers) {
     cJSON_Delete(layers->registration);
     cJSON_Delete(layers->settings);
     cJSON_Delete(layers->sources);
+    cJSON_Delete(layers->unread);
     cJSON_Delete(layers->catalog);
     cJSON_Delete(layers->resolved);
     cJSON_Delete(layers->standard);

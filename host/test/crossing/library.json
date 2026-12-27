@@ -1,11 +1,8 @@
 {
   "importName": "crossing-contract",
   "version": "1.0.0",
+  "describedBy": "crossing_contracts",
   "contracts": [
-    {
-      "capability": "crossing.words",
-      "revision": 1,
-      "description": "crossing_words_definition_description"
-    }
+    { "capability": "crossing.words", "revision": 1 }
   ]
 }

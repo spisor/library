@@ -67,7 +67,8 @@ spisor_status spisor_replace_file(const char *path, const uint8_t *bytes, size_t
 
 /**
  * Deletes what spisor_replace_file set aside to replace the running Windows executable at path, answering
- * how many such files are left because they still run. Always 0 elsewhere, where nothing is ever set aside.
+ * how many such files are left because they still run, or -1 when memory runs out. Always 0 elsewhere, where
+ * nothing is ever set aside.
  */
 int spisor_remove_set_aside(const char *path);
 

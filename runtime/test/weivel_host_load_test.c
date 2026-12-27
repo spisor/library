@@ -8,7 +8,6 @@
 #include <weivel/library.h>
 #include <weivel/scope.h>
 
-#include "another_definition.h"
 #include "check.h"
 #include "declaration_file.h"
 #include "runtime/paths.h"
@@ -16,10 +15,9 @@
 /**
  * @file
  * Loads the built shared runtime as a weivel host loads a C library: reads `runtime/library.json` with the standard,
- * hands it to `weivel/c`'s host on the pinned core, which runs the standard's check on every description the
- * declaration names before it registers anything, resolves `paths` as that host's own context gets a service, and
- * calls `resolve` through the very definition the host registered, then `weivel.scope`'s `open` the same way. The same
- * declaration with one service's definition function pointed at another's is refused.
+ * hands it to `weivel/c`'s host on the pinned core, which has the text runtime carries read by the standard and holds
+ * the declaration and every definition to it before it registers anything, resolves `paths` as that host's own context gets a service, and
+ * calls `resolve` through the very definition the host registered, then `weivel.scope`'s `open` the same way.
  */
 
 #if defined(_WIN32)
@@ -34,7 +32,7 @@
 
 static int read_library(weivel_standard_library *library) {
     size_t length = 0;
-    char *text = read_declaration_file(&length);
+    char *text = read_test_file(RUNTIME_DECLARATION_PATH, &length);
     weivel_status status;
     CHECK(text != NULL);
     if (text == NULL) {
@@ -47,11 +45,12 @@ static int read_library(weivel_standard_library *library) {
 }
 
 static weivel_c_host *create_host(void) {
+    const weivel_c_contracts_reader reader = weivel_c_standard_contracts_reader();
     weivel_c_host_options options = WEIVEL_INIT(weivel_c_host_options);
     weivel_c_core_load_failure failure = WEIVEL_INIT(weivel_c_core_load_failure);
     weivel_c_host *host = NULL;
     options.core_path = WEIVEL_CORE_PATH;
-    options.description_check.check = weivel_c_standard_check_description;
+    options.contracts_reader = reader;
     CHECK(weivel_c_host_create(&options, &host, &failure) == WEIVEL_C_STATUS_OK && host != NULL);
     return host;
 }
@@ -63,11 +62,10 @@ static weivel_c_library *load_runtime(weivel_c_host *host, const weivel_standard
     weivel_c_status status = weivel_c_host_load_library(host, RUNTIME_LIBRARY_PATH, declaration, &library, &failure,
                                                         NULL);
     if (status != WEIVEL_C_STATUS_OK) {
-        fprintf(stderr, "the host did not load %s: status %d, missing %s, wrong kind %s, refused %s, description %s\n",
+        fprintf(stderr, "the host did not load %s: status %d, missing %s, missing table of %s, refused text %s\n",
                 RUNTIME_LIBRARY_PATH, (int)status, failure.missing_symbol == NULL ? "-" : failure.missing_symbol,
-                failure.wrong_kind == NULL ? "-" : failure.wrong_kind,
-                failure.refused_definition == NULL ? "-" : failure.refused_definition,
-                failure.refused_description == NULL ? "-" : failure.refused_description);
+                failure.missing_table == NULL ? "-" : failure.missing_table,
+                failure.refused_text == NULL ? "-" : failure.refused_text);
         check_failures++;
     }
     return library;
@@ -146,30 +144,7 @@ static void runtime_answers_through_the_definitions_the_host_registered(void) {
     weivel_standard_library_release(&declaration);
 }
 
-/**
- * `paths` served by `identity`'s definition under `paths`' own description, the swap S-111 was found by.
- */
-static void a_definition_served_under_another_description_is_refused(void) {
-    weivel_standard_library declaration = WEIVEL_INIT(weivel_standard_library);
-    if (!read_library(&declaration)) {
-        return;
-    }
-    check_failures += (int)spisor_check_served_by_another_definition(WEIVEL_CORE_PATH, RUNTIME_LIBRARY_PATH,
-                                                                     &declaration, "paths",
-                                                                     "runtime_identity_definition_of",
-                                                                     "runtime_paths_definition_description");
-    weivel_standard_library_release(&declaration);
-}
-
-/**
- * With the argument `another-definition`, runs the refusal alone: a process loads runtime once, since ASan on macOS
- * reports a library loaded again after its unload as an ODR violation of its own globals.
- */
-int main(int argument_count, char **arguments) {
-    if (argument_count == 2 && strcmp(arguments[1], "another-definition") == 0) {
-        a_definition_served_under_another_description_is_refused();
-    } else {
-        runtime_answers_through_the_definitions_the_host_registered();
-    }
+int main(void) {
+    runtime_answers_through_the_definitions_the_host_registered();
     return check_summary("weivel_host_load_test");
 }

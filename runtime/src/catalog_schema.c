@@ -81,6 +81,7 @@ const runtime_catalog_schema_bound runtime_catalog_schema_bounds[BOUND_COUNT] = 
     [MIN_LENGTH_ENV_OVERRIDE] = {HOME "/properties/envOverride/minLength", 1},
     [MIN_LENGTH_NATIVE_ENV] = {HOME "/properties/nativeEnv/minLength", 1},
     [MINIMUM_SIZE] = {FILE_REFERENCE "/properties/size/minimum", 0},
+    [MINIMUM_LIBRARY_FORM] = {VERSION "/properties/libraryForm/minimum", 1},
     [MIN_ITEMS_CANDIDATES] = {HOME "/properties/candidates/minItems", 1},
 };
 

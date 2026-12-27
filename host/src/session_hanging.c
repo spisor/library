@@ -110,13 +110,34 @@ static int is_any_still_leaving(const launch_session *session) {
     return leaving;
 }
 
+void host_tell_who_leaves(const launch_session *session, double since, const char *way_out, cJSON *told) {
+    const cJSON *layer;
+    if (runtime_clock_milliseconds() - since < HOST_SILENT_WAIT_MILLISECONDS) {
+        return;
+    }
+    cJSON_ArrayForEach(layer, session->layers) {
+        const char *language = runtime_json_text(layer, "language");
+        runtime_layer_look look;
+        int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
+        if (looked && host_is_to_leave_in_peace(session, &look) && !cJSON_HasObjectItem(told, language) &&
+            cJSON_AddTrueToObject(told, language) != NULL) {
+            host_tell_of_leaving(session, layer, look.record, way_out);
+        }
+        runtime_end_look(&look);
+    }
+}
+
 /** @implNote Without the launch lock, so a window opened meanwhile does not wait for what it has no use for. */
 static void give_time_to_leave(const launch_session *session) {
-    double until = runtime_clock_milliseconds() + 2 * HOST_LEAVING_MILLISECONDS;
+    double since = runtime_clock_milliseconds();
+    double until = since + 2 * HOST_LEAVING_MILLISECONDS;
+    cJSON *told = cJSON_CreateObject();
     while (host_stop_code() == 0 && host_is_held_by_others(session) == 0 && is_any_still_leaving(session) &&
            runtime_clock_milliseconds() < until) {
+        host_tell_who_leaves(session, since, "ends the wait and leaves it to itself", told);
         runtime_pause_milliseconds(LEAVING_POLL_MILLISECONDS);
     }
+    cJSON_Delete(told);
 }
 
 int host_end_starting(const launch_session *session, const cJSON *wire) {

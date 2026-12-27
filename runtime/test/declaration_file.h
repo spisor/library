@@ -4,14 +4,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/** The whole of `runtime/library.json`, freed by the caller; NULL with a `length` of 0 when it cannot be read. */
-static inline char *read_declaration_file(size_t *length) {
-    FILE *file = fopen(RUNTIME_DECLARATION_PATH, "rb");
+/** The whole of the file at `path`, freed by the caller; NULL with a `length` of 0 when it cannot be read. */
+static inline char *read_test_file(const char *path, size_t *length) {
+    FILE *file = fopen(path, "rb");
     char *text = NULL;
     long size = -1;
     *length = 0;
     if (file == NULL) {
-        fprintf(stderr, "could not open %s\n", RUNTIME_DECLARATION_PATH);
+        fprintf(stderr, "could not open %s\n", path);
         return NULL;
     }
     if (fseek(file, 0, SEEK_END) == 0) {

@@ -4,6 +4,7 @@
 
 #include "active_set.h"
 #include "allocation.h"
+#include "boot_restore.h"
 #include "hosts_lock.h"
 #include "install_hosts.h"
 #include "install_loaders.h"
@@ -229,6 +230,9 @@ int runtime_finish_install(const cJSON *places, const cJSON *environment, cJSON 
     run.cache = runtime_install_place(places, "cache");
     run.environment = environment;
     run.platform = runtime_platform_key();
+    if (run.cache != NULL && run.state != NULL && !runtime_restore_starter(run.cache, run.state)) {
+        return 0;
+    }
     run.draft = run.cache == NULL ? NULL : runtime_read_active_set(run.cache, &out_of_memory);
     int is_finished = member(run.draft, "unfinished") == NULL;
     int finished = !out_of_memory && (is_finished || finish_set(&run, refusal));

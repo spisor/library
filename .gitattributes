@@ -2,4 +2,5 @@ test/vectors/*.json -text
 parity/cases/** -text
 parity/expected/** -text
 runtime/test/fixtures/** -text
+host/test/fixtures/** -text
 install/* text eol=lf

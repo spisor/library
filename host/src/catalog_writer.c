@@ -20,6 +20,7 @@
 #include "spisor/file.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "library_form.h"
 
 #define CATALOG_FILE "catalog.json"
 #define FILES_DIRECTORY "files"
@@ -349,7 +350,8 @@ static int add_version_files(cJSON *item, const catalog_input *input, cJSON *fil
     cJSON *versions = cJSON_GetObjectItemCaseSensitive(item, "versions");
     cJSON *version = cJSON_GetObjectItemCaseSensitive(versions, input->version);
     version = version != NULL ? version : cJSON_AddObjectToObject(versions, input->version);
-    if (version == NULL) {
+    if (version == NULL || (input->states_library_form &&
+                            !set_member(version, RUNTIME_LIBRARY_FORM_MEMBER, cJSON_CreateNumber(RUNTIME_LIBRARY_FORM)))) {
         return 0;
     }
     if (input->platform == NULL) {

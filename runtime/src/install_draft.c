@@ -1,11 +1,14 @@
 #include "install_draft.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "active_set.h"
 #include "allocation.h"
+#include "boot.h"
 #include "boot_hint.h"
 #include "cache_marker.h"
+#include "library_form.h"
 #include "refusal_json.h"
 #include "hosts_lock.h"
 #include "directory_tree.h"
@@ -117,7 +120,7 @@ static const char *unlisted_pin(const runtime_install_run *run, const cJSON *tar
 
 static int report_pin(runtime_install_run *run, const char *id, const char *pin) {
     const char *parts[5] = {"the settings hold ", id, " to version ", pin,
-                            ", which the catalog does not list and which is not installed"};
+                            ", which the catalog does not list and nothing installed can stand in for"};
     const char *fix_parts[3] = {"take plugins.", id,
                                 ".pin out of the settings or set it to a version the catalog lists, then try again"};
     char *message = spisor_joined_text(parts, 5);
@@ -281,8 +284,22 @@ static runtime_switch stayed_incomplete(runtime_install_run *run) {
                : RUNTIME_SWITCH_OUT_OF_MEMORY;
 }
 
+#ifdef SPISOR_INSTALL_TEST_HOOKS
+#define STOPPED_BY_A_TEST 70
+
+static void stop_for_a_test(void) {
+    if (getenv("SPISOR_TEST_STOP_BEFORE_SWITCH") != NULL) {
+        _Exit(STOPPED_BY_A_TEST);
+    }
+}
+#else
+static void stop_for_a_test(void) {
+}
+#endif
+
 static runtime_switch replaced(runtime_install_run *run, const cJSON *set) {
     char *problem = NULL;
+    stop_for_a_test();
     return runtime_replace_active_set(run->cache, set, &problem) ? RUNTIME_SWITCHED
                                                                  : stayed_for(run, problem, UNWRITTEN_FIX);
 }
@@ -331,6 +348,12 @@ static runtime_switch stayed_meanwhile(runtime_install_run *run) {
     return stayed(run, runtime_refusal("another install changed the installed versions meanwhile", "install again"));
 }
 
+/** @implNote Before the switch, so an install stopped between the two leaves a starter that reads the set in use. */
+static int place_starter(const runtime_install_run *run, cJSON **refusal) {
+    const char *version = runtime_active_version(run->draft, RUNTIME_ECOSYSTEM_HOST_ID);
+    return version == NULL || runtime_boot_place(run->cache, version, refusal);
+}
+
 static runtime_switch replace_locked(runtime_install_run *run, cJSON *set, const cJSON *unfinished) {
     cJSON *refusal = NULL;
     int adopted = adopt_added(run, set);
@@ -341,7 +364,10 @@ static runtime_switch replace_locked(runtime_install_run *run, cJSON *set, const
         !runtime_add_owned(run->draft, "unfinished", cJSON_Duplicate(unfinished, 1))) {
         return RUNTIME_SWITCH_OUT_OF_MEMORY;
     }
-    return runtime_is_quiet_for(run, set, &refusal) ? replaced(run, run->draft) : stayed(run, refusal);
+    return runtime_is_quiet_for(run, set, &refusal) && runtime_forms_fit(run, run->draft, &refusal) &&
+                   place_starter(run, &refusal)
+               ? replaced(run, run->draft)
+                                                                                    : stayed(run, refusal);
 }
 
 /** Whether set still holds every host and library the draft was started from, so that what is added runs in them. */
@@ -373,7 +399,11 @@ static runtime_switch extend_locked(runtime_install_run *run, cJSON *set, const 
     if (!is_as_drafted(run, set) || member(set, "items") == NULL) {
         return stayed_meanwhile(run);
     }
-    return add_stored(run, set) ? replaced(run, set) : RUNTIME_SWITCH_OUT_OF_MEMORY;
+    if (!add_stored(run, set)) {
+        return RUNTIME_SWITCH_OUT_OF_MEMORY;
+    }
+    cJSON *refusal = NULL;
+    return runtime_forms_fit(run, set, &refusal) ? replaced(run, set) : stayed(run, refusal);
 }
 
 /** Keeps a copy of the record that cannot be read, so that nobody loses what only it said, then does step. */

@@ -5,6 +5,7 @@
 #endif
 
 #include <errno.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
@@ -25,14 +26,37 @@ extern char **environ;
 
 static volatile sig_atomic_t running_child = 0;
 static volatile sig_atomic_t terminate_pending = 0;
+/** The thread that waits for the child, set before any handler here can run. */
+static pthread_t waiting;
+
+/**
+ * Whether the handler that asks runs on the waiting thread, which is handed the signal otherwise.
+ *
+ * @implNote The system gives a signal to any thread that takes it, and while the waiting one looks at the child it
+ * holds them back. A child's end kept by another thread would wake nobody, and the wait would last for ever; a SIGTERM
+ * passed on by another one could be lost while the child starts, or go to whoever has the child's id by then.
+ */
+static int is_on_waiting_thread(int signal_number) {
+    int is_on_it = pthread_equal(pthread_self(), waiting);
+    if (!is_on_it) {
+        pthread_kill(waiting, signal_number);
+    }
+    return is_on_it;
+}
 
 static void pass_terminate_on(int signal_number) {
-    (void)signal_number;
+    if (!is_on_waiting_thread(signal_number)) {
+        return;
+    }
     if (running_child > 0) {
         kill((pid_t)running_child, SIGTERM);
     } else {
         terminate_pending = 1;
     }
+}
+
+static void wake_the_wait(int signal_number) {
+    (void)is_on_waiting_thread(signal_number);
 }
 
 static void hold_on(int signal_number) {
@@ -42,12 +66,16 @@ static void hold_on(int signal_number) {
 /** @implNote SIGCHLD is among them only so that a child's end wakes the wait for it. */
 static const int taken_signals[TAKEN_SIGNALS] = {SIGINT, SIGHUP, SIGTERM, SIGCHLD};
 
+static void (*handler_of(int signal_number))(int) {
+    return signal_number == SIGTERM ? pass_terminate_on : signal_number == SIGCHLD ? wake_the_wait : hold_on;
+}
+
 /** The handlers this process runs while its child does; the ones it had are kept in previous. */
 static void take_signals(struct sigaction previous[TAKEN_SIGNALS]) {
     for (int index = 0; index < TAKEN_SIGNALS; index++) {
         struct sigaction action;
         memset(&action, 0, sizeof action);
-        action.sa_handler = taken_signals[index] == SIGTERM ? pass_terminate_on : hold_on;
+        action.sa_handler = handler_of(taken_signals[index]);
         sigemptyset(&action.sa_mask);
         sigaction(taken_signals[index], &action, &previous[index]);
     }
@@ -109,7 +137,8 @@ static void pause_briefly(void) {
 }
 
 /**
- * Looks once whether child ended, answering as waitpid does, and when it has not and waits is set, awaits a signal.
+ * Looks once whether child ended, answering as waitpid does, and when it has not and waits is set, awaits a signal, a
+ * child's end among them though the caller holds that back.
  *
  * @implNote Once reaped, child's id is any process's, so a SIGTERM is passed on to it only while it is not: held back
  * from before the look until running_child is cleared.
@@ -120,15 +149,17 @@ static pid_t reap(pid_t child, int waits, int *status) {
     sigemptyset(&held);
     sigaddset(&held, SIGTERM);
     sigaddset(&held, SIGCHLD);
-    sigprocmask(SIG_BLOCK, &held, &before);
+    pthread_sigmask(SIG_BLOCK, &held, &before);
     pid_t waited = waitpid(child, status, WNOHANG);
     if (waited == 0 && waits) {
-        sigsuspend(&before);
+        sigset_t awaited = before;
+        sigdelset(&awaited, SIGCHLD);
+        sigsuspend(&awaited);
     } else if (waited != 0 && (waited > 0 || errno != EINTR)) {
         running_child = 0;
     }
     int error = errno;
-    sigprocmask(SIG_SETMASK, &before, NULL);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
     errno = error;
     return waited;
 }
@@ -185,6 +216,7 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
     }
     struct sigaction previous[TAKEN_SIGNALS];
     terminate_pending = 0;
+    waiting = pthread_self();
     take_signals(previous);
     pid_t child = 0;
     int error = spawn(&child, executable, list, variables, input);

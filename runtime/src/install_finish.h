@@ -30,8 +30,9 @@ int runtime_settle_unfinished(const runtime_install_run *run, const cJSON *unfin
                               cJSON **refusal);
 
 /**
- * Finishes the install the set in use keeps unfinished, asked by everything that starts: 1 when nothing is left; 0 with
- * *refusal the first thing refused, which the next start tries again, or with it NULL when memory runs out.
+ * Puts a missing starter back and finishes the install the set in use keeps unfinished, asked by everything that
+ * starts: 1 when nothing is left; 0 with *refusal the first thing refused, which the next start tries again, or with
+ * it NULL when memory runs out.
  */
 int runtime_finish_install(const cJSON *places, const cJSON *environment, cJSON **refusal);
 

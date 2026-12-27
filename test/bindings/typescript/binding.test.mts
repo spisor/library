@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { CopiedDescription, withMemberMoved } from "./moved-member.mts";
-import { openRuntime, refusalOfServing, runtimeLibraryPath, type OpenedRuntime } from "./runtime.mts";
+import { openRuntime, readRuntimeContracts, runtimeLibraryPath, type OpenedRuntime } from "./runtime.mts";
 import { koffi, runtimeServiceIds, weivelModule } from "./weivel.mts";
 
 const serveMode = 1;
@@ -30,7 +30,7 @@ async function setting(key: string): Promise<SettingValue> {
   return ((await opened.scope.config.get!({ key })) as { value: SettingValue }).value;
 }
 
-describe("runtime bound from its descriptions by weivel/typescript", () => {
+describe("runtime bound from its text by weivel/typescript", () => {
   it("answers weivel.host's start as a plan of nested structs naming the installed plugin", () => {
     assert.equal(opened.plan.mode, serveMode);
     assert.equal(opened.plan.plugins.length, 1);
@@ -62,10 +62,10 @@ describe("runtime bound from its descriptions by weivel/typescript", () => {
   it("refuses a description whose member offset disagrees with the platform's layout, and binds it unmoved", () => {
     const binary = koffi.load(runtimeLibraryPath);
     const copies = new CopiedDescription();
+    const contracts = readRuntimeContracts(binary.func(opened.declaration.describedBy!, "str", [])());
     try {
-      const service = opened.declaration.services.find((candidate) => candidate.id === runtimeServiceIds.host)!;
-      const definition = binary.func(service.functions[0]!.symbol, "void *", [])();
-      const description = binary.func(service.description!, "void *", [])();
+      const { description, answeredBy } = contracts.named(runtimeServiceIds.host)!;
+      const definition = binary.func(answeredBy!, "void *", [])();
 
       const unmoved = withMemberMoved(copies, description, "weivel_standard_host_plan", "plugins", 0);
       const moved = withMemberMoved(copies, description, "weivel_standard_host_plan", "plugins", 8);
@@ -74,19 +74,8 @@ describe("runtime bound from its descriptions by weivel/typescript", () => {
       assert.throws(() => bindDefinition(definition, moved), /weivel_standard_host_plan\.plugins is described at offset/);
     } finally {
       copies.free();
+      contracts.release();
       binary.unload();
     }
-  });
-
-  it("refuses paths served by identity's definition, which only the check that a description answers its definition sees", async () => {
-    const answers = /was refused by the check, status 2 at answered_by: answered_by answers another definition/;
-
-    assert.match((await refusalOfServing("paths", "runtime_identity_definition_of", true))!, answers);
-    assert.equal(await refusalOfServing("paths", "runtime_identity_definition_of", false), undefined);
-  });
-
-  it("refuses identity served by paths' definition, as its first shape alone already did", async () => {
-    assert.match((await refusalOfServing("identity", "runtime_paths_definition_of", true))!, /status 2 at answered_by/);
-    assert.match((await refusalOfServing("identity", "runtime_paths_definition_of", false))!, /below its first shape/);
   });
 });

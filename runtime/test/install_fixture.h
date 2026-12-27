@@ -40,6 +40,7 @@
 #include "json_of.h"
 #include "spisor/path.h"
 #include "host_path.h"
+#include "library_form.h"
 
 /** One test's places, all under its own scratch folder. */
 typedef struct install_base {
@@ -203,11 +204,27 @@ static inline cJSON *catalog_item(install_base *base, const char *id, const char
     return item;
 }
 
+/** States form at a version of a library, or of a program loading one, and nothing at any other item's. */
+static inline void state_library_form(const cJSON *item, cJSON *version, int form) {
+    const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "kind"));
+    if (strcmp(kind, "plugin") != 0 && strcmp(kind, "host") != 0) {
+        cJSON_DeleteItemFromObjectCaseSensitive(version, RUNTIME_LIBRARY_FORM_MEMBER);
+        cJSON_AddNumberToObject(version, RUNTIME_LIBRARY_FORM_MEMBER, form);
+    }
+}
+
+/** Adds version to what item lists, stating the library form where the item's kind has one. */
+static inline cJSON *add_version(cJSON *item, const char *version) {
+    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
+    state_library_form(item, entry, RUNTIME_LIBRARY_FORM);
+    return entry;
+}
+
 /** Lists version of id with one file name holding content, for every platform, or for this one when platform_only. */
 static inline void list_file(install_base *base, cJSON *item, const char *id, const char *version, const char *name,
                              const char *content, int platform_only) {
     cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
-    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
+    cJSON *entry = add_version(item, version);
     cJSON *files = cJSON_CreateObject();
     cJSON_AddItemToObject(files, name, served_reference(base, id, version, name, content));
     if (platform_only) {

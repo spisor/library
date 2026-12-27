@@ -1819,11 +1819,11 @@ static void a_catalog_with_one_plugin(void) {
              "{\"format\":2,\"items\":{\"p\":{\"kind\":\"plugin\",\"language\":\"fixture-one\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{"
              "\"files\":{\"p.js\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}},"
              "\"fixture-one-host\":{\"kind\":\"language-host\",\"language\":\"fixture-one\",\"runtime\":\"native\","
-             "\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"files\":{\"program\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\","
+             "\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"libraryForm\":1,\"files\":{\"program\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\","
              "\"size\":5}}}}},"
              "\"spisor-host\":{\"kind\":\"host\",\"runtime\":\"native\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"files\":{"
              "\"host.json\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}},"
-             "\"runtime\":{\"kind\":\"library\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"platforms\":{\"linux-x64\":{\"files\":{"
+             "\"runtime\":{\"kind\":\"library\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"libraryForm\":1,\"platforms\":{\"linux-x64\":{\"files\":{"
              "\"library.bin\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}}}}}}",
              url, url, url, url);
     write_text(place.base, "index.json", text);

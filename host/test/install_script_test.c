@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "old_starter.h"
 #include "spisor/allocation.h"
 
 #include "boot_stub.h"
@@ -309,6 +310,25 @@ static void fetches_nothing_on_a_second_run(void) {
     spisor_memory_release(files);
     finish_world(&world);
 }
+
+#if defined(_WIN32)
+static void puts_a_starter_where_an_install_ended_leaving_none(void) {
+    host_world world;
+    start_script_world(&world, "no-starter");
+    program first;
+    CHECK(install(&world, &first, NULL) == 0);
+    leave_no_starter(&world);
+    program second;
+    CHECK(install(&world, &second, NULL) == 0);
+    program status;
+    const char *arguments[] = {"spisor-host", "status", NULL};
+    CHECK(run_starter(&world, &status, arguments) == 0);
+    program_free(&status);
+    program_free(&second);
+    program_free(&first);
+    finish_world(&world);
+}
+#endif
 
 static void fetches_spisor_host_again_when_its_bytes_changed(void) {
     host_world world;
@@ -919,6 +939,7 @@ int main(void) {
     refuses_each_hostile_catalog_and_runs_nothing();
     installs_from_a_local_catalog_whose_urls_are_file_urls_inside_its_directory();
 #if defined(_WIN32)
+    puts_a_starter_where_an_install_ended_leaving_none();
     leaves_no_preference_or_variable_in_the_shell_that_runs_it_through_invoke_expression();
     answers_1_when_spisor_host_cannot_be_started();
 #else

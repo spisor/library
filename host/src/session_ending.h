@@ -16,6 +16,16 @@
 int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                            cJSON **refusal);
 
+/** The pause between two starts of a layer that waits for settings that can be read. */
+#define HOST_SETTINGS_PAUSE_MILLISECONDS 2000.0
+
+/**
+ * Has a layer beside the front door, which refused to start as its settings cannot be read, started again after a
+ * pause, no end of it noted; 0 as host_note_beside_front.
+ */
+int host_await_settings(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
+                        cJSON **refusal);
+
 /** Notes what became of layer before a new front door starts, which every layer that was not given up joins again. */
 int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal);
 

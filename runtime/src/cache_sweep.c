@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "boot_restore.h"
 #include "cache_folders.h"
 #include "cache_installed.h"
 #include "cache_marker.h"
@@ -245,6 +246,9 @@ static int knows_what_is_in_use(const char *cache, int *out_of_memory) {
 
 cJSON *runtime_cache_sweep_versions(const char *cache, const char *state, double now) {
     int out_of_memory = 0;
+    if (!runtime_settle_starter(cache)) {
+        return NULL;
+    }
     if (!knows_what_is_in_use(cache, &out_of_memory)) {
         return out_of_memory ? NULL : cJSON_CreateArray();
     }

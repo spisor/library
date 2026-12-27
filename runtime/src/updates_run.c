@@ -95,7 +95,7 @@ static cJSON *check_settings(const update_run *run, const cJSON *registration, c
 /** Checks the host id, with its settings; NULL with *refusal set when it refused, or when memory runs out. */
 static cJSON *checked(const update_run *run, const char *id, const cJSON *settings, cJSON **refusal) {
     runtime_updates_check_request request = {
-        {run->state, run->cache, id, runtime_platform_key()}, run->now, settings, NULL, NULL};
+        {run->state, run->cache, id, runtime_platform_key()}, run->now, settings, NULL, NULL, NULL};
     if (!runtime_is_plain_host_id(id)) {
         *refusal = runtime_refusal("the host id is not a plain file name", RUNTIME_PLAIN_HOST_ID_FIX);
         return NULL;

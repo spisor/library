@@ -7,6 +7,7 @@
 #include "allocation.h"
 #include "download/origin.h"
 #include "http_access.h"
+#include "own_contracts.h"
 #include "runtime/routes.h"
 #include "scope_test_hooks.h"
 #include "spisor/definition.h"
@@ -483,6 +484,6 @@ void runtime_scope_routes_fill(runtime_plugin_scope *scope) {
         weivel_standard_scope_service *service = &scope->services[scope->service_count++];
         service->id = RUNTIME_ROUTES_SERVICE;
         service->definition = definition;
-        service->description = runtime_routes_description();
+        service->description = runtime_own_description(RUNTIME_ROUTES_SERVICE);
     }
 }

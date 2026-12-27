@@ -1519,23 +1519,13 @@ static void print_boot_layouts(void) {
     FIELD(runtime_boot_resolve_answer, directory);
     FIELD(runtime_boot_resolve_answer, storage);
     SIZE(runtime_boot_resolve_answer);
-    FIELD(runtime_boot_place_argument, size);
-    FIELD(runtime_boot_place_argument, cache);
-    SIZE(runtime_boot_place_argument);
-    FIELD(runtime_boot_place_answer, size);
-    FIELD(runtime_boot_place_answer, placed);
-    FIELD(runtime_boot_place_answer, path);
-    FIELD(runtime_boot_place_answer, storage);
-    SIZE(runtime_boot_place_answer);
     FIELD(runtime_boot_definition, size);
     FIELD(runtime_boot_definition, context);
     FIELD(runtime_boot_definition, read);
     FIELD(runtime_boot_definition, write);
     FIELD(runtime_boot_definition, resolve);
-    FIELD(runtime_boot_definition, place);
     FIELD(runtime_boot_definition, release_hint_answer);
     FIELD(runtime_boot_definition, release_resolve_answer);
-    FIELD(runtime_boot_definition, release_place_answer);
     FIELD(runtime_boot_definition, release_refusal);
     SIZE(runtime_boot_definition);
 }
