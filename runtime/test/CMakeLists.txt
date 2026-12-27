@@ -35,6 +35,11 @@ foreach(name paths_test settings_test log_test places_test)
     runtime_test(${name} $<TARGET_OBJECTS:runtime_secret_store>)
 endforeach()
 
+# The stamper built with clocks the test sets; what it is linked with reads the real ones.
+runtime_test(run_stamper_test ${PROJECT_SOURCE_DIR}/runtime/src/run_stamper.c $<TARGET_OBJECTS:runtime_secret_store>)
+target_compile_definitions(run_stamper_test PRIVATE runtime_now_milliseconds=set_wall_milliseconds
+    runtime_clock_milliseconds=set_awake_milliseconds)
+
 runtime_test(secrets_test fake_secret_backend.c)
 runtime_test(config_test fake_secret_backend.c)
 runtime_test(scope_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)
