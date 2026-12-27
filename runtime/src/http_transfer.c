@@ -608,7 +608,7 @@ static spisor_status start_thread_unless_ended(runtime_http_transfer *transfer, 
         status = refuse_ended(transfer, refusal);
     } else {
         transfer->started_at = runtime_clock_milliseconds();
-        transfer->thread_started = runtime_thread_start_beside_signals(&transfer->thread, run_transfer, transfer);
+        transfer->thread_started = runtime_thread_start(&transfer->thread, run_transfer, transfer);
         if (!transfer->thread_started) {
             status = spisor_refuse_as(refusal, SPISOR_REFUSED, "no thread could be started to carry the request",
                                       "free some of the system's resources, then send the request again");
