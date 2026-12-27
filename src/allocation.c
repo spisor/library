@@ -66,11 +66,43 @@ static int is_armed_thread(void) {
 }
 #endif
 
+#include <execinfo.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+static FILE *trace_file;
+
+void trace_allocations(const char *name);
+
+void trace_allocations(const char *name) {
+    char path[600];
+    if (trace_file != NULL) {
+        fclose(trace_file);
+        trace_file = NULL;
+    }
+    if (name != NULL && getenv("ALLOCATION_TRACE") != NULL) {
+        snprintf(path, sizeof path, "%s/%s", getenv("ALLOCATION_TRACE"), name);
+        trace_file = fopen(path, "w");
+        fprintf(trace_file, "%p\n", (const void *)_dyld_get_image_header(0));
+    }
+}
+
+static void trace_one(void) {
+    void *frames[40];
+    int count = backtrace(frames, 40);
+    for (int index = 3; index < count; index++) {
+        fprintf(trace_file, "%p ", frames[index]);
+    }
+    fputc('\n', trace_file);
+}
+
 static int counted_failure(void) {
     if (suspended || !is_armed_thread()) {
         return 0;
     }
     attempts++;
+    if (trace_file != NULL) {
+        trace_one();
+    }
     if (failed && sticky) {
         return 1;
     }

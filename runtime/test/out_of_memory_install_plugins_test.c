@@ -26,6 +26,7 @@ static const char *const ROW_PLUGINS[2] = {"wanted", "other"};
 static const char *const UNLISTED_PLUGINS[2] = {"wanted", "ghost"};
 
 static char refused_detail[4096];
+void trace_allocations(const char *name);
 /** The folders every attempt begins with. */
 static kept_tree world = {NULL, 0};
 
@@ -150,7 +151,13 @@ static int fail_once(const install_base *base, const char *const *plugins, alloc
     restore_kept_tree(&world);
     int64_t baseline = spisor_memory_live_blocks();
     fail_allocation(mode, attempt);
+    char name[64];
+    snprintf(name, sizeof name, "attempt-%llu", (unsigned long long)attempt);
+    if (attempt >= 5170 || attempt == 100) {
+        trace_allocations(name);
+    }
     *status = install_plugins(base, plugins);
+    trace_allocations(NULL);
     *ran_whole = ends_failure_loop("install's plugins", attempt, allocations, spisor_memory_failed());
     spisor_memory_fail_at(0);
     if (spisor_memory_live_blocks() != baseline) {
@@ -172,7 +179,12 @@ static cJSON *clean_run(const install_base *base, const char *const *plugins, sp
     restore_kept_tree(&world);
     int64_t baseline = spisor_memory_live_blocks();
     spisor_memory_fail_at(0);
+    static int cleans = 0;
+    char name[64];
+    snprintf(name, sizeof name, "clean-%d", ++cleans);
+    trace_allocations(name);
     CHECK(install_plugins(base, plugins) == expected);
+    trace_allocations(NULL);
     *allocations = spisor_memory_attempts();
     CHECK(spisor_memory_live_blocks() == baseline);
     return snapshot_of(base);
