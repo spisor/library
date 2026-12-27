@@ -10,7 +10,8 @@
 /**
  * Counts them from now on, from 0; answers 0 when the system gives nothing to wait for them with, and counts none then.
  * Each is heard by whoever heard it before too; on POSIX one the program ignores or is ended by is left alone, as that
- * asks it for no stop.
+ * asks it for no stop. A handler set later in place of this one has to call the one it replaced: where it does not,
+ * none is counted any more, in later runs of the process either, and a run's time to leave begins only with its stop.
  */
 int runtime_hear_stop_signals(void);
 
