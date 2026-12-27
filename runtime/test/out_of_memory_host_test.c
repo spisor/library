@@ -7,6 +7,7 @@
 #include "host_fixture.h"
 #include "loopback_port.h"
 #include "json_of.h"
+#include "kept_tree.h"
 #include "run_records.h"
 #include "spisor/json_allocation.h"
 #include "standard_input.h"
@@ -19,9 +20,26 @@
  * start, requiring each call to answer OUT_OF_MEMORY, failing its run, or to answer as a clean run does, and a tick
  * that answers OK to have installed the newer plugin its update check finds, so a check that ran out of memory is
  * never answered as one that ran.
+ *
+ * Every run of a loop begins with the folders the loop began with, since what one run leaves is work the next no longer
+ * has. What a repeat does otherwise is failed in a loop of its own, from the folders a whole run leaves.
  */
 
 #define PRINT_CAPACITY 4096
+
+/** The cases of layers that cross into each other, which run in one part for each case and mode. */
+typedef enum crossing_case {
+    EXPORTING_START,
+    ANCHOR_START,
+    IMPORTING_START,
+    IN_PROCESS_START,
+    CROSSING_CASES
+} crossing_case;
+
+#define CROSSING_PARTS (CROSSING_CASES * ALLOCATION_FAILURE_MODES)
+/** The starts and the calls after a clean start, each in one part for each mode. */
+#define ONE_LAYER_PARTS (2 * ALLOCATION_FAILURE_MODES)
+
 #define PROXY_STANDARD                                                                                           \
     "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"ANTHROPIC_BASE_URL\", "        \
     "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
@@ -108,6 +126,8 @@ static int a_run_is_left(void) {
 }
 
 static allocation_failure_mode failure_mode = FAIL_ONE_ALLOCATION;
+/** The folders every run of the loop begins with. */
+static const kept_tree *loop_start = NULL;
 /** The run records another run of the loader left beside the case's, such as an exporting front door's. */
 static size_t records_beside = 0;
 /** The plan of a front door started beside the case's runs, whose run record a start prunes once it is stale. */
@@ -149,6 +169,7 @@ static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseli
 /** Fails allocation `attempt`; 1 to go on, 0 after an answer the case does not allow, *ran_whole when none failed. */
 static int fail_once(const start_case *each, const clean_run *clean, uint64_t attempt, int *ran_whole) {
     int64_t baseline;
+    restore_kept_tree(loop_start);
     keep_front_door_alive();
     hand_over_for(each);
     baseline = spisor_memory_live_blocks();
@@ -169,12 +190,54 @@ static int fail_once(const start_case *each, const clean_run *clean, uint64_t at
     return kept;
 }
 
-static void every_failure_in_mode(const start_case *each) {
+/**
+ * Fails every allocation of one case, given as a pointer to it, unless its clean run makes `failed_before` allocations,
+ * which an earlier loop failed. Answers the clean run's allocations and leaves what its last, whole run left.
+ */
+typedef uint64_t (*failure_loop)(const void *each, uint64_t failed_before);
+
+/** The folders a start and its stop write to, and those the calls between them do. */
+static const char *const START_FOLDERS[] = {state, NULL};
+static const char *const PROGRESS_FOLDERS[] = {state, cache, portable, application_home, NULL};
+
+static void keep_folders(kept_tree *tree, const char *const *folders) {
+    for (; *folders != NULL; folders++) {
+        keep_folder(tree, *folders);
+    }
+}
+
+/** Runs the loop from the folders as they are, then from what that left if a repeat differs, and puts them back. */
+static void fail_first_and_repeated(failure_loop loop, const void *each, const char *const *folders) {
+    kept_tree first = {NULL, 0};
+    kept_tree repeated = {NULL, 0};
+    keep_folders(&first, folders);
+    loop_start = &first;
+    uint64_t allocations = loop(each, 0);
+    keep_folders(&repeated, folders);
+    loop_start = &repeated;
+    loop(each, allocations);
+    restore_kept_tree(&first);
+    loop_start = NULL;
+    release_kept_tree(&repeated);
+    release_kept_tree(&first);
+}
+
+static int is_failed_already(const char *label, uint64_t allocations, uint64_t failed_before) {
+    int is_same = allocations == failed_before;
+    if (is_same) {
+        printf("%s%s: a repeat makes %llu allocations too\n", label, allocation_failure_mode_name(failure_mode),
+               (unsigned long long)allocations);
+    }
+    return is_same;
+}
+
+static uint64_t every_start_failure(const void *start, uint64_t failed_before) {
+    const start_case *each = start;
     clean_run clean;
     uint64_t attempt = 1;
     int ran_whole = 0;
     printed[0] = '\0';
-    spisor_memory_fail_at(0);
+    restore_kept_tree(loop_start);
     keep_front_door_alive();
     hand_over_for(each);
     spisor_memory_fail_at(0);
@@ -185,6 +248,9 @@ static void every_failure_in_mode(const start_case *each) {
         fprintf(stderr, "%s: a clean run answered %d \"%s\"\n", each->label, (int)clean.status, clean.printed);
         check_failures++;
     }
+    if (is_failed_already(each->label, clean.allocations, failed_before)) {
+        return clean.allocations;
+    }
     for (; check_failures == 0 && !ran_whole; attempt++) {
         if (!fail_once(each, &clean, attempt, &ran_whole)) {
             check_failures++;
@@ -193,6 +259,11 @@ static void every_failure_in_mode(const start_case *each) {
     printf("%s%s: %llu allocations, failures 1 to %llu checked\n", each->label,
            allocation_failure_mode_name(failure_mode), (unsigned long long)clean.allocations,
            (unsigned long long)(attempt - 1));
+    return clean.allocations;
+}
+
+static void every_failure_in_mode(const start_case *each) {
+    fail_first_and_repeated(every_start_failure, each, START_FOLDERS);
 }
 
 /** A run's calls after its start: the outcome its plugin is told, whether this process holds the loader, a tick. */
@@ -320,6 +391,7 @@ static void run_progress(const progress_case *each, uint64_t attempt, int *faile
     weivel_standard_host_plan plan;
     uint32_t exit_code = 999;
     char code[32];
+    restore_kept_tree(loop_start);
     place_the_holders(each->held);
     remove_the_newer_plugin();
     remove_the_ready_record();
@@ -369,7 +441,8 @@ static int progress_failure_kept_nothing(const progress_case *each, const char *
     return 1;
 }
 
-static void every_progress_failure_in_mode(const progress_case *each) {
+static uint64_t every_progress_failure(const void *progress, uint64_t failed_before) {
+    const progress_case *each = progress;
     char clean[PRINT_CAPACITY];
     char expected[32];
     uint64_t allocations = 0;
@@ -385,6 +458,9 @@ static void every_progress_failure_in_mode(const progress_case *each) {
         fprintf(stderr, "%s: a clean run answered \"%s\"\n", each->label, clean);
         check_failures++;
     }
+    if (is_failed_already(each->label, allocations, failed_before)) {
+        return allocations;
+    }
     for (; check_failures == 0 && !ran_whole; attempt++) {
         int64_t baseline = spisor_memory_live_blocks();
         printed[0] = '\0';
@@ -397,6 +473,11 @@ static void every_progress_failure_in_mode(const progress_case *each) {
     printf("%s%s: %llu allocations, failures 1 to %llu checked\n", each->label,
            allocation_failure_mode_name(failure_mode), (unsigned long long)allocations,
            (unsigned long long)(attempt - 1));
+    return allocations;
+}
+
+static void every_progress_failure_in_mode(const progress_case *each) {
+    fail_first_and_repeated(every_progress_failure, each, PROGRESS_FOLDERS);
 }
 
 /** Tells the importing run its plugin started and ticks it, printing each answer and what it published. */
@@ -414,9 +495,22 @@ static void tell_importer(const weivel_standard_host_plan *plan, int *failed) {
     *failed = status == WEIVEL_STATUS_OUT_OF_MEMORY;
 }
 
+#define IMPORTER_RECORD "processes/" LOADER "." LAYER_LANGUAGE ".ready.json"
+#define NO_RECORD "no record"
+
+/** An importing layer's start, and a part of the refusal its calls after that publish, NO_RECORD when they do not. */
+typedef struct importer_case {
+    start_case start;
+    const char *published;
+} importer_case;
+
 /** What the importing run published, less the times and the process, which differ from run to run. */
 static void put_importer_record(void) {
-    char *path = runtime_joined(state, "processes/" LOADER "." LAYER_LANGUAGE ".ready.json");
+    if (!exists_in(state, IMPORTER_RECORD)) {
+        put(NO_RECORD);
+        return;
+    }
+    char *path = runtime_joined(state, IMPORTER_RECORD);
     cJSON *record = read_json_file(path);
     put(text_at(record, "refused"));
     cJSON_Delete(record);
@@ -430,6 +524,7 @@ static void run_importer(const start_case *each, uint64_t attempt, int *failed, 
     uint32_t exit_code = 0;
     char *held = runtime_joined(state, "processes/" LOADER "." LAYER_LANGUAGE ".json");
     char holders[64];
+    restore_kept_tree(loop_start);
     snprintf(holders, sizeof holders, "{\"holders\":[%d],\"holderStarts\":[0]}", (int)current_process_id());
     write_file(held, holders);
     keep_front_door_alive();
@@ -453,7 +548,9 @@ static void run_importer(const start_case *each, uint64_t attempt, int *failed, 
  * Every failure of an importing layer's check that its crossings can be called, which finds no library and no exporter
  * listening here, and of its watch of the exporter.
  */
-static void every_importer_progress_failure(const start_case *each) {
+static uint64_t every_import_failure(const void *importer, uint64_t failed_before) {
+    const importer_case *importing = importer;
+    const start_case *each = &importing->start;
     char clean[PRINT_CAPACITY];
     uint64_t allocations = 0;
     uint64_t made = 0;
@@ -462,7 +559,10 @@ static void every_importer_progress_failure(const start_case *each) {
     printed[0] = '\0';
     run_importer(each, 0, &failed, &allocations);
     snprintf(clean, sizeof clean, "%s", printed);
-    CHECK(!failed && strstr(clean, "finds no provider of") != NULL);
+    CHECK(!failed && strstr(clean, importing->published) != NULL);
+    if (is_failed_already(each->label, allocations, failed_before)) {
+        return allocations;
+    }
     for (uint64_t attempt = 1; check_failures == 0 && !ran_whole; attempt++) {
         int64_t baseline = spisor_memory_live_blocks();
         printed[0] = '\0';
@@ -477,6 +577,15 @@ static void every_importer_progress_failure(const start_case *each) {
     }
     printf("%s, its progress%s: %llu allocations checked\n", each->label, allocation_failure_mode_name(failure_mode),
            (unsigned long long)allocations);
+    return allocations;
+}
+
+static void every_importer_progress_failure(const importer_case *each) {
+    fail_first_and_repeated(every_import_failure, each, PROGRESS_FOLDERS);
+}
+
+static uint64_t crossing_part(crossing_case each) {
+    return (uint64_t)each * ALLOCATION_FAILURE_MODES + (uint64_t)failure_mode + 1;
 }
 
 /**
@@ -485,7 +594,7 @@ static void every_importer_progress_failure(const start_case *each) {
  * it, which imports once the front door's ready record is published, as a process of the session and in-process, and is
  * refused once the front door runs inside its application.
  */
-static void every_crossing_failure(void) {
+static void every_crossing_failure(failure_part part) {
     static const char *const exporting[2] = {"fixture-one", LOADER};
     static const char *const anchoring[3] = {"fixture-one", LOADER, "anchor"};
     static const char *const importing[2] = {LAYER_LANGUAGE, LOADER};
@@ -493,27 +602,35 @@ static void every_crossing_failure(void) {
     const start_case exporters[] = {{"an exporting front door's start", exporting, 2, WEIVEL_STATUS_OK},
                                     {"a needed front door's anchor", anchoring, 3, WEIVEL_STATUS_OK}};
     const start_case apart = {"a layer that needs a plugin inside", importing, 2, WEIVEL_STATUS_REFUSED};
-    const start_case importers[] = {{"an importing layer's start", importing, 2, WEIVEL_STATUS_OK},
-                                    {"an importing in-process start", joining, 3, WEIVEL_STATUS_OK}};
+    const importer_case importers[] = {
+        {{"an importing layer's start", importing, 2, WEIVEL_STATUS_OK}, "finds no provider of"},
+        {{"an importing in-process start", joining, 3, WEIVEL_STATUS_OK}, NO_RECORD}};
     lay_out_exporting_front_door("out-of-memory-crossing");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        every_failure_in_mode(&exporters[0]);
-        every_failure_in_mode(&exporters[1]);
+        for (size_t index = EXPORTING_START; index <= ANCHOR_START; index++) {
+            if (runs_in_part(part, crossing_part((crossing_case)index))) {
+                every_failure_in_mode(&exporters[index]);
+            }
+        }
     }
     cJSON *front = front_door_started();
     publish_front_door(front, (double)current_process_id(), NULL);
     records_beside = run_record_count();
     front_door_plan = value_at(front, "plan");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        for (size_t index = 0; index < sizeof importers / sizeof importers[0]; index++) {
-            every_failure_in_mode(&importers[index]);
-            every_importer_progress_failure(&importers[index]);
+        for (size_t index = IMPORTING_START; index <= IN_PROCESS_START; index++) {
+            if (runs_in_part(part, crossing_part((crossing_case)index))) {
+                every_failure_in_mode(&importers[index - IMPORTING_START].start);
+                every_importer_progress_failure(&importers[index - IMPORTING_START]);
+            }
         }
     }
     write_in(cache, "bundles/" LOADER "/1.0.0/host.json",
              "{\"plugins\": [\"provider\"], \"application\": {\"entry\": {\"runsInProcess\": true}}}");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        every_failure_in_mode(&apart);
+        if (runs_in_part(part, crossing_part(IN_PROCESS_START))) {
+            every_failure_in_mode(&apart);
+        }
     }
     runtime_hosts_start_undo(value_at(front, "plan"));
     cJSON_Delete(front);
@@ -536,7 +653,7 @@ static void every_failure_of_a_secret_action(void) {
     finish_base();
 }
 
-static void every_failure_of_one_layer(void) {
+static void every_failure_of_one_layer(failure_part part) {
     static const char *const serve[2] = {LAYER_LANGUAGE, LOADER};
     static const char *const undeclared[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "wave", "{}"};
     char port_setting[64];
@@ -557,32 +674,36 @@ static void every_failure_of_one_layer(void) {
          PROXY_STANDARD}};
     start_host_world("out-of-memory-host");
     snprintf(result_path, sizeof result_path, "%s/results/7-1.json", state);
-    snprintf(port_setting, sizeof port_setting, "{\"proxy\": {\"port\": %d}}", runtime_free_port_after(20000));
+    snprintf(port_setting, sizeof port_setting, "{\"proxy\": {\"port\": %d}}",
+             runtime_free_port_after(20000 + 1000 * (int)part.number));
     write_in(portable, "plugins/a/config.json", port_setting);
     list_plugin("a", "1.1.0", "1.1.0");
     write_catalog();
-    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
-        for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+    for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        int runs_starts = runs_in_part(part, (uint64_t)failure_mode + 1);
+        int runs_progress = runs_in_part(part, ALLOCATION_FAILURE_MODES + (uint64_t)failure_mode + 1);
+        for (size_t index = 0; runs_starts && index < sizeof cases / sizeof cases[0]; index++) {
             every_failure_in_mode(&cases[index]);
         }
-    }
-    for (size_t index = 0; index < sizeof progress_cases / sizeof progress_cases[0]; index++) {
-        for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        for (size_t index = 0; runs_progress && index < sizeof progress_cases / sizeof progress_cases[0]; index++) {
             every_progress_failure_in_mode(&progress_cases[index]);
         }
     }
     finish_base();
 }
 
-/** The runs of one layer, or with the word crossing those of layers that cross into each other. */
+/**
+ * The runs of one layer, or with the word crossing those of layers that cross into each other, or
+ * with the word secret those of an action that takes one.
+ */
 int main(int count, char **arguments) {
     spisor_json_use_library_allocator();
     if (count > 1 && strcmp(arguments[1], "crossing") == 0) {
-        every_crossing_failure();
+        every_crossing_failure(failure_part_named(&count, arguments, CROSSING_PARTS));
     } else if (count > 1 && strcmp(arguments[1], "secret") == 0) {
         every_failure_of_a_secret_action();
     } else {
-        every_failure_of_one_layer();
+        every_failure_of_one_layer(failure_part_named(&count, arguments, ONE_LAYER_PARTS));
     }
     return check_summary("out_of_memory_host_test");
 }
