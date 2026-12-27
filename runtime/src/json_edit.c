@@ -129,24 +129,79 @@ static json_span interior_of(json_span object) {
     return interior;
 }
 
-/** The empty span just past the value of object's last member, or no member at all. */
-static int after_last_member(const char *text, json_span object, json_span *point) {
-    json_members walk;
-    json_members_start(&walk, text, object.end, object);
-    json_member member;
-    int stepped;
-    int any = 0;
-    while ((stepped = json_members_next(&walk, &member)) == 1) {
-        point->start = member.value.end;
-        point->end = member.value.end;
-        any = 1;
-    }
-    return stepped == 0 && any;
-}
-
 static json_span empty_span_at(size_t at) {
     json_span point = {at, at};
     return point;
+}
+
+static int is_blank(const char *text, size_t start, size_t end) {
+    for (size_t index = start; index < end; index++) {
+        if (text[index] != ' ' && text[index] != '\t' && text[index] != '\n' && text[index] != '\r') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static size_t skip_indent(const char *text, size_t end, size_t at) {
+    while (at < end && (text[at] == ' ' || text[at] == '\t')) {
+        at++;
+    }
+    return at;
+}
+
+static int is_line_break(char character) {
+    return character == '\n' || character == '\r';
+}
+
+/** What stands behind an object's last member: where its value ends, its comma if it has one, and its comments. */
+typedef struct object_tail {
+    size_t value_end;
+    int has_comma;
+    /** Past the comma, or the value without one. */
+    size_t start;
+    /** Past the comments that begin on the same line; start without one. */
+    size_t comments_end;
+    int ends_in_line_comment;
+} object_tail;
+
+static void read_tail_comments(const char *text, size_t end, object_tail *tail) {
+    tail->comments_end = tail->start;
+    tail->ends_in_line_comment = 0;
+    for (;;) {
+        size_t comment = skip_indent(text, end, tail->comments_end);
+        size_t past = json_span_skip_comment(text, end, comment);
+        if (past == comment) {
+            return;
+        }
+        tail->comments_end = past;
+        tail->ends_in_line_comment = text[comment + 1] == '/';
+    }
+}
+
+/** The index just past the comma that follows a value ending at value_end inside object, or 0 when none does. */
+static size_t comma_after(const char *text, json_span object, size_t value_end) {
+    size_t next = json_span_skip_space(text, object.end - 1, value_end);
+    return next < object.end - 1 && text[next] == ',' ? next + 1 : 0;
+}
+
+/** Reads what stands behind the last member; 0 for an object without one. */
+static int read_tail(const char *text, json_span object, object_tail *tail) {
+    json_members walk;
+    json_member member;
+    int any = 0;
+    json_members_start(&walk, text, object.end, object);
+    while (json_members_next(&walk, &member) == 1) {
+        tail->value_end = member.value.end;
+        any = 1;
+    }
+    if (any) {
+        size_t past_comma = comma_after(text, object, tail->value_end);
+        tail->has_comma = past_comma != 0;
+        tail->start = past_comma != 0 ? past_comma : tail->value_end;
+        read_tail_comments(text, object.end - 1, tail);
+    }
+    return any;
 }
 
 /**
@@ -162,28 +217,73 @@ static json_placement empty_object_point(const char *text, json_span object, con
         *point = empty_span_at(interior.start);
         return JSON_PLACED_ALONE;
     }
-    for (size_t index = interior.end; index > interior.start; index--) {
-        if (text[index - 1] == '\n') {
-            size_t at = index - 1 > interior.start && text[index - 2] == '\r' ? index - 2 : index - 1;
-            *point = empty_span_at(at);
-            return JSON_PLACED_ABOVE_CLOSING_LINE;
-        }
+    size_t line_start = interior.end;
+    while (line_start > interior.start && (text[line_start - 1] == ' ' || text[line_start - 1] == '\t')) {
+        line_start--;
+    }
+    if (line_start > interior.start && text[line_start - 1] == '\n') {
+        size_t at = line_start - 1;
+        *point = empty_span_at(at > interior.start && text[at - 1] == '\r' ? at - 1 : at);
+        return JSON_PLACED_ABOVE_CLOSING_LINE;
     }
     *point = empty_span_at(interior.end);
     return JSON_PLACED_ALONE;
 }
 
+/** What an added member's bytes replace, how they are written, and whether the replaced comments go before them, comma first. */
+typedef struct insertion {
+    json_span replaced;
+    json_placement placement;
+    int moves_comma;
+} insertion;
+
+/**
+ * The comments behind the last member stay with it, so the new one goes after them. A line comment would take a comma behind
+ * it in, so there the comma goes before the comment.
+ */
+static insertion insertion_after(const object_tail *tail, const json_style *style) {
+    insertion made = {empty_span_at(tail->comments_end),
+                      tail->has_comma ? JSON_PLACED_AFTER_TRAILING_COMMA : JSON_PLACED_AFTER_MEMBER, 0};
+    if (tail->ends_in_line_comment && !style->multiline) {
+        made.replaced = empty_span_at(tail->start);
+    } else if (tail->ends_in_line_comment && !tail->has_comma) {
+        made.replaced.start = tail->value_end;
+        made.placement = JSON_PLACED_ABOVE_CLOSING_LINE;
+        made.moves_comma = 1;
+    }
+    return made;
+}
+
+static int splice_behind_comments(const char *text, size_t length, json_span comments, const char *member,
+                                  size_t member_length, json_edit_text *edited) {
+    size_t kept = comments.end - comments.start;
+    char *inserted = spisor_memory_allocate(1 + kept + member_length);
+    if (inserted == NULL) {
+        return 0;
+    }
+    inserted[0] = ',';
+    memcpy(inserted + 1, text + comments.start, kept);
+    memcpy(inserted + 1 + kept, member, member_length);
+    int done = splice(text, length, comments, inserted, 1 + kept + member_length, edited);
+    spisor_memory_release(inserted);
+    return done;
+}
+
 static int insert_member(const char *text, size_t length, json_span root, json_span object, const char *name,
                          const cJSON *value, json_edit_text *edited) {
-    json_span point = {0, 0};
     json_style style = json_style_of(text, root, object);
-    json_placement placement = JSON_PLACED_AFTER_MEMBER;
-    if (!after_last_member(text, object, &point)) {
-        placement = empty_object_point(text, object, &style, &point);
+    object_tail tail;
+    insertion made = {{0, 0}, JSON_PLACED_ALONE, 0};
+    if (read_tail(text, object, &tail)) {
+        made = insertion_after(&tail, &style);
+    } else {
+        made.placement = empty_object_point(text, object, &style, &made.replaced);
     }
     size_t member_length = 0;
-    char *member = json_style_member_text(&style, placement, name, value, &member_length);
-    int done = member != NULL && splice(text, length, point, member, member_length, edited);
+    char *member = json_style_member_text(&style, made.placement, name, value, &member_length);
+    int done = member != NULL &&
+               (made.moves_comma ? splice_behind_comments(text, length, made.replaced, member, member_length, edited)
+                                 : splice(text, length, made.replaced, member, member_length, edited));
     spisor_memory_release(member);
     return done;
 }
@@ -234,41 +334,135 @@ json_edit_outcome json_edit_set(const char *text, size_t length, const cJSON *ke
     return JSON_EDIT_MALFORMED;
 }
 
-static int is_blank(const char *text, size_t start, size_t end) {
-    for (size_t index = start; index < end; index++) {
-        if (text[index] != ' ' && text[index] != '\t' && text[index] != '\n' && text[index] != '\r') {
-            return 0;
+/** The bytes a removal takes: the member with its comma behind it, or the comma before it apart. In the order of the text. */
+typedef struct removed_bytes {
+    json_span comma_before;
+    json_span member;
+    json_span comma_behind;
+} removed_bytes;
+
+static size_t blanks_before(const char *text, size_t start, size_t at) {
+    while (at > start && is_blank(text, at - 1, at)) {
+        at--;
+    }
+    return at;
+}
+
+/** The comma that ends just before past_comma, with the blanks between it and what stands before it from start on. */
+static json_span comma_span(const char *text, size_t start, size_t past_comma) {
+    json_span comma = {past_comma - 1, past_comma};
+    size_t blanks = blanks_before(text, start, comma.start);
+    comma.start = blanks == start ? start : comma.start;
+    return comma;
+}
+
+/** Whether the bytes from start to end are the end of a line comment, so that only a line break may follow them. */
+static int ends_in_line_comment(const char *text, size_t start, size_t end) {
+    size_t index = start;
+    while (index < end) {
+        size_t past = json_span_skip_comment(text, end, index);
+        if (past >= end) {
+            return text[index + 1] == '/';
         }
+        index = past == index ? index + 1 : past;
     }
-    return 1;
+    return 0;
 }
 
-/** An only member with the blank run before it, or the whole interior when nothing but blanks would stay. */
-static json_span removed_only_member(const char *text, json_span object, const json_member *member) {
+/** Past the last comment that starts between start and end; start without one. */
+static size_t past_comments(const char *text, size_t start, size_t end) {
+    size_t past = start;
+    size_t index = start;
+    while (index < end) {
+        size_t behind = json_span_skip_comment(text, end, index);
+        past = behind > index ? behind : past;
+        index = behind > index ? behind : index + 1;
+    }
+    return past;
+}
+
+/**
+ * Takes the blanks before a member with it, with its line break. They stay, and those behind it go, where a comment behind
+ * the member then has the line to itself, and where a line comment before it would take in what follows.
+ */
+static void take_blanks(const char *text, json_span object, size_t before, size_t *start, size_t *end) {
     json_span interior = interior_of(object);
-    json_span removed = {member->key.start, member->value.end};
-    while (removed.start > interior.start && is_blank(text, removed.start - 1, removed.start)) {
-        removed.start--;
+    size_t blanks = blanks_before(text, past_comments(text, before, *start), *start);
+    size_t next = skip_indent(text, interior.end, *end);
+    int is_followed = next < object.end && !is_line_break(text[next]);
+    int is_comment = json_span_skip_comment(text, interior.end, next) > next;
+    int had_own_line = memchr(text + blanks, '\n', *start - blanks) != NULL;
+    if (is_followed && ((had_own_line && is_comment) || ends_in_line_comment(text, before, blanks))) {
+        *end = next;
+    } else {
+        *start = blanks;
     }
-    if (is_blank(text, interior.start, removed.start) && is_blank(text, removed.end, interior.end)) {
-        removed = interior;
+}
+
+/** A first member leaves its place to what follows it. */
+static void take_blanks_behind(const char *text, json_span object, size_t *end) {
+    size_t interior_end = interior_of(object).end;
+    while (*end < interior_end && is_blank(text, *end, *end + 1)) {
+        ++*end;
+    }
+}
+
+static int is_all_there_is(const char *text, json_span interior, json_span member, json_span comma) {
+    size_t behind = comma.end > member.end ? comma.end : member.end;
+    return is_blank(text, interior.start, member.start) && is_blank(text, member.end, comma.start) &&
+           is_blank(text, behind, interior.end);
+}
+
+static removed_bytes bytes_removed_with(const char *text, json_span object, const member_place *place) {
+    json_span interior = interior_of(object);
+    size_t before = place->has_previous ? place->previous.value.end : interior.start;
+    size_t past_comma = comma_after(text, object, place->found.value.end);
+    removed_bytes removed = {empty_span_at(before), {place->found.key.start, place->found.value.end},
+                             empty_span_at(place->found.value.end)};
+    if (past_comma != 0) {
+        removed.comma_behind = comma_span(text, place->found.value.end, past_comma);
+    } else if (place->has_previous) {
+        removed.comma_before = comma_span(text, before, comma_after(text, object, before));
+        before = removed.comma_before.end;
+    }
+    if (!place->has_previous && !place->has_next &&
+        is_all_there_is(text, interior, removed.member, removed.comma_behind)) {
+        removed.member = interior;
+        removed.comma_behind = empty_span_at(interior.end);
+        return removed;
+    }
+    int is_one_piece = removed.comma_behind.start == removed.member.end;
+    size_t *end = is_one_piece ? &removed.comma_behind.end : &removed.member.end;
+    if (!place->has_previous && place->has_next) {
+        take_blanks_behind(text, object, end);
+    } else {
+        if (place->has_previous && past_comma != 0) {
+            before = comma_after(text, object, before);
+        }
+        take_blanks(text, object, before, &removed.member.start, end);
     }
     return removed;
 }
 
-/** The bytes a removed member takes with it: the comma before it, or after it, or the blanks around it. */
-static json_span removed_span(const char *text, json_span object, const member_place *place) {
-    json_span removed;
-    if (place->has_previous) {
-        removed.start = place->previous.value.end;
-        removed.end = place->found.value.end;
-    } else if (place->has_next) {
-        removed.start = place->found.key.start;
-        removed.end = place->next.key.start;
-    } else {
-        removed = removed_only_member(text, object, &place->found);
+/** text without the removed bytes; edited's splice covers them and what stays between. */
+static int without_bytes(const char *text, size_t length, const removed_bytes *removed, json_edit_text *edited) {
+    json_span whole = {removed->comma_before.end > removed->comma_before.start ? removed->comma_before.start
+                                                                               : removed->member.start,
+                       removed->comma_behind.end};
+    json_span kept[2] = {{removed->comma_before.end, removed->member.start},
+                         {removed->member.end, removed->comma_behind.start}};
+    kept[0].start = whole.start == removed->member.start ? whole.start : kept[0].start;
+    size_t first = kept[0].end - kept[0].start;
+    size_t second = kept[1].end - kept[1].start;
+    char *between = spisor_memory_allocate(first + second + 1);
+    if (between == NULL) {
+        return 0;
     }
-    return removed;
+    memcpy(between, text + kept[0].start, first);
+    memcpy(between + first, text + kept[1].start, second);
+    int done = splice(text, length, whole, between, first + second, edited);
+    spisor_memory_release(between);
+    return done;
 }
 
 typedef enum removal { REMOVAL_MALFORMED, REMOVAL_OUT_OF_MEMORY, REMOVAL_DONE, REMOVAL_KEPT, REMOVAL_ABSENT } removal;
@@ -295,14 +489,17 @@ static removal remove_one(const json_edit_text *current, const cJSON *key, int d
                                                     place.found.value.end - place.found.value.start)) {
         return REMOVAL_KEPT;
     }
-    return splice(current->bytes, current->length, removed_span(current->bytes, object, &place), "", 0, edited)
-               ? REMOVAL_DONE
-               : REMOVAL_OUT_OF_MEMORY;
+    removed_bytes removed = bytes_removed_with(current->bytes, object, &place);
+    return without_bytes(current->bytes, current->length, &removed, edited) ? REMOVAL_DONE : REMOVAL_OUT_OF_MEMORY;
 }
 
 json_edit_outcome json_edit_remove(const char *text, size_t length, const cJSON *key, int created_from,
                                    json_edit_text *edited) {
     json_edit_text current = {NULL, 0, {0, 0, 0}};
+    json_span root;
+    if (!document_root(text, length, &root)) {
+        return JSON_EDIT_MALFORMED;
+    }
     if (!copy_of(text, length, &current)) {
         return JSON_EDIT_OUT_OF_MEMORY;
     }
@@ -350,13 +547,8 @@ json_edit_outcome json_edit_replace_value(const char *text, size_t length, const
 
 int json_edit_is_empty_object(const char *text, size_t length) {
     json_span root;
-    json_member first;
-    json_members walk;
-    if (!document_root(text, length, &root)) {
-        return 0;
-    }
-    json_members_start(&walk, text, length, root);
-    return json_members_next(&walk, &first) == 0;
+    return document_root(text, length, &root) && is_blank(text, 0, root.start) &&
+           is_blank(text, root.start + 1, root.end - 1) && is_blank(text, root.end, length);
 }
 
 int json_edit_splice_text(const char *text, size_t length, size_t at, size_t removed_length, const char *inserted,

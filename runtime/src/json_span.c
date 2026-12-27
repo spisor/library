@@ -12,8 +12,33 @@ static int is_space(char character) {
     return character == ' ' || character == '\t' || character == '\n' || character == '\r';
 }
 
-static int is_comment_start(const char *text, size_t length, size_t at) {
-    return at + 1 < length && text[at] == '/' && text[at + 1] == '/';
+static int starts_with(const char *text, size_t length, size_t at, const char *pair) {
+    return at + 1 < length && text[at] == pair[0] && text[at + 1] == pair[1];
+}
+
+static size_t line_comment_end(const char *text, size_t length, size_t at) {
+    size_t end = at;
+    while (end < length && text[end] != '\n' && text[end] != '\r') {
+        end++;
+    }
+    int is_ended = end + 1 >= length || text[end] == '\n' || text[end + 1] == '\n';
+    return is_ended ? end : at;
+}
+
+static size_t block_comment_end(const char *text, size_t length, size_t at) {
+    for (size_t index = at + 2; index + 1 < length; index++) {
+        if (starts_with(text, length, index, "*/")) {
+            return index + 2;
+        }
+    }
+    return at;
+}
+
+size_t json_span_skip_comment(const char *text, size_t length, size_t at) {
+    if (starts_with(text, length, at, "//")) {
+        return line_comment_end(text, length, at);
+    }
+    return starts_with(text, length, at, "/*") ? block_comment_end(text, length, at) : at;
 }
 
 static int is_bom(const char *text, size_t length, size_t at) {
@@ -24,17 +49,16 @@ size_t json_span_skip_space(const char *text, size_t length, size_t at) {
     if (is_bom(text, length, at)) {
         at = 3;
     }
-    while (at < length) {
-        if (is_comment_start(text, length, at)) {
-            const char *line_feed = memchr(text + at, '\n', length - at);
-            at = line_feed == NULL ? length : (size_t)(line_feed - text);
-        } else if (is_space(text[at])) {
+    for (;;) {
+        while (at < length && is_space(text[at])) {
             at++;
-        } else {
-            break;
         }
+        size_t past = json_span_skip_comment(text, length, at);
+        if (past == at) {
+            return at;
+        }
+        at = past;
     }
-    return at;
 }
 
 /** The index just past the string whose opening quote is at, or 0 when it never closes. */
@@ -92,6 +116,9 @@ static size_t container_end(const char *text, size_t length, size_t at, int dept
             return 0;
         }
         cursor = json_span_skip_space(text, length, cursor + 1);
+        if (cursor < length && text[cursor] == closing) {
+            return cursor + 1;
+        }
     }
     return 0;
 }
@@ -138,7 +165,7 @@ static int pass_separator(json_members *walk) {
         cursor = json_span_skip_space(walk->text, walk->object_end, cursor + 1);
     }
     walk->cursor = cursor;
-    return cursor < walk->object_end ? 1 : -1;
+    return cursor < walk->object_end;
 }
 
 int json_members_next(json_members *walk, json_member *member) {
