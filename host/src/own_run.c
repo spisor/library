@@ -69,9 +69,10 @@ static char *final_path(const char *path) {
 
 static void report(const own_run *run, const char *executable, const char *problem) {
     const char *parts[5] = {"spisor cannot keep the ", run->id, " version it runs from a sweep: ", executable, problem};
-    const char *fix[5] = {"fix: run ", run->id, " from <cache>/bundles/", run->id, "/<version>/, as spisor-boot does"};
-    host_say(run->caller, parts, 5);
-    host_say(run->caller, fix, 5);
+    const char *way_out[5] = {"run ", run->id, " from <cache>/bundles/", run->id, "/<version>/, as spisor-boot does"};
+    char *fix = spisor_joined_text(way_out, 5);
+    host_say(run->caller, parts, 5, fix);
+    spisor_memory_release(fix);
 }
 
 /** The version segment of the executable below the bundles of the program, freed; NULL outside it. */

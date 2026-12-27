@@ -7,48 +7,41 @@
 #include "json_members.h"
 #include "spisor/allocation.h"
 
-static void write_line(const char *line) {
-    cli_write(1, line);
+static void write_entry(const char *text, const char *count, const char *fix) {
+    cli_write(1, text);
+    cli_write(1, count);
+    if (fix != NULL) {
+        cli_write(1, "\nfix: ");
+        cli_write(1, fix);
+    }
     cli_write(1, "\n");
 }
 
-static void write_counted(const char *format, double count) {
-    char line[96];
-    snprintf(line, sizeof line, format, count);
-    write_line(line);
+static int is_same(const char *one, const char *other) {
+    return one == NULL || other == NULL ? one == other : strcmp(one, other) == 0;
 }
 
-static void write_repeats(program_said *said) {
-    if (said->unwritten > 0) {
-        write_counted("(the last line was said %.0f times more)", said->unwritten);
-        said->unwritten = 0;
-    }
-}
-
-static cJSON *last_of(const program_said *said) {
-    return said->kept->child == NULL ? NULL : said->kept->child->prev;
-}
-
-/** Counts text when it is what was said last; whether it is. */
-static int is_said_again(program_said *said, const char *text) {
-    cJSON *last = last_of(said);
-    const char *before = runtime_json_text(last, "text");
-    if (before == NULL || strcmp(before, text) != 0) {
+/** Counts text and fix when they are what was said last; whether they are. */
+static int is_said_again(program_said *said, const char *text, const char *fix) {
+    cJSON *last = said->kept->child == NULL ? NULL : said->kept->child->prev;
+    if (last == NULL || !is_same(runtime_json_text(last, "text"), text) ||
+        !is_same(runtime_json_text(last, "fix"), fix)) {
         return 0;
     }
     cJSON *times = cJSON_GetObjectItemCaseSensitive(last, "times");
     cJSON_SetNumberValue(times, times->valuedouble + 1);
-    said->unwritten++;
     return 1;
 }
 
-static void keep(program_said *said, const char *text) {
-    cJSON *line = cJSON_CreateObject();
-    int is_made = line != NULL && cJSON_AddNumberToObject(line, "times", 1) != NULL &&
-                  cJSON_AddStringToObject(line, "text", text) != NULL && cJSON_AddItemToArray(said->kept, line);
+static void keep(program_said *said, const char *text, const char *fix) {
+    cJSON *entry = cJSON_CreateObject();
+    int is_made = entry != NULL && cJSON_AddNumberToObject(entry, "times", 1) != NULL &&
+                  cJSON_AddStringToObject(entry, "text", text) != NULL &&
+                  (fix == NULL || cJSON_AddStringToObject(entry, "fix", fix) != NULL) &&
+                  cJSON_AddItemToArray(said->kept, entry);
     if (!is_made) {
-        cJSON_Delete(line);
-    } else if (!said->keeps_all && cJSON_GetArraySize(said->kept) > PROGRAM_KEPT_LINES) {
+        cJSON_Delete(entry);
+    } else if (!said->keeps_all && cJSON_GetArraySize(said->kept) > PROGRAM_KEPT_ENTRIES) {
         cJSON_DeleteItemFromArray(said->kept, 0);
         said->dropped++;
     }
@@ -59,70 +52,83 @@ int program_start_saying(program_said *said, int keeps_all) {
     return said->kept != NULL;
 }
 
-void program_say_line(program_said *said, const char *text) {
+void program_say_entry(program_said *said, const char *text, const char *fix) {
     char *line = cli_printable(text);
-    if (line == NULL) {
-        return;
+    char *way_out = line == NULL || fix == NULL ? NULL : cli_printable(fix);
+    if (line != NULL) {
+        spisor_mutex_lock(&said->mutex);
+        if (!is_said_again(said, line, way_out)) {
+            write_entry(line, "", way_out);
+            keep(said, line, way_out);
+        }
+        spisor_mutex_unlock(&said->mutex);
     }
-    spisor_mutex_lock(&said->mutex);
-    if (!is_said_again(said, line)) {
-        write_repeats(said);
-        write_line(line);
-        keep(said, line);
-    }
-    spisor_mutex_unlock(&said->mutex);
+    spisor_memory_release(way_out);
     spisor_memory_release(line);
 }
 
-/** line as it is read, freed; NULL when memory runs out. */
-static char *shown_line(const cJSON *line) {
-    double times = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(line, "times"));
-    char count[48] = "";
+typedef char counted_text[48];
+
+/** How often entry was said, as it stands beside its text; empty for once. */
+static void count_of(const cJSON *entry, counted_text count) {
+    double times = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(entry, "times"));
+    count[0] = 0;
     if (times > 1) {
-        snprintf(count, sizeof count, " (said %.0f times)", times);
+        snprintf(count, sizeof(counted_text), " (said %.0f times)", times);
     }
-    const char *parts[2] = {runtime_json_text(line, "text"), count};
-    return spisor_joined_text(parts, 2);
 }
 
-void program_say_lines_again(program_said *said) {
-    const cJSON *line;
+void program_say_entries_again(program_said *said) {
+    const cJSON *entry;
+    counted_text count;
     spisor_mutex_lock(&said->mutex);
     if (said->dropped > 0) {
-        write_counted("(%.0f earlier lines are not repeated)", said->dropped);
+        char left_out[96];
+        snprintf(left_out, sizeof left_out, "(%.0f earlier messages are not repeated)", said->dropped);
+        write_entry(left_out, "", NULL);
     }
-    cJSON_ArrayForEach(line, said->kept) {
-        char *shown = shown_line(line);
-        write_line(shown == NULL ? runtime_json_text(line, "text") : shown);
-        spisor_memory_release(shown);
+    cJSON_ArrayForEach(entry, said->kept) {
+        count_of(entry, count);
+        write_entry(runtime_json_text(entry, "text"), count, runtime_json_text(entry, "fix"));
     }
-    said->unwritten = 0;
     spisor_mutex_unlock(&said->mutex);
 }
 
-cJSON *program_said_lines(program_said *said) {
-    cJSON *lines = cJSON_CreateArray();
-    const cJSON *line;
-    int is_whole = lines != NULL;
+/** Adds entry to entries as program_said_entries answers it; 0 when memory runs out. */
+static int add_entry(cJSON *entries, const cJSON *entry) {
+    counted_text count;
+    count_of(entry, count);
+    const char *parts[2] = {runtime_json_text(entry, "text"), count};
+    const char *fix = runtime_json_text(entry, "fix");
+    char *message = spisor_joined_text(parts, 2);
+    cJSON *shown = cJSON_CreateObject();
+    int is_added = message != NULL && shown != NULL && cJSON_AddStringToObject(shown, "message", message) != NULL &&
+                   (fix == NULL || cJSON_AddStringToObject(shown, "fix", fix) != NULL) &&
+                   cJSON_AddItemToArray(entries, shown);
+    if (!is_added) {
+        cJSON_Delete(shown);
+    }
+    spisor_memory_release(message);
+    return is_added;
+}
+
+cJSON *program_said_entries(program_said *said) {
+    cJSON *entries = cJSON_CreateArray();
+    const cJSON *entry;
+    int is_whole = entries != NULL;
     spisor_mutex_lock(&said->mutex);
-    cJSON_ArrayForEach(line, said->kept) {
-        char *shown = is_whole ? shown_line(line) : NULL;
-        cJSON *item = shown == NULL ? NULL : cJSON_CreateString(shown);
-        is_whole = item != NULL && cJSON_AddItemToArray(lines, item);
-        spisor_memory_release(shown);
+    cJSON_ArrayForEach(entry, said->kept) {
+        is_whole = is_whole && add_entry(entries, entry);
     }
     spisor_mutex_unlock(&said->mutex);
     if (!is_whole) {
-        cJSON_Delete(lines);
-        lines = NULL;
+        cJSON_Delete(entries);
+        entries = NULL;
     }
-    return lines;
+    return entries;
 }
 
 void program_end_saying(program_said *said) {
-    if (said->kept != NULL) {
-        write_repeats(said);
-    }
     cJSON_Delete(said->kept);
     said->kept = NULL;
 }

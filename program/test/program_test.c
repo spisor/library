@@ -185,7 +185,7 @@ static void an_install_has_it_register_itself_and_its_command_starts_it(void) {
     expect_registered(&world, "1.0.0", "after the install");
     CHECK(count_live_runs(&world) == 0);
     put_old_starter(&world);
-    expect_install(&world, 0, NULL, "over a starter that starts spisor-host alone");
+    expect_install(&world, 0, "say where Quill is", "what to do about it, over a starter that starts spisor-host alone");
     write_in(world.signals, "open.release", "");
     CHECK(run_starter(&world, &run, arguments) == OPENED);
     const char *said = strstr(run.err, "Quill is open");

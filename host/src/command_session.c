@@ -89,7 +89,7 @@ static int is_to_stop(void *context, host_wait wait) {
     return cli_stop_code() != 0 || (wait == HOST_WAIT_OPENING && is_called_off);
 }
 
-static const host_caller keeper = {NULL, host_write_line, is_to_stop};
+static const host_caller keeper = {NULL, host_write_entry, is_to_stop};
 
 /**
  * Waits for the end of this process's input, which the system closes too when whoever holds its other end is killed.

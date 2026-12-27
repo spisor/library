@@ -63,6 +63,7 @@ static void tell_said(told_texts *told, const cJSON *said) {
     const cJSON *row;
     cJSON_ArrayForEach(row, said) {
         add_part(&told->message, runtime_json_text(row, "message"));
+        add_fix(&told->fix, runtime_json_text(row, "fix"));
     }
 }
 

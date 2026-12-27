@@ -134,6 +134,9 @@ static void what_a_plugin_says_cannot_touch_the_terminal(void) {
     host_tell(&session, parts, 2);
     check_text(cJSON_GetStringValue(cJSON_GetArrayItem(session.told_before, 0)),
                "spisor: it refused, since no\\x0a\\x1b[31mkey\\u202e\n", "one line, everything in it visible");
+    host_tell_with_fix(&session, parts, 1, "write\nit");
+    check_text(cJSON_GetStringValue(cJSON_GetArrayItem(session.told_before, 1)),
+               "spisor: it refused, since \nfix: write\\x0ait\n", "a fix is a line of its own, in the same entry");
     cJSON_Delete(session.told_before);
 }
 

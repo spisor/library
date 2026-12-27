@@ -120,9 +120,7 @@ static void release_layers(const launch_session *session, double holder) {
 /** Tells the user of a layer that what, and the fix for it. */
 static void tell_about_layer(const launch_session *session, const char *what, const char *fix) {
     const char *parts[3] = {"spisor: a layer of ", session->loader_id, what};
-    const char *way_out[2] = {"fix: ", fix};
-    host_tell(session, parts, 3);
-    host_tell(session, way_out, 2);
+    host_tell_with_fix(session, parts, 3, fix);
 }
 
 static void tell_of_giving_up(const launch_session *session, const cJSON *refusal) {
