@@ -7,6 +7,7 @@
 #include <stdio.h>
 
 #include "allocation.h"
+#include "lock_holder.h"
 #include "monotonic_clock.h"
 #include "pause.h"
 #include "process_alive.h"

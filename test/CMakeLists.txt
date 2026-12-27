@@ -14,6 +14,7 @@ foreach(name naula_json_test path_test file_test javascript_test json_write_test
     set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 
+target_include_directories(lock_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_include_directories(memory_error_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 if(NOT WIN32)
     find_package(Threads REQUIRED)

@@ -4,6 +4,7 @@
 
 #include "spisor/lock.h"
 #include "allocation.h"
+#include "lock_holder.h"
 
 #include <stdio.h>
 #include <stdlib.h>

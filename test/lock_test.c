@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "lock_holder.h"
 #include "spisor/lock.h"
 
 #if defined(_WIN32)

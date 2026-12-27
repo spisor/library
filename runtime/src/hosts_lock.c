@@ -3,6 +3,7 @@
 
 #include <stdlib.h>
 
+#include "lock_holder.h"
 #include "paths.h"
 #include "process_alive.h"
 #include "spisor/file.h"
