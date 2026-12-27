@@ -171,6 +171,24 @@ static int matches(const install_base *base, const cJSON *expected, const char *
     return same;
 }
 
+/** Whether the last run had an allocation fail; every loop ends with the first that had none. */
+static int ran_whole;
+
+static void end_failure(void) {
+    ran_whole = !spisor_memory_failed();
+    spisor_memory_fail_at(0);
+}
+
+/** Whether a run in which nothing failed came before the end of what a clean one allocates, so points were left out. */
+static int is_whole_too_early(uint64_t attempt, uint64_t allocations) {
+    int is_early = ran_whole && attempt <= allocations;
+    if (is_early) {
+        fprintf(stderr, "allocation %llu of %llu did not fail\n", (unsigned long long)attempt,
+                (unsigned long long)allocations);
+    }
+    return is_early;
+}
+
 /** Runs the install with allocation attempt failing; 1 when it left nothing live and answered `allowed` or OOM. */
 static int fail_once(const install_base *base, const char *const *plugins, allocation_failure_mode mode,
                      uint64_t attempt, spisor_status allowed, spisor_status *status) {
@@ -178,7 +196,7 @@ static int fail_once(const install_base *base, const char *const *plugins, alloc
     int64_t baseline = spisor_memory_live_blocks();
     fail_allocation(mode, attempt);
     *status = install_plugins(base, plugins);
-    spisor_memory_fail_at(0);
+    end_failure();
     if (spisor_memory_live_blocks() != baseline) {
         fprintf(stderr, "install's plugins: failing allocation %llu left %lld blocks live\n",
                 (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline));
@@ -223,8 +241,10 @@ static void every_install_failure(install_base *base) {
         uint64_t allocations = 0;
         cJSON *clean = clean_run(base, ROW_PLUGINS, SPISOR_OK, &allocations);
         uint64_t attempt = 1;
-        for (; attempt <= allocations; attempt++) {
-            if (!installs_as_promised(base, clean, (allocation_failure_mode)mode, attempt)) {
+        ran_whole = 0;
+        for (; !ran_whole; attempt++) {
+            if (!installs_as_promised(base, clean, (allocation_failure_mode)mode, attempt) ||
+                is_whole_too_early(attempt, allocations)) {
                 check_failures++;
                 break;
             }
@@ -245,12 +265,14 @@ static void every_refusal_failure(install_base *base) {
         snprintf(clean_detail, sizeof clean_detail, "%s", refused_detail);
         CHECK(strstr(clean_detail, "ghost") != NULL);
         uint64_t attempt = 1;
-        for (; attempt <= allocations; attempt++) {
+        ran_whole = 0;
+        for (; !ran_whole; attempt++) {
             spisor_status status = SPISOR_OK;
             int kept = fail_once(base, UNLISTED_PLUGINS, (allocation_failure_mode)mode, attempt, SPISOR_REFUSED,
                                  &status) &&
                        (status != SPISOR_REFUSED || strcmp(refused_detail, clean_detail) == 0) &&
-                       matches(base, clean, "install's plugins' refusal", attempt);
+                       matches(base, clean, "install's plugins' refusal", attempt) &&
+                       !is_whole_too_early(attempt, allocations);
             if (!kept) {
                 fprintf(stderr, "install's plugins refused: failing allocation %llu answered %d \"%s\"\n",
                         (unsigned long long)attempt, (int)status, refused_detail);

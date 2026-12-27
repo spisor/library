@@ -2,6 +2,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <process.h>
+#define CURRENT_PROCESS_ID _getpid()
+#else
+#include <unistd.h>
+#define CURRENT_PROCESS_ID (int)getpid()
+#endif
+
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "changes.h"
@@ -42,7 +50,9 @@ static void register_host(const own_world *world) {
 }
 
 static void start_world(own_world *world) {
-    world->root = runtime_joined(RUNTIME_SCRATCH_PATH, "out-of-memory-own-settings");
+    char name[64];
+    snprintf(name, sizeof name, "out-of-memory-own-settings-%d", CURRENT_PROCESS_ID);
+    world->root = runtime_joined(RUNTIME_SCRATCH_PATH, name);
     start_empty_directory(world->root);
     world->state = runtime_joined(world->root, "state");
     world->home = runtime_joined(world->root, "home");
@@ -93,12 +103,16 @@ static int is_as_before(const own_world *world) {
     return is_same;
 }
 
+/** Whether the last run had an allocation fail; every loop ends with the first that had none. */
+static int ran_whole;
+
 static int with_failure(int (*step)(const own_world *world), const own_world *world, allocation_failure_mode mode,
                         uint64_t attempt, uint64_t *attempts) {
     int64_t baseline = spisor_memory_live_blocks();
     fail_allocation(mode, attempt);
     int answer = step(world);
     *attempts = spisor_memory_attempts();
+    ran_whole = !spisor_memory_failed();
     fail_allocation(mode, 0);
     return spisor_memory_live_blocks() == baseline ? answer : -2;
 }
@@ -108,7 +122,18 @@ static int is_enabled_or_untouched(const own_world *world, int answer) {
     return answer == 1 ? !is_as_before(world) : answer == 0 && is_as_before(world) && enable(world) == 1;
 }
 
+/** How many allocations a clean enabling, or a clean taking back, makes; it leaves the home as it was. */
+static uint64_t clean_allocations(const own_world *world, int is_reversal) {
+    uint64_t enabling = 0;
+    uint64_t taking_back = 0;
+    register_host(world);
+    CHECK(with_failure(enable, world, FAIL_ONE_ALLOCATION, 0, &enabling) == 1);
+    CHECK(with_failure(take_back, world, FAIL_ONE_ALLOCATION, 0, &taking_back) == 1);
+    return is_reversal ? taking_back : enabling;
+}
+
 static void run_loop(const own_world *world, allocation_failure_mode mode, int is_reversal) {
+    uint64_t allocations = clean_allocations(world, is_reversal);
     uint64_t attempts = 0;
     uint64_t attempt = 1;
     int is_kept = 1;
@@ -117,14 +142,16 @@ static void run_loop(const own_world *world, allocation_failure_mode mode, int i
         int enabled = is_reversal ? enable(world) : with_failure(enable, world, mode, attempt, &attempts);
         is_kept = is_enabled_or_untouched(world, enabled);
         int taken = is_reversal ? with_failure(take_back, world, mode, attempt, &attempts) : take_back(world);
-        is_kept = is_kept && (taken == 1 || (taken == 0 && take_back(world) == 1)) && is_as_before(world);
+        is_kept = is_kept && (taken == 1 || (taken == 0 && take_back(world) == 1)) && is_as_before(world) &&
+                  !(ran_whole && attempt <= allocations);
         if (!is_kept) {
-            fprintf(stderr, "failing allocation %llu%s: enabling %d, taking back %d\n", (unsigned long long)attempt,
-                    allocation_failure_mode_name(mode), enabled, taken);
+            fprintf(stderr, "failing allocation %llu of %llu%s: enabling %d, taking back %d, nothing failed %d\n",
+                    (unsigned long long)attempt, (unsigned long long)allocations, allocation_failure_mode_name(mode),
+                    enabled, taken, ran_whole);
             check_failures++;
         }
         attempt++;
-    } while (is_kept && attempts >= attempt - 1);
+    } while (is_kept && !ran_whole);
     printf("own settings' %s%s: failures 1 to %llu checked\n", is_reversal ? "taking back" : "enabling",
            allocation_failure_mode_name(mode), (unsigned long long)(attempt - 2));
 }

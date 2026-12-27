@@ -318,14 +318,32 @@ static cJSON *clean_install(const install_base *base, uint64_t *allocations) {
     return snapshot_of(base);
 }
 
-/** Runs the install with allocation attempt failing; 1 when it left nothing live and answered OK or OUT_OF_MEMORY. */
 static allocation_failure_mode failure_mode = FAIL_ONE_ALLOCATION;
 
+/** Whether the last run had an allocation fail; every loop ends with the first that had none. */
+static int ran_whole;
+
+static void end_failure(void) {
+    ran_whole = !spisor_memory_failed();
+    spisor_memory_fail_at(0);
+}
+
+/** Whether a run in which nothing failed came before the end of what a clean one allocates, so points were left out. */
+static int is_whole_too_early(uint64_t attempt, uint64_t allocations) {
+    int is_early = ran_whole && attempt <= allocations;
+    if (is_early) {
+        fprintf(stderr, "allocation %llu of %llu did not fail\n", (unsigned long long)attempt,
+                (unsigned long long)allocations);
+    }
+    return is_early;
+}
+
+/** Runs the install with allocation attempt failing; 1 when it left nothing live and answered OK or OUT_OF_MEMORY. */
 static int fail_once(const install_base *base, uint64_t attempt, spisor_status *status) {
     int64_t baseline = spisor_memory_live_blocks();
     fail_allocation(failure_mode, attempt);
     *status = install_ecosystem(base);
-    spisor_memory_fail_at(0);
+    end_failure();
     if (spisor_memory_live_blocks() != baseline) {
         fprintf(stderr, "ecosystem: failing allocation %llu left %lld blocks live\n", (unsigned long long)attempt,
                 (long long)(spisor_memory_live_blocks() - baseline));
@@ -371,18 +389,17 @@ static void every_ecosystem_failure_in_mode(uint64_t first, uint64_t last) {
     asked->prepare(&base);
     uint64_t allocations = 0;
     cJSON *clean = clean_install(&base, &allocations);
-    if (last == 0 || last > allocations) {
-        last = allocations;
-    }
-    for (uint64_t attempt = first; attempt <= last; attempt++) {
-        if (!fails_as_promised(&base, clean, attempt)) {
+    uint64_t attempt = first;
+    ran_whole = 0;
+    for (; !ran_whole && (last == 0 || attempt <= last); attempt++) {
+        if (!fails_as_promised(&base, clean, attempt) || is_whole_too_early(attempt, allocations)) {
             check_failures++;
             break;
         }
     }
     printf("install's ecosystem%s: %llu allocations, failures %llu to %llu checked\n",
            allocation_failure_mode_name(failure_mode), (unsigned long long)allocations, (unsigned long long)first,
-           (unsigned long long)last);
+           (unsigned long long)(attempt - 1));
     cJSON_Delete(clean);
     finish_install_base(&base);
 }
@@ -403,7 +420,7 @@ static int refuses_as_promised(const install_base *base, const cJSON *clean, con
     fresh_places(base);
     fail_allocation(failure_mode, attempt);
     spisor_status status = install_from(base, "missing.json");
-    spisor_memory_fail_at(0);
+    end_failure();
     if (spisor_memory_live_blocks() != baseline) {
         fprintf(stderr, "ecosystem refused: failing allocation %llu left %lld blocks live\n",
                 (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline));
@@ -435,8 +452,9 @@ static void every_refused_ecosystem_failure(void) {
         snprintf(clean_detail, sizeof clean_detail, "%s", refused_detail);
         CHECK(clean_detail[0] != '\0');
         cJSON *clean = snapshot_of(&base);
-        for (uint64_t attempt = 1; attempt <= allocations; attempt++) {
-            if (!refuses_as_promised(&base, clean, clean_detail, attempt)) {
+        ran_whole = 0;
+        for (uint64_t attempt = 1; !ran_whole; attempt++) {
+            if (!refuses_as_promised(&base, clean, clean_detail, attempt) || is_whole_too_early(attempt, allocations)) {
                 check_failures++;
                 break;
             }
@@ -574,7 +592,7 @@ static int finishes_as_promised(const finish_request *request, finisher run, con
     int64_t baseline = spisor_memory_live_blocks();
     fail_allocation(failure_mode, attempt);
     spisor_status status = run(request);
-    spisor_memory_fail_at(0);
+    end_failure();
     int64_t left = spisor_memory_live_blocks() - baseline;
     int is_right = left == 0 && (status == SPISOR_OUT_OF_MEMORY || (status == SPISOR_OK && !has_row(request)));
     is_right = is_right && run(request) == SPISOR_OK && !has_row(request);
@@ -591,8 +609,9 @@ static void every_failure_of(const finish_request *request, finisher run, const 
         spisor_memory_fail_at(0);
         CHECK(run(request) == SPISOR_OK && !has_row(request));
         uint64_t allocations = spisor_memory_attempts();
-        for (uint64_t attempt = 1; attempt <= allocations; attempt++) {
-            if (!finishes_as_promised(request, run, label, attempt)) {
+        ran_whole = 0;
+        for (uint64_t attempt = 1; !ran_whole; attempt++) {
+            if (!finishes_as_promised(request, run, label, attempt) || is_whole_too_early(attempt, allocations)) {
                 check_failures++;
                 break;
             }
