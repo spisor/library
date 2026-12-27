@@ -186,6 +186,7 @@ static void stay_loaded(void) {
     }
 }
 
+/** @implNote A handler meant for one signal alone (SA_RESETHAND) is gone after that one, and this one with it. */
 void runtime_forget_stop_signals(void) {
     for (int index = 0; index < STOP_SIGNALS; index++) {
         struct sigaction now;
@@ -194,8 +195,10 @@ void runtime_forget_stop_signals(void) {
         }
         if (is_ours(&now)) {
             is_taken[index] = sigaction(stop_signals[index], &before[index], NULL) != 0;
-        } else {
+        } else if (asks_the_program(&now)) {
             stay_loaded();
+        } else {
+            is_taken[index] = 0;
         }
     }
 }
