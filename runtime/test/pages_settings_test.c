@@ -51,7 +51,7 @@ static const char *stored_secret(const runtime_pages_settings *form) {
     char *value = NULL;
     spisor_status status = runtime_get_secret(&form->secrets, PLUGIN, "token", &value, NULL);
     CHECK(status == SPISOR_OK || status == SPISOR_NONE);
-    snprintf(kept, sizeof kept, "%s", value == NULL ? "" : value);
+    CHECK((size_t)snprintf(kept, sizeof kept, "%s", value == NULL ? "" : value) < sizeof kept);
     spisor_memory_release(value);
     return kept;
 }

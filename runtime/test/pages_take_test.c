@@ -43,8 +43,8 @@ static const char *itself;
 /** Lists the plugin id, not installed, at version and wanting access, served from the scratch folder, for an install to extend. */
 static void offer(const char *id, const char *version, const char *access) {
     char manifest[1024];
-    snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"%s\",\"language\":\"" LANGUAGE
-             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]},\"access\":%s}", id, version, access);
+    CHECK((size_t)snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"%s\",\"language\":\"" LANGUAGE
+             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]},\"access\":%s}", id, version, access) < sizeof manifest);
     cJSON *item = catalog_item(id, "plugin", version);
     cJSON *listed = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(LANGUAGE));
@@ -254,9 +254,9 @@ static void install_detected(const char *version, const char *access) {
     char rest[200];
     char manifest[800];
     mark_installed("bundles", DETECTED, version);
-    snprintf(rest, sizeof rest, "bundles/" DETECTED "/%s/plugin.json", version);
-    snprintf(manifest, sizeof manifest, "{\"id\":\"" DETECTED "\",\"version\":\"%s\",\"language\":\"" LANGUAGE
-             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]},\"access\":%s}", version, access);
+    CHECK((size_t)snprintf(rest, sizeof rest, "bundles/" DETECTED "/%s/plugin.json", version) < sizeof rest);
+    CHECK((size_t)snprintf(manifest, sizeof manifest, "{\"id\":\"" DETECTED "\",\"version\":\"%s\",\"language\":\"" LANGUAGE
+             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]},\"access\":%s}", version, access) < sizeof manifest);
     write_in(cache, rest, manifest);
 }
 
@@ -995,7 +995,7 @@ static void switches_off_beside_the_page(void) {
 
 static char *signal_path(const char *name) {
     char rest[80];
-    snprintf(rest, sizeof rest, "signals/%s", name);
+    CHECK((size_t)snprintf(rest, sizeof rest, "signals/%s", name) < sizeof rest);
     return runtime_joined(scratch, rest);
 }
 

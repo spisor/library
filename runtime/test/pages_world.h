@@ -99,8 +99,8 @@ static inline void start_pages_world(const char *label) {
     start_child_world(label);
     write_in(cache, "bundles/" PLUGIN "/1.0.0/plugin.json", manifest);
     activate(PLUGIN, "1.0.0");
-    snprintf(pids, sizeof pids, "%s/pids", scratch);
-    snprintf(secrets_directory, sizeof secrets_directory, "%s/secrets", scratch);
+    CHECK((size_t)snprintf(pids, sizeof pids, "%s/pids", scratch) < sizeof pids);
+    CHECK((size_t)snprintf(secrets_directory, sizeof secrets_directory, "%s/secrets", scratch) < sizeof secrets_directory);
     CHECK(spisor_make_directories(pids) == SPISOR_OK && spisor_make_directories(secrets_directory) == SPISOR_OK);
 }
 

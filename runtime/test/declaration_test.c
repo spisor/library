@@ -65,7 +65,7 @@ static void middle_of(const char *service_id, char *middle, size_t capacity) {
     if (strncmp(service_id, standard_prefix, prefix_length) == 0) {
         snprintf(middle, capacity, "standard_%s", service_id + prefix_length);
     } else {
-        snprintf(middle, capacity, "%.*s", (int)strcspn(service_id, "."), service_id);
+        CHECK((size_t)snprintf(middle, capacity, "%.*s", (int)strcspn(service_id, "."), service_id) < capacity);
     }
 }
 

@@ -61,7 +61,7 @@ static inline void start_in_console(pseudo_terminal *terminal, const char *comma
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     InitializeProcThreadAttributeList(NULL, 1, 0, &size);
     startup.lpAttributeList = spisor_memory_allocate(size);
-    snprintf(line, sizeof line, "%s", command);
+    CHECK((size_t)snprintf(line, sizeof line, "%s", command) < sizeof line);
     CHECK(InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size) &&
           UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, terminal->console,
                                     sizeof terminal->console, NULL, NULL));
@@ -89,7 +89,7 @@ static inline size_t terminal_read(pseudo_terminal *terminal, char *bytes, size_
 
 static inline void terminal_start_program(pseudo_terminal *terminal, const char *program, const char *mode, const char *page) {
     char command[4096];
-    snprintf(command, sizeof command, "\"%s\" %s %s", program, mode, page);
+    CHECK((size_t)snprintf(command, sizeof command, "\"%s\" %s %s", program, mode, page) < sizeof command);
     open_console(terminal);
     start_in_console(terminal, command);
 }

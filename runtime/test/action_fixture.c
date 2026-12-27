@@ -186,7 +186,9 @@ static void wait_to_go(void) {
     char path[4096];
     const char *folder = getenv("SPISOR_FIXTURE_PIDS");
     FILE *file = NULL;
-    snprintf(path, sizeof path, "%s/go", folder == NULL ? "." : folder);
+    if ((size_t)snprintf(path, sizeof path, "%s/go", folder == NULL ? "." : folder) >= sizeof path) {
+        exit(1);
+    }
     while ((file = fopen(path, "rb")) == NULL) {
         rest_a_second();
     }
