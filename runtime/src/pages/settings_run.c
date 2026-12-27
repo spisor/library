@@ -22,13 +22,13 @@ typedef struct save_work {
     download_cancel *stop;
 } save_work;
 
-/** What a yes to a plugin that is installed stands on, as a runtime_config_condition reads it. */
+/** What a yes to a plugin that is installed stands on, as a runtime_lock_condition reads it. */
 typedef struct switch_agreement {
     const runtime_pages_run_place *place;
     const runtime_pages_switching *switching;
 } switch_agreement;
 
-static int is_what_would_run(void *context, cJSON **refusal) {
+static int is_what_would_run(const void *context, cJSON **refusal) {
     const switch_agreement *agreement = context;
     const runtime_pages_switching *switching = agreement->switching;
     cJSON *offer = NULL;
@@ -53,7 +53,7 @@ static cJSON *choice_of(const char *plugin, int is_on) {
 int runtime_pages_switch_over(const runtime_pages_run_place *place, const runtime_pages_switching *switching,
                               const runtime_lock_wait *wait, cJSON **refusal) {
     switch_agreement agreement = {place, switching};
-    const runtime_config_condition condition = {&agreement, is_what_would_run};
+    const runtime_lock_condition condition = {is_what_would_run, &agreement};
     const runtime_config_terms terms = {switching->agreed == NULL ? NULL : &condition, wait, 0};
     cJSON *choices = choice_of(switching->plugin, switching->is_on);
     int is_switched = choices != NULL &&

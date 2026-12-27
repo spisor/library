@@ -1101,9 +1101,9 @@ static spisor_status lock_layer(const config_target *target, const runtime_lock_
     return status;
 }
 
-static spisor_status ask_condition(const runtime_config_condition *condition, spisor_refusal *refusal) {
+static spisor_status ask_condition(const runtime_lock_condition *condition, spisor_refusal *refusal) {
     cJSON *refused = NULL;
-    return condition->holds(condition->context, &refused) ? SPISOR_OK : runtime_refuse_json(refusal, refused);
+    return runtime_is_condition_met(condition, &refused) ? SPISOR_OK : runtime_refuse_json(refusal, refused);
 }
 
 static spisor_status store_after_previous(const runtime_config_request *request, const config_targets *targets,
@@ -1117,7 +1117,7 @@ static spisor_status store_after_previous(const runtime_config_request *request,
     spisor_status status = terms->is_locked ? SPISOR_OK
                                             : lock_layer(chosen_layer(layer, in_store, targets, &none).target,
                                                          terms->wait, &guard, refusal);
-    if (status == SPISOR_OK && terms->condition != NULL) {
+    if (status == SPISOR_OK) {
         status = ask_condition(terms->condition, refusal);
     }
     if (status == SPISOR_OK) {

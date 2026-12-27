@@ -47,6 +47,19 @@ cJSON *runtime_read_ecosystem_settings(const char *home, const cJSON *names, con
 char *runtime_ecosystem_settings_file_holding(const char *home, const char *portable, const char *key);
 
 /**
+ * On what terms a set writes a settings file: if `condition` holds right before the write, waiting for its locks, a secret's
+ * too, as long as `wait` says, both NULL for none. `is_locked` 1 says that the caller holds the layer's lock,
+ * runtime_lock_settings.
+ *
+ * @implNote `condition` is asked under the lock, so that waiting for it is over by the time its answer counts.
+ */
+typedef struct runtime_config_terms {
+    const runtime_lock_condition *condition;
+    const runtime_lock_wait *wait;
+    int is_locked;
+} runtime_config_terms;
+
+/**
  * One read or write of settings, the operations' arguments as runtime's C code holds them. `plugin` NULL reads the
  * ecosystem's own settings. `names`, `config` and `settings` are NULL for none; `settings` is an object holding each
  * declaration under its key as {type?, layer?}, a layer being "application" or "portable". `places` NULL is a host
@@ -60,25 +73,6 @@ char *runtime_ecosystem_settings_file_holding(const char *home, const char *port
  * place holding NULL, is where set answers what the user is told of the value written, freed, or NULL for nothing.
  * `terms`, NULL for none, is what set waits for and asks before it writes.
  */
-typedef struct runtime_config_condition {
-    void *context;
-    /** 1 to write; 0 with *refusal set, or with it NULL when memory runs out, to leave everything as it is. */
-    int (*holds)(void *context, cJSON **refusal);
-} runtime_config_condition;
-
-/**
- * On what terms a set writes a settings file: if `condition` holds right before the write, waiting for its locks, a secret's
- * too, as long as `wait` says, both NULL for none. `is_locked` 1 says that the caller holds the layer's lock,
- * runtime_lock_settings.
- *
- * @implNote `condition` is asked under the lock, so that waiting for it is over by the time its answer counts.
- */
-typedef struct runtime_config_terms {
-    const runtime_config_condition *condition;
-    const runtime_lock_wait *wait;
-    int is_locked;
-} runtime_config_terms;
-
 typedef struct runtime_config_request {
     const char *home;
     const char *portable;

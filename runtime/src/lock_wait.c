@@ -83,3 +83,8 @@ cJSON *runtime_held_lock_refusal(const char *path, const char *what) {
     spisor_memory_release(name);
     return refusal;
 }
+
+int runtime_is_condition_met(const runtime_lock_condition *condition, cJSON **refusal) {
+    *refusal = NULL;
+    return condition == NULL || condition->is_met(condition->context, refusal);
+}
