@@ -10,7 +10,7 @@
 /**
  * @file
  * What a machine that sleeps, or a clock that is set, does to a run record's stamps. The stamper is built for this test
- * with clocks it sets: in a sleep the wall clock goes on and the one waits are timed on stands still.
+ * with clocks it sets. Whether the one waits are timed on goes on in a sleep differs per system, so both are tried.
  */
 
 #define NIGHT_MILLISECONDS (8 * 3600000.0)
@@ -19,6 +19,8 @@
 
 static spisor_mutex guard = SPISOR_MUTEX_INIT;
 static double wall = 1750000000000.0;
+static double awake = 5000000.0;
+static int sleep_counts = 0;
 static int stamps = 0;
 
 double set_wall_milliseconds(void);
@@ -32,12 +34,16 @@ double set_wall_milliseconds(void) {
 }
 
 double set_awake_milliseconds(void) {
-    return 5000000.0;
+    spisor_mutex_lock(&guard);
+    double now = awake;
+    spisor_mutex_unlock(&guard);
+    return now;
 }
 
 static void move_wall(double milliseconds) {
     spisor_mutex_lock(&guard);
     wall += milliseconds;
+    awake += sleep_counts && milliseconds > 0 ? milliseconds : 0;
     spisor_mutex_unlock(&guard);
 }
 
@@ -63,6 +69,7 @@ static int comes_to(int expected) {
 
 static void stamps_once_an_interval_passed_however_it_did(void) {
     runtime_run_stamper stamper;
+    stamps = 0;
     CHECK(runtime_start_stamping(&stamper, count_stamp, &stamps));
     move_wall(4000);
     runtime_pause_milliseconds(SOME_LOOKS_MILLISECONDS);
@@ -83,6 +90,8 @@ static void stamps_once_an_interval_passed_however_it_did(void) {
 }
 
 int main(void) {
+    stamps_once_an_interval_passed_however_it_did();
+    sleep_counts = 1;
     stamps_once_an_interval_passed_however_it_did();
     return check_summary("run_stamper_test");
 }
