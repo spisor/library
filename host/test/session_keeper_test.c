@@ -9,6 +9,7 @@
 #include "runtime/session.h"
 #include "text_copy.h"
 #include "recorded_hints.h"
+#include "thread.h"
 
 #define KEEPER_WORD "session"
 #define RESTARTS 40
@@ -594,6 +595,46 @@ static double longest_silence(const server *opened, double milliseconds) {
     return longest;
 }
 
+/** What the session's record says, without its secret, freed. */
+static char *wire_text(const host_world *world) {
+    cJSON *wire = json_in(world->base.state, "wire/" LOADER_ID ".json");
+    cJSON_DeleteItemFromObjectCaseSensitive(wire, "secret");
+    char *shown = wire == NULL ? NULL : cJSON_PrintUnformatted(wire);
+    cJSON_Delete(wire);
+    return shown;
+}
+
+/** is_layer_replaced of the anchor, saying all the session's record and its layers go through meanwhile. */
+static int watch_replacing(const host_world *world, const server *opened, long before, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    long anchor = before;
+    long late = -1;
+    char *last = NULL;
+    printf("SEEN clock %.0f\n", runtime_clock_milliseconds());
+    while ((anchor == before || anchor == 0) && runtime_now_milliseconds() - since < milliseconds) {
+        long now = layer_pid(world, OUTER_IDENTITY);
+        char *text = wire_text(world);
+        if (now != late || (text != NULL && (last == NULL || strcmp(last, text) != 0))) {
+            printf("SEEN %.0f anchor %ld late %ld %s\n", runtime_now_milliseconds() - since, anchor, now,
+                   text == NULL ? "no record" : text);
+        }
+        late = now;
+        if (text != NULL) {
+            cJSON_free(last);
+            last = text;
+        }
+        runtime_pause_milliseconds(20);
+        anchor = layer_pid(world, LOADER_ID);
+    }
+    if (runtime_now_milliseconds() - since > 5000) {
+        char *said = read_text_file(opened->process.err_path);
+        printf("SAID %s\n", said == NULL ? "nothing" : said);
+        spisor_memory_release(said);
+    }
+    cJSON_free(last);
+    return anchor != before && anchor != 0;
+}
+
 /**
  * A provider that needs longer than a server waits for it comes in later, once what another one answers is done. The
  * anchor is replaced before that, as it answers nobody.
@@ -612,7 +653,7 @@ static void a_provider_that_comes_in_late_cuts_no_answer(void) {
     long anchor = layer_pid(&world, LOADER_ID);
     socket_handle running = asks("9000 own\n");
     double asked = runtime_now_milliseconds();
-    CHECK(is_layer_replaced(&world, LOADER_ID, anchor, 30000));
+    CHECK(watch_replacing(&world, &only, anchor, 30000));
     printf("the anchor was replaced comes in late after %.0f ms\n", runtime_now_milliseconds() - asked);
     expect_runs(&only, 1, "a late provider, while the server still answers");
     double silence = longest_silence(&only, 2 * REPAIR_MILLISECONDS);

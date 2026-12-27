@@ -3,7 +3,7 @@ bash trace.sh start || exit 3
 B=$(dirname "$(find "$PWD/build" -name session_repair_test -type f | head -1)")
 W=$(dirname "$(find "$PWD/build" -name "CTestTestfile.cmake" -path "*host/test/CTest*" | head -1)")
 ROOT=$PWD
-end=$(( $(date +%s) + ${MINUTES:-55} * 60 ))
+end=$(( $(date +%s) + ${MINUTES:-80} * 60 ))
 lane() {
   n=$1; name=$2; shift 2; k=0; cd "$W"
   while [ "$(date +%s)" -lt $end ]; do
@@ -13,6 +13,7 @@ lane() {
     [ $name != late ] || mv /tmp/parts/now /tmp/parts/$k.parts
     echo "$name $n-$k exit $c $s $(( $(date +%s) - s )) s load $(tail -1 /tmp/who/memory.txt | cut -d' ' -f4-)"
     grep "comes in late" /tmp/who/$n-$k.out | sed "s/^/$name $n-$k: /"
+    sed -n "/^SEEN/p;/^SAID/,/^the anchor was/p" /tmp/who/$n-$k.out | sed "s/^/$name $n-$k: /"
     [ $c -eq 0 ] || cat /tmp/who/$n-$k.err /tmp/who/$n-$k.out | sed "s/^/RED $name $n-$k: /"
   done
 }
