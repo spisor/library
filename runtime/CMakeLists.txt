@@ -2,7 +2,7 @@ set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c s
     src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/change_kinds.c src/path_comparison.c src/same_place.c
     src/changes.c src/entry_places.c src/abandoned_writes.c src/kept_beside.c src/process_alive.c
     src/hosts_lock.c src/hosts_lock_wait.c src/lock_wait.c src/process_name.c src/install.c src/json_span.c
-    src/json_with_comments.c src/json_style.c src/json_edit.c src/json_key_change.c
+    src/json_with_comments.c src/json_style.c src/json_edit.c src/json_reread.c src/json_key_change.c
     src/sha256_file.c src/file_stream.c src/identity_id.c src/install_warnings.c src/import_name.c src/json_service.c src/catalog_answer.c src/marketplace_check.c
     src/definition_support.c src/answer_storage.c src/paths_definition.c src/places_definition.c
     src/secrets_definition.c src/config_conversion.c src/setting_value.c src/config_definition.c src/settings_definition.c
