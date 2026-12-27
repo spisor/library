@@ -2117,6 +2117,20 @@ static void a_run_asked_to_stop_that_does_not_get_done_leaving_is_ended_without_
     finish_base();
 }
 
+/** The request comes before there is a run, whose plugin then hangs. */
+static void a_run_asked_to_stop_while_it_starts_is_ended_too(void) {
+    runtime_host_run_starts_with(ask_the_program_to_stop);
+    started_run run = serving_a_program_that_can_be_asked("asked-starting");
+    runtime_host_run_starts_with(NULL);
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    char *log = loader_log_of_today();
+    CHECK(log != NULL && strstr(log, " did not end within 10 seconds, so its process is ended: ") != NULL);
+    spisor_memory_release(log);
+    release_run(&run);
+    stop_expecting(0, "a serve run asked to stop while it started");
+    finish_base();
+}
+
 static void a_run_asked_to_stop_that_left_in_time_is_not_ended(void) {
     started_run run = serving_a_program_that_can_be_asked("asked-in-time");
     ask_the_program_to_stop();
@@ -2127,12 +2141,43 @@ static void a_run_asked_to_stop_that_left_in_time_is_not_ended(void) {
 }
 
 #if !defined(_WIN32)
-static void a_run_that_left_hands_the_signal_back(void) {
+static int hears(void (*handler)(int number)) {
     struct sigaction now;
+    return sigaction(SIGTERM, NULL, &now) == 0 && now.sa_handler == handler;
+}
+
+static void a_start_that_is_refused_hands_the_signal_back(void) {
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    start_held_host_world("refused-hands-back");
+    write_loader_standard("{\"plugins\": [\"z\"]}");
+    started_run run = start_with(serve_arguments, 2);
+    CHECK(run.status == WEIVEL_STATUS_REFUSED);
+    CHECK(hears(hear_nothing));
+    release_run(&run);
+    finish_base();
+}
+
+/** @implNote The flag of the handler with three arguments may stand beside SIG_IGN, which is no address to call. */
+static void a_signal_the_program_ignores_stays_ignored(void) {
+    struct sigaction ignored;
+    memset(&ignored, 0, sizeof ignored);
+    ignored.sa_handler = SIG_IGN;
+    ignored.sa_flags = SA_SIGINFO;
+    CHECK(sigaction(SIGTERM, &ignored, NULL) == 0);
+    started_run run = serving_briefly("ignores");
+    CHECK(raise(SIGTERM) == 0);
+    CHECK(!is_ended_within(2 * LEAVING));
+    release_run(&run);
+    stop_expecting(0, "a serve run whose program ignores the signal");
+    CHECK(hears(SIG_IGN));
+    finish_base();
+}
+
+static void a_run_that_left_hands_the_signal_back(void) {
     started_run run = serving_a_program_that_can_be_asked("hands-back");
     release_run(&run);
     stop_expecting(0, "a serve run that left");
-    CHECK(sigaction(SIGTERM, NULL, &now) == 0 && now.sa_handler == hear_nothing);
+    CHECK(hears(hear_nothing));
     finish_base();
 }
 #endif
@@ -2230,9 +2275,12 @@ int main(void) {
     a_run_that_hangs_once_its_scopes_ended_is_logged_too();
     a_run_that_left_in_time_is_not_ended();
     a_run_asked_to_stop_that_does_not_get_done_leaving_is_ended_without_a_trace();
+    a_run_asked_to_stop_while_it_starts_is_ended_too();
     a_run_asked_to_stop_that_left_in_time_is_not_ended();
 #if !defined(_WIN32)
     a_run_that_left_hands_the_signal_back();
+    a_start_that_is_refused_hands_the_signal_back();
+    a_signal_the_program_ignores_stays_ignored();
 #endif
     a_run_a_new_holder_takes_back_goes_on();
     a_run_inside_an_application_never_ends_it();

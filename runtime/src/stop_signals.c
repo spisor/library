@@ -17,10 +17,29 @@ long runtime_stop_signals(void) {
 
 void runtime_count_stop_signal(void) {
     runtime_atomic_increment(&heard);
+    runtime_end_stop_signal_wait();
 }
 
 #if defined(_WIN32)
 #include <windows.h>
+
+/** @implNote Never closed, as a handler that still runs once the signals are forgotten sets it. */
+static HANDLE wake;
+
+static int has_wake(void) {
+    if (wake == NULL) {
+        wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+    }
+    return wake != NULL;
+}
+
+void runtime_end_stop_signal_wait(void) {
+    SetEvent(wake);
+}
+
+void runtime_await_stop_signal(void) {
+    WaitForSingleObject(wake, INFINITE);
+}
 
 /** @implNote Answers that it handled nothing, so the program's own handler hears the event too. */
 static BOOL WINAPI hear(DWORD event) {
@@ -30,9 +49,9 @@ static BOOL WINAPI hear(DWORD event) {
     return FALSE;
 }
 
-void runtime_hear_stop_signals(void) {
+int runtime_hear_stop_signals(void) {
     heard = 0;
-    SetConsoleCtrlHandler(hear, TRUE);
+    return has_wake() && SetConsoleCtrlHandler(hear, TRUE);
 }
 
 void runtime_forget_stop_signals(void) {
@@ -40,7 +59,10 @@ void runtime_forget_stop_signals(void) {
 }
 #else
 #include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
+#include <unistd.h>
 
 #define STOP_SIGNALS 2
 
@@ -48,9 +70,54 @@ static const int stop_signals[STOP_SIGNALS] = {SIGTERM, SIGINT};
 static struct sigaction before[STOP_SIGNALS];
 static int is_taken[STOP_SIGNALS];
 
+/** @implNote Never closed, as a handler that still runs once the signals are forgotten writes to it. */
+static int wake[2] = {-1, -1};
+static pid_t owner;
+
+static int has_wake(void) {
+    owner = getpid();
+    if (wake[0] >= 0) {
+        return 1;
+    }
+    int ends[2];
+    if (pipe(ends) != 0) {
+        return 0;
+    }
+    if (fcntl(ends[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(ends[1], F_SETFD, FD_CLOEXEC) != 0 ||
+        fcntl(ends[1], F_SETFL, O_NONBLOCK) != 0) {
+        close(ends[0]);
+        close(ends[1]);
+        return 0;
+    }
+    wake[0] = ends[0];
+    wake[1] = ends[1];
+    return 1;
+}
+
+/** @implNote Runs in a signal handler. A full pipe wakes the thread as well, so what the write answers is of no use. */
+void runtime_end_stop_signal_wait(void) {
+    int error = errno;
+    ssize_t written = write(wake[1], "", 1);
+    (void)written;
+    errno = error;
+}
+
+void runtime_await_stop_signal(void) {
+    char woken[64];
+    while (read(wake[0], woken, sizeof woken) < 0 && errno == EINTR) {
+    }
+}
+
+/** A process forked from this one runs this until it is another program, and its signals are no request to this one. */
+static void count_own(void) {
+    if (getpid() == owner) {
+        runtime_count_stop_signal();
+    }
+}
+
 static void hear(int number, siginfo_t *information, void *context) {
     const struct sigaction *previous = &before[number == stop_signals[0] ? 0 : 1];
-    runtime_count_stop_signal();
+    count_own();
     if ((previous->sa_flags & SA_SIGINFO) != 0) {
         previous->sa_sigaction(number, information, context);
     } else {
@@ -58,16 +125,20 @@ static void hear(int number, siginfo_t *information, void *context) {
     }
 }
 
+/** @implNote SA_SIGINFO may stand beside SIG_DFL and SIG_IGN as well, so it says nothing of whether there is a handler. */
 static int asks_the_program(const struct sigaction *action) {
-    return (action->sa_flags & SA_SIGINFO) != 0 || (action->sa_handler != SIG_DFL && action->sa_handler != SIG_IGN);
+    return action->sa_handler != SIG_DFL && action->sa_handler != SIG_IGN;
 }
 
 static int is_ours(const struct sigaction *action) {
     return (action->sa_flags & SA_SIGINFO) != 0 && action->sa_sigaction == hear;
 }
 
-void runtime_hear_stop_signals(void) {
+int runtime_hear_stop_signals(void) {
     heard = 0;
+    if (!has_wake()) {
+        return 0;
+    }
     for (int index = 0; index < STOP_SIGNALS; index++) {
         struct sigaction now;
         if (is_taken[index] || sigaction(stop_signals[index], NULL, &now) != 0 || !asks_the_program(&now)) {
@@ -78,6 +149,7 @@ void runtime_hear_stop_signals(void) {
         now.sa_sigaction = hear;
         is_taken[index] = sigaction(stop_signals[index], &now, NULL) == 0;
     }
+    return 1;
 }
 
 /** Keeps this library loaded, as whoever took a signal after it calls its handler for good. */
