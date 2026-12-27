@@ -634,9 +634,10 @@ Windows Ctrl+C or Ctrl+Break), has 10 seconds until its `stop`, in which a sleep
 of the library's own then ends the process, whatever a plugin holds the program in, with a warning in the loader's own
 log that names the plugin that has not left, and takes the run's records with it as `stop` would
 (`runtime/src/host_run_leaving.h`). What of that takes over a second is left undone, as on a drive that is gone. The
-library hears the signals itself, beside the program, which tells it of the request only with `stop`, after the plugins
-left. An in-process run never ends its application, and an ACTION run is given no such time, since its action may take
-long: it holds no port and no ready record, and its run record goes with the next look at a process that is gone.
+library hears the signals itself from the moment such a run starts, beside the program, which tells it of the request
+only with `stop`, after the plugins left. An in-process run never ends its application, and an ACTION run is given no
+such time, since its action may take long: it holds no port and no ready record, and its run record goes with the next
+look at a process that is gone.
 Each failed turn, a refused check and each version a
 check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
 `stop` ends the scopes, removes the run record and answers the exit code: 0 for a SERVE run that ends on a stop request
