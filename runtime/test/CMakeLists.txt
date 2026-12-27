@@ -3,8 +3,9 @@ spisor_bound_tests()
 # download's test hooks, plain http among them, which a test takes for its loopback fixture.
 include_directories(${download_SOURCE_DIR}/src)
 
+# With IN_PARTS the program is no test yet; spisor_add_failure_parts makes it several.
 function(runtime_test_with_allocator name allocator)
-    cmake_parse_arguments(PARSE_ARGV 2 RUNTIME_TEST "TEST_HOOKS" "" "")
+    cmake_parse_arguments(PARSE_ARGV 2 RUNTIME_TEST "TEST_HOOKS;IN_PARTS" "" "")
     add_executable(${name} ${name}.c ${RUNTIME_TEST_UNPARSED_ARGUMENTS} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)
     target_link_libraries(${name} PRIVATE runtime_objects ${allocator} ${runtime_secret_store_libraries}
         ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
@@ -18,8 +19,10 @@ function(runtime_test_with_allocator name allocator)
     spisor_strict_warnings(${name})
     target_compile_definitions(${name} PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}"
         TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
-    add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+    if(NOT RUNTIME_TEST_IN_PARTS)
+        add_test(NAME ${name} COMMAND ${name})
+        set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
 endfunction()
 
 function(runtime_test name)
