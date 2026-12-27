@@ -62,7 +62,10 @@ void runtime_forget_stop_signals(void) {
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+#include "pause.h"
 
 #define STOP_SIGNALS 2
 
@@ -70,13 +73,24 @@ static const int stop_signals[STOP_SIGNALS] = {SIGTERM, SIGINT};
 static struct sigaction before[STOP_SIGNALS];
 static int is_taken[STOP_SIGNALS];
 
+/** How often a thread looks for a signal once it can be woken by none. */
+#define LOOK_MILLISECONDS 100
+
 /** @implNote Never closed, as a handler that still runs once the signals are forgotten writes to it. */
 static int wake[2] = {-1, -1};
+static struct stat opened[2];
 static pid_t owner;
 
+/** 1 while end is still the pipe's, which a program that closes every file it did not open has another file take. */
+static int is_wake(int end) {
+    struct stat now;
+    return wake[end] >= 0 && fstat(wake[end], &now) == 0 && S_ISFIFO(now.st_mode) &&
+           now.st_dev == opened[end].st_dev && now.st_ino == opened[end].st_ino;
+}
+
+/** @implNote A process forked from the one that made the pipe makes its own, as the two would wake each other. */
 static int has_wake(void) {
-    owner = getpid();
-    if (wake[0] >= 0) {
+    if (owner == getpid() && is_wake(0) && is_wake(1)) {
         return 1;
     }
     int ends[2];
@@ -84,27 +98,39 @@ static int has_wake(void) {
         return 0;
     }
     if (fcntl(ends[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(ends[1], F_SETFD, FD_CLOEXEC) != 0 ||
-        fcntl(ends[1], F_SETFL, O_NONBLOCK) != 0) {
+        fcntl(ends[1], F_SETFL, O_NONBLOCK) != 0 || fstat(ends[0], &opened[0]) != 0 ||
+        fstat(ends[1], &opened[1]) != 0) {
         close(ends[0]);
         close(ends[1]);
         return 0;
     }
     wake[0] = ends[0];
     wake[1] = ends[1];
+    owner = getpid();
     return 1;
 }
 
 /** @implNote Runs in a signal handler. A full pipe wakes the thread as well, so what the write answers is of no use. */
 void runtime_end_stop_signal_wait(void) {
     int error = errno;
-    ssize_t written = write(wake[1], "", 1);
-    (void)written;
+    if (is_wake(1)) {
+        ssize_t written = write(wake[1], "", 1);
+        (void)written;
+    }
     errno = error;
 }
 
+/** @implNote A read that is waiting as the program closes the pipe ends with nothing read. */
 void runtime_await_stop_signal(void) {
     char woken[64];
-    while (read(wake[0], woken, sizeof woken) < 0 && errno == EINTR) {
+    ssize_t count = -1;
+    if (is_wake(0) && is_wake(1)) {
+        do {
+            count = read(wake[0], woken, sizeof woken);
+        } while (count < 0 && errno == EINTR);
+    }
+    if (count <= 0) {
+        runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
 }
 
@@ -125,7 +151,7 @@ static void hear(int number, siginfo_t *information, void *context) {
     }
 }
 
-/** @implNote SA_SIGINFO may stand beside SIG_DFL and SIG_IGN as well, so it says nothing of whether there is a handler. */
+/** @implNote SA_SIGINFO may stand beside SIG_DFL and SIG_IGN too, so it does not tell whether there is a handler. */
 static int asks_the_program(const struct sigaction *action) {
     return action->sa_handler != SIG_DFL && action->sa_handler != SIG_IGN;
 }
@@ -160,6 +186,7 @@ static void stay_loaded(void) {
     }
 }
 
+/** @implNote A handler meant for one signal alone (SA_RESETHAND) is gone after that one, and this one with it. */
 void runtime_forget_stop_signals(void) {
     for (int index = 0; index < STOP_SIGNALS; index++) {
         struct sigaction now;
@@ -168,8 +195,10 @@ void runtime_forget_stop_signals(void) {
         }
         if (is_ours(&now)) {
             is_taken[index] = sigaction(stop_signals[index], &before[index], NULL) != 0;
-        } else {
+        } else if (asks_the_program(&now)) {
             stay_loaded();
+        } else {
+            is_taken[index] = 0;
         }
     }
 }
