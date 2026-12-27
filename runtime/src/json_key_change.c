@@ -87,7 +87,10 @@ static cJSON *value_at(cJSON *root, const cJSON *key) {
     return parent == NULL ? NULL : child_object(parent, cJSON_GetArrayItem(key, last));
 }
 
-/** The depth of the first segment missing on the way to key, -1 when key is present, -2 when blocked. */
+/** What first_missing_depth answers for a key that a value in the place of an object keeps from being there. */
+#define BLOCKED (-2)
+
+/** The depth of the first segment missing on the way to key, -1 when key is present, or BLOCKED. */
 static int first_missing_depth(cJSON *root, const cJSON *key) {
     int last = cJSON_GetArraySize(key) - 1;
     cJSON *node = root;
@@ -97,7 +100,7 @@ static int first_missing_depth(cJSON *root, const cJSON *key) {
             return index;
         }
         if (!cJSON_IsObject(child)) {
-            return -2;
+            return BLOCKED;
         }
         node = child;
     }
@@ -253,7 +256,7 @@ static runtime_change_step describe_edit(const cJSON *change, cJSON *root, const
                                          json_edit_text *edited, runtime_change_note *note) {
     const char *path = runtime_json_text(change, "file");
     int missing_from = first_missing_depth(root, key_of(change));
-    if (missing_from == -2) {
+    if (missing_from == BLOCKED) {
         return refuse(note, "a key on the path is not an object, so the key cannot be set", path);
     }
     json_edit_outcome outcome = json_edit_set(before->bytes, before->length, key_of(change), value_of(change), edited);
@@ -499,13 +502,19 @@ static runtime_change_reversal not_reversed(const cJSON *record, runtime_change_
     return RUNTIME_CHANGE_NOT_REVERSED;
 }
 
+static runtime_change_reversal reversal_out_of_memory(runtime_change_note *note) {
+    write_note(note, "memory ran out");
+    return RUNTIME_CHANGE_REVERSAL_OUT_OF_MEMORY;
+}
+
 static int is_created(const cJSON *record) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "created"));
 }
 
-static runtime_change_reversal reversal_out_of_memory(runtime_change_note *note) {
-    write_note(note, "memory ran out");
-    return RUNTIME_CHANGE_REVERSAL_OUT_OF_MEMORY;
+/** Whether the file is the one the host created; a link in its place is the user's, and is written through. */
+static int is_created_file_there(const cJSON *record, int *out_of_memory) {
+    *out_of_memory = 0;
+    return is_created(record) && !spisor_is_link(runtime_json_text(record, "file"), out_of_memory) && !*out_of_memory;
 }
 
 static runtime_change_reversal remove_created_file(const cJSON *record, runtime_change_note *note) {
@@ -570,8 +579,13 @@ static int created_from(const cJSON *record) {
 
 static runtime_change_reversal write_undone(const cJSON *record, const file_bytes *current,
                                             const json_edit_text *edited, runtime_change_note *note) {
-    if (is_created(record) && json_edit_is_empty_object(edited->bytes, edited->length)) {
+    int out_of_memory_looking = 0;
+    if (json_edit_is_empty_object(edited->bytes, edited->length) &&
+        is_created_file_there(record, &out_of_memory_looking)) {
         return remove_created_file(record, note);
+    }
+    if (out_of_memory_looking) {
+        return reversal_out_of_memory(note);
     }
     if (edited->length == current->length && memcmp(edited->bytes, current->bytes, current->length) == 0) {
         return RUNTIME_CHANGE_REVERSED;
@@ -602,7 +616,9 @@ static runtime_change_reversal undo_member(const cJSON *record, const cJSON *roo
             ? restore_previous(record, current, &edited)
             : json_edit_remove(current->bytes, current->length, key_of(record), created_from(record), &edited);
     if (outcome != JSON_EDIT_DONE) {
-        return outcome == JSON_EDIT_OUT_OF_MEMORY ? reversal_out_of_memory(note) : not_reversed(record, note);
+        return outcome == JSON_EDIT_OUT_OF_MEMORY
+                   ? reversal_out_of_memory(note)
+                   : drifted_key(record, "cannot be taken out of the file as it is", note);
     }
     json_reread_answer reread = previous != NULL
                                     ? json_reread_set(root, key_of(record), previous, &edited)
@@ -644,6 +660,8 @@ static runtime_change_reversal reverse_drifted_file(const cJSON *record, const f
     runtime_change_reversal reversal;
     if (now != NULL && cJSON_Compare(now, value_of(record), 1)) {
         reversal = undo_member(record, root, current, note);
+    } else if (previous == NULL && first_missing_depth(root, key_of(record)) == BLOCKED) {
+        reversal = RUNTIME_CHANGE_REVERSED;
     } else if (now == NULL) {
         reversal = previous == NULL ? undo_member(record, root, current, note)
                                     : give_back(record, root, current, note);
@@ -676,8 +694,12 @@ static runtime_change_reversal reverse_present_file(const cJSON *record, const f
     if (!digest_is(record, "after", current->bytes, current->length)) {
         return reverse_drifted_file(record, current, note);
     }
-    if (is_created(record)) {
+    int out_of_memory_looking;
+    if (is_created_file_there(record, &out_of_memory_looking)) {
         return remove_created_file(record, note);
+    }
+    if (out_of_memory_looking) {
+        return reversal_out_of_memory(note);
     }
     json_edit_text restored = {NULL, 0, {0, 0, 0}};
     runtime_change_reversal reversal = undo_splice(record, current, &restored) ? write_back(record, &restored, note)

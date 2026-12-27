@@ -83,6 +83,11 @@ int runtime_change_same_target(const cJSON *left, const cJSON *right);
  */
 int runtime_change_repeats(const cJSON *record, const cJSON *change);
 
+/** The member of a file change, true for a lock file, which is deleted only under its own lock. */
+#define RUNTIME_CHANGE_IS_LOCK "isLock"
+
+int runtime_change_is_lock_file(const cJSON *change);
+
 #define RUNTIME_CHANGE_DIGEST_SIZE 32
 
 /**

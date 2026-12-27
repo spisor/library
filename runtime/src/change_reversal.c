@@ -6,6 +6,7 @@
 #include "hosts_lock.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "lock_wait.h"
 #include "registry.h"
 #include "spisor/file.h"
 
@@ -171,18 +172,23 @@ static int reverse_with_lock(reversal_session *session, cJSON *entry, cJSON **re
  * @implNote A caller that holds the registry lock takes back its own changes, and holds the lock file from making them.
  */
 static spisor_status lock_file_of(const reversal_session *session, const cJSON *entry, spisor_lock **guard) {
+    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
     const char *lock = session->lock_held ? NULL : runtime_json_text(entry, "lock");
     spisor_file_presence presence = lock == NULL ? SPISOR_FILE_MISSING : spisor_probe_file(lock);
     *guard = NULL;
     if (presence == SPISOR_FILE_OUT_OF_MEMORY) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    return presence == SPISOR_FILE_MISSING ? SPISOR_OK : spisor_lock_file(lock, guard);
+    return presence == SPISOR_FILE_MISSING ? SPISOR_OK : runtime_take_lock(lock, &wait, guard);
 }
 
 static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal) {
     spisor_lock *guard;
     spisor_status locked = lock_file_of(session, entry, &guard);
+    if (locked == SPISOR_NONE) {
+        *refusal = runtime_held_lock_refusal(runtime_json_text(entry, "lock"), "the settings folder");
+        return 0;
+    }
     if (locked != SPISOR_OK) {
         return locked == SPISOR_OUT_OF_MEMORY ? out_of_memory(refusal)
                                               : refuse_stuck(entry, "its lock file could not be taken", refusal);

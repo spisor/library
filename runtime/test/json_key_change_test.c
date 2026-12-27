@@ -295,10 +295,23 @@ static void a_value_kept_to_come_back_is_given_back_beside_comments(void) {
     file_is(&step, "{\n  \"a\": 1, // mine\n  \"b\": 5,\n}\n", "the value from before is back");
 }
 
+/** Where a value stands in the place of the object, the key is gone, whatever comments are around it. */
+static void a_commented_value_in_the_place_of_the_object_stays(void) {
+    static const char *const text = "{\n  \"m\": false, // off\n}\n";
+    two_step step;
+    fresh_file(&step, "blocked-commented", original);
+    prepare(&step, "[\"m\",\"n\"]", "1");
+    perform(&step);
+    write_file(&step, text);
+    reverse(&step, RUNTIME_CHANGE_REVERSED);
+    file_is(&step, text, "what stands in the place of the object");
+}
+
 int main(void) {
     a_key_taken_out_of_a_commented_file_is_set_again();
     a_file_nobody_can_read_is_not_set_again();
     a_value_kept_to_come_back_is_given_back_beside_comments();
+    a_commented_value_in_the_place_of_the_object_stays();
     a_removal_leaves_the_file_as_it_was_before_the_member();
     a_change_whose_outcome_does_not_read_is_refused();
     a_file_with_every_kind_of_comment_is_edited_and_restored();
