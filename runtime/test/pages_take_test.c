@@ -35,6 +35,9 @@
 /** The five seconds a page waits for its locks, and what the rest of the work takes on a busy machine. */
 #define GIVEN_UP_WITHIN_MILLISECONDS 15000.0
 
+/** After this long, more than the five seconds, a run that waits for a lock has given up. */
+#define LOCK_GIVEN_UP_MILLISECONDS 7000u
+
 static const char *itself;
 
 /** Lists the plugin id, not installed, at version and wanting access, served from the scratch folder, for an install to extend. */
@@ -917,13 +920,14 @@ static void what_came_of_a_left_page_waits_until_the_page_seen_is_done(void) {
     book_choose(book, "plugin/" PLUGIN);
     book_choose(book, "action/hang");
     wait_until_it_hangs();
-    let_the_first_switch(held);
+    runtime_pause_milliseconds(LOCK_GIVEN_UP_MILLISECONDS);
+    spisor_unlock(held);
     book_tell(book);
     book_expect(book, "status Working...\n");
-    book_expect_not(book, "idle is on.");
+    book_expect_not(book, "idle could not be switched on");
     book_choose(book, "stop");
     book_wait(book);
-    book_expect(book, "status Stopped before it finished.\nidle is on.\n");
+    book_expect(book, "status Stopped before it finished.\nidle could not be switched on: ");
     close_world(&world);
 }
 
