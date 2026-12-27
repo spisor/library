@@ -1,3 +1,8 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#include <signal.h>
+#endif
+
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE
 #elif !defined(_WIN32)
@@ -2073,6 +2078,65 @@ static void a_run_a_new_holder_takes_back_goes_on(void) {
     finish_base();
 }
 
+#if defined(_WIN32)
+/** @implNote A control event would reach every program on the console, so the test counts one itself. */
+static void ask_the_program_to_stop(void) {
+    runtime_host_run_hears_stop();
+}
+#else
+static void hear_nothing(int number) {
+    (void)number;
+}
+
+static void ask_the_program_to_stop(void) {
+    CHECK(raise(SIGTERM) == 0);
+}
+#endif
+
+/** The program hears the terminate signals, as each does before it starts a run. */
+static started_run serving_a_program_that_can_be_asked(const char *label) {
+#if !defined(_WIN32)
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+#endif
+    return serving_briefly(label);
+}
+
+/** The run is told of the request only by its stop, which a plugin that hangs keeps away. */
+static void a_run_asked_to_stop_that_does_not_get_done_leaving_is_ended_without_a_trace(void) {
+    started_run run = serving_a_program_that_can_be_asked("hangs-asked");
+    ask_the_program_to_stop();
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    cJSON *ready = ready_record();
+    CHECK(ready == NULL && run_record_count() == 0);
+    cJSON_Delete(ready);
+    char *log = loader_log_of_today();
+    CHECK(log != NULL && strstr(log, "[WARN] " LOADER " did not end within 10 seconds, so its process is ended: ") != NULL);
+    spisor_memory_release(log);
+    release_run(&run);
+    stop_expecting(0, "a serve run asked to stop whose plugin hung");
+    finish_base();
+}
+
+static void a_run_asked_to_stop_that_left_in_time_is_not_ended(void) {
+    started_run run = serving_a_program_that_can_be_asked("asked-in-time");
+    ask_the_program_to_stop();
+    release_run(&run);
+    stop_expecting(0, "a serve run asked to stop that left in time");
+    CHECK(!is_ended_within(2 * LEAVING));
+    finish_base();
+}
+
+#if !defined(_WIN32)
+static void a_run_that_left_hands_the_signal_back(void) {
+    struct sigaction now;
+    started_run run = serving_a_program_that_can_be_asked("hands-back");
+    release_run(&run);
+    stop_expecting(0, "a serve run that left");
+    CHECK(sigaction(SIGTERM, NULL, &now) == 0 && now.sa_handler == hear_nothing);
+    finish_base();
+}
+#endif
+
 /** Its end would be the application's, whatever its plugins do. */
 static void a_run_inside_an_application_never_ends_it(void) {
     ended_runs = 0;
@@ -2165,6 +2229,11 @@ int main(void) {
     a_log_that_blocks_keeps_no_run_that_does_not_get_done_leaving();
     a_run_that_hangs_once_its_scopes_ended_is_logged_too();
     a_run_that_left_in_time_is_not_ended();
+    a_run_asked_to_stop_that_does_not_get_done_leaving_is_ended_without_a_trace();
+    a_run_asked_to_stop_that_left_in_time_is_not_ended();
+#if !defined(_WIN32)
+    a_run_that_left_hands_the_signal_back();
+#endif
     a_run_a_new_holder_takes_back_goes_on();
     a_run_inside_an_application_never_ends_it();
     return summary_with_links("host_progress_test");

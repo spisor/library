@@ -339,7 +339,7 @@ set_target_properties(runtime_standard_test_hooks PROPERTIES SPISOR_TEST_ONLY TR
 
 function(runtime_standard_host_objects target)
     add_library(${target} OBJECT src/crossing_check.c src/host_run.c src/host_run_progress.c
-        src/host_run_leaving.c src/host_run_log.c src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
+        src/host_run_leaving.c src/stop_signals.c src/host_run_log.c src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
         src/standard_host.c)
     target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)

@@ -49,9 +49,10 @@ typedef struct runtime_update_check {
 } runtime_update_check;
 
 /**
- * The time a run that ended has to leave (host_run_leaving.h): whether it `is_running`, on a thread of its own, with one
- * more that `clears` up after it when it did not; when its log's session began, `log_start`, empty for none; and under the
- * lock whether it `is_over`, the run having left, or `is_up`, and whether then all `is_cleared`.
+ * The time a run has to leave (host_run_leaving.h): whether a thread `is_running` that watches for it, with one more
+ * that `clears` up after the run when it did not; and under the lock whether the time `has_begun`; when the log's
+ * session began, `log_start`, empty for none; whether it `is_over`, the run having left, or `is_up`, and whether then
+ * all `is_cleared`.
  */
 typedef struct runtime_leaving_time {
     runtime_thread thread;
@@ -60,6 +61,7 @@ typedef struct runtime_leaving_time {
     char log_start[RUNTIME_CATALOG_TIME_SIZE];
     spisor_mutex lock;
     runtime_condition changed;
+    int has_begun;
     int is_over;
     int is_up;
     int is_cleared;

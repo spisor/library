@@ -481,6 +481,9 @@ runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t ar
         publish_unhinted_refusal(&request, places, *refusal);
     }
     run = hint == NULL ? NULL : run_of(&request, environment, hint, refusal);
+    if (run != NULL) {
+        runtime_run_may_leave(run);
+    }
     spisor_memory_release(request.layer_id);
     cJSON_Delete(request.input);
     cJSON_Delete(hint);
