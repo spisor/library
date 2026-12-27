@@ -84,12 +84,12 @@ static int is_input_over(void) {
 /** Whether nobody needs the session any more. That asks for no stop, so what leaves keeps its time. */
 static volatile int is_called_off;
 
-static int is_to_stop(void *context, host_wait wait) {
+static int is_to_stop(void *context, runtime_wait wait) {
     (void)context;
-    return cli_stop_code() != 0 || (wait == HOST_WAIT_OPENING && is_called_off);
+    return cli_stop_code() != 0 || (wait == RUNTIME_WAIT_OPENING && is_called_off);
 }
 
-static const host_caller keeper = {NULL, host_write_entry, is_to_stop};
+static const runtime_caller keeper = {NULL, host_write_entry, is_to_stop};
 
 /**
  * Waits for the end of this process's input, which the system closes too when whoever holds its other end is killed.
@@ -164,10 +164,10 @@ static void say_what_changed(const launch_session *session, cJSON **known) {
 static void keep(launch_session *session, double application) {
     double look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
     cJSON *serving = serving_layers(session);
-    host_hold_for_application(session, application);
-    host_start_watching(session);
+    runtime_hold_for_application(session, application);
+    runtime_start_watching(session);
     cli_write(0, READY_LINE);
-    while (!host_asks_to_stop(&keeper, HOST_WAIT_OPENING)) {
+    while (!runtime_asks_to_stop(&keeper, RUNTIME_WAIT_OPENING)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
         if (runtime_clock_milliseconds() >= look_due) {
             say_what_changed(session, &serving);
@@ -199,12 +199,12 @@ static int keep_session(const host_context *context, const char *loader_id, cons
     if (!start_waiting(&awaited)) {
         return cli_refuse(NULL);
     }
-    int opened = host_open_session(&session, &refusal);
+    int opened = runtime_open_session(&session, &refusal);
     if (opened) {
         keep(&session, application);
-        host_close_session(&session);
+        runtime_close_session(&session);
     }
-    if (opened || host_asks_to_stop(&keeper, HOST_WAIT_OPENING)) {
+    if (opened || runtime_asks_to_stop(&keeper, RUNTIME_WAIT_OPENING)) {
         cJSON_Delete(refusal);
         return cli_stop_code();
     }
@@ -218,7 +218,7 @@ static int form_recorded(const host_context *context, const char *loader_id, dou
                   runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                  host_text(loader.registration, "home"), loader.registration,
                                                  &refusal);
-    cJSON *layers = started ? host_loader_layers(context, &keeper, loader_id, loader.registration,
+    cJSON *layers = started ? runtime_layers_to_start(context, &keeper, loader_id, loader.registration,
                                                  loader.plugins, &refusal) : NULL;
     int code = layers == NULL ? cli_refuse(refusal)
                               : keep_session(context, loader_id, &loader, layers, application);

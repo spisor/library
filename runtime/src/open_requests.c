@@ -4,15 +4,15 @@
 
 #define UNKNOWN_PEER "unknown"
 
-int host_add_peer(cJSON *peers, const char *peer, int *out_of_memory) {
+int runtime_add_peer(cJSON *peers, const char *peer, int *out_of_memory) {
     int added = cJSON_GetObjectItemCaseSensitive(peers, peer) != NULL || cJSON_AddTrueToObject(peers, peer) != NULL;
     *out_of_memory = *out_of_memory || !added;
     return added;
 }
 
-int host_has_open_requests(double pid) {
+int runtime_has_open_requests(double pid) {
     int out_of_memory = 0;
-    cJSON *peers = host_connected_peers(pid, &out_of_memory);
+    cJSON *peers = runtime_connected_peers(pid, &out_of_memory);
     int open = peers == NULL || cJSON_GetArraySize(peers) > 0;
     cJSON_Delete(peers);
     return out_of_memory ? -1 : open;
@@ -36,10 +36,10 @@ static int note_peers(cJSON **seen, const cJSON *peers, double now) {
     return 1;
 }
 
-int host_has_young_requests(double pid, cJSON **seen, double since, double most) {
+int runtime_has_young_requests(double pid, cJSON **seen, double since, double most) {
     double now = runtime_clock_milliseconds();
     int out_of_memory = 0;
-    cJSON *peers = host_connected_peers(pid, &out_of_memory);
+    cJSON *peers = runtime_connected_peers(pid, &out_of_memory);
     if (peers == NULL) {
         peers = cJSON_CreateObject();
         (void)cJSON_AddTrueToObject(peers, UNKNOWN_PEER);

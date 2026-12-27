@@ -13,10 +13,10 @@ void host_write_entry(void *context, const char *line, const char *fix) {
     cli_write(1, "\n");
 }
 
-static int is_stopped(void *context, host_wait wait) {
+static int is_stopped(void *context, runtime_wait wait) {
     (void)context;
     (void)wait;
     return cli_stop_code() != 0;
 }
 
-const host_caller host_command_caller = {NULL, host_write_entry, is_stopped};
+const runtime_caller host_command_caller = {NULL, host_write_entry, is_stopped};

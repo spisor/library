@@ -40,43 +40,43 @@ static void sleep_for(double milliseconds) {
 }
 
 /* The rest of the host is not built with these clocks, so what a look asks of it stands here. */
-const char *host_layer_identity(const cJSON *layer) {
+const char *runtime_layer_identity(const cJSON *layer) {
     return cJSON_GetStringValue(layer);
 }
 
-runtime_session_place host_session_place(const launch_session *session) {
+runtime_session_place runtime_place_of_session(const launch_session *session) {
     runtime_session_place place = {0};
     (void)session;
     return place;
 }
 
-int host_is_held_by_others(const launch_session *session) {
+int runtime_is_held_by_others(const launch_session *session) {
     (void)session;
     return 1;
 }
 
-int host_end_looked_at(const runtime_layer_look *look) {
+int runtime_end_looked_at(const runtime_layer_look *look) {
     (void)look;
     return 0;
 }
 
-double host_process_of(const runtime_layer_look *look) {
+double runtime_process_of(const runtime_layer_look *look) {
     return look->pid;
 }
 
-void host_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out) {
+void runtime_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out) {
     (void)session;
     (void)layer;
     (void)record;
     (void)way_out;
 }
 
-int host_asks_to_stop(host_wait wait) {
+int runtime_asks_to_stop(runtime_wait wait) {
     (void)wait;
     return 0;
 }
 
-spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON **refusal) {
+spisor_lock *runtime_lock_session(launch_session *session, double deadline, cJSON **refusal) {
     (void)session;
     (void)deadline;
     (void)refusal;
@@ -90,18 +90,18 @@ static runtime_layer_look starting_since(double since) {
 static void a_layer_that_was_starting_as_the_machine_slept_is_given_its_time(void) {
     runtime_layer_look look = starting_since(awake);
     pass(MOMENT_MILLISECONDS);
-    CHECK(!host_is_late(&look));
+    CHECK(!runtime_is_late(&look));
     sleep_for(NIGHT_MILLISECONDS);
-    CHECK(!host_is_late(&look) && !host_is_stuck(&look));
-    pass(host_ready_timeout_milliseconds());
-    CHECK(host_is_late(&look) && !host_is_stuck(&look));
-    pass(6.0 * host_ready_timeout_milliseconds());
-    CHECK(host_is_stuck(&look));
+    CHECK(!runtime_is_late(&look) && !runtime_is_stuck(&look));
+    pass(runtime_ready_timeout_milliseconds());
+    CHECK(runtime_is_late(&look) && !runtime_is_stuck(&look));
+    pass(6.0 * runtime_ready_timeout_milliseconds());
+    CHECK(runtime_is_stuck(&look));
 }
 
 static void a_layer_that_was_starting_long_before_this_launch_is_stuck_at_once(void) {
-    runtime_layer_look look = starting_since(awake - 7.0 * host_ready_timeout_milliseconds());
-    CHECK(host_is_stuck(&look));
+    runtime_layer_look look = starting_since(awake - 7.0 * runtime_ready_timeout_milliseconds());
+    CHECK(runtime_is_stuck(&look));
 }
 
 int main(void) {

@@ -69,7 +69,7 @@ static char *final_path(const char *path) {
 
 static void report(const own_run *run, const char *executable, const char *problem, const char *fix) {
     const char *parts[5] = {"spisor cannot keep the ", run->id, " version it runs from a sweep: ", executable, problem};
-    host_say(run->caller, parts, 5, fix);
+    runtime_say(run->caller, parts, 5, fix);
 }
 
 static void report_elsewhere(const own_run *run, const char *executable, const char *problem) {
@@ -142,7 +142,7 @@ static void start_stamping(own_run *run) {
     }
 }
 
-void host_start_own_run(own_run *run, const host_context *context, const host_caller *caller, const char *id) {
+void host_start_own_run(own_run *run, const host_context *context, const runtime_caller *caller, const char *id) {
     run->context = context;
     run->caller = caller;
     run->id = id;

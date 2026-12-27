@@ -36,25 +36,25 @@ typedef int (*end_noter)(launch_session *session, cJSON *wire, const cJSON *laye
 
 static int at_failed_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
     (void)layer;
-    return host_note_failed_launch(session, wire, refusal);
+    return runtime_note_failed_launch(session, wire, refusal);
 }
 
 static int beside_front(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
     runtime_layer_look look;
-    int noted = runtime_look_at_layer(STATE, host_layer_identity(layer), &look) &&
-                host_note_beside_front(session, wire, layer, &look, refusal);
+    int noted = runtime_look_at_layer(STATE, runtime_layer_identity(layer), &look) &&
+                runtime_note_beside_front(session, wire, layer, &look, refusal);
     runtime_end_look(&look);
     return noted;
 }
 
 /** The layer had joined again before it ended. */
 static int with_new_front(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
-    return runtime_set_layer_back(wire, LANGUAGE, 0) && host_note_with_front(session, wire, layer, refusal);
+    return runtime_set_layer_back(wire, LANGUAGE, 0) && runtime_note_with_front(session, wire, layer, refusal);
 }
 
 static int as_unstartable(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
     cJSON *problem = cJSON_Parse("{\"message\": \"no program\", \"fix\": \"install it\"}");
-    int noted = host_note_unstartable(session, wire, layer, problem, refusal);
+    int noted = runtime_note_unstartable(session, wire, layer, problem, refusal);
     cJSON_Delete(problem);
     return noted;
 }
@@ -69,7 +69,7 @@ static void end_run(int run) {
 
 /** The endpoint the session has the layer listen at, with what a run that ended leaves there. */
 static char *listen_anew(const launch_session *session, cJSON *wire) {
-    runtime_session_place place = host_session_place(session);
+    runtime_session_place place = runtime_place_of_session(session);
     cJSON *endpoints = cJSON_GetObjectItemCaseSensitive(wire, "endpoints");
     cJSON *refusal = NULL;
     char *endpoint = runtime_name_endpoint(&place, &refusal);
@@ -101,7 +101,7 @@ static void each_end_pauses_longer_until_it_is_given_up(end_noter note, runtime_
     static const double pauses[] = {0, 2000, 8000};
     start_empty_directory(STATE);
     CHECK(spisor_make_directories(STATE "/processes") == SPISOR_OK);
-    host_launch_place place = {.environment = cJSON_CreateObject(), .state = STATE, .cache = STATE};
+    runtime_launch_place place = {.environment = cJSON_CreateObject(), .state = STATE, .cache = STATE};
     cJSON *layers = cJSON_Parse("[{\"hostId\": \"door\", \"language\": \"one\"}, "
                                 "{\"hostId\": \"door.two\", \"language\": \"two\", \"plugins\": {\"far\": \"1.0.0\"}}]");
     launch_session session = {.place = &place, .loader_id = "door", .layers = layers,
@@ -133,18 +133,18 @@ static void each_end_pauses_longer_until_it_is_given_up(end_noter note, runtime_
 static void a_front_door_that_ended_is_not_started_uncounted(const char *program) {
     start_empty_directory(FRONT_STATE);
     CHECK(spisor_make_directories(FRONT_STATE "/processes") == SPISOR_OK);
-    host_context context = {.environment = cJSON_CreateObject(), .state = FRONT_STATE, .cache = FRONT_STATE};
+    runtime_launch_place place = {.environment = cJSON_CreateObject(), .state = FRONT_STATE, .cache = FRONT_STATE};
     cJSON *layers = cJSON_Parse("[{\"hostId\": \"door\", \"language\": \"one\", \"arguments\": [\"ends\"]}]");
     CHECK(cJSON_AddStringToObject(cJSON_GetArrayItem(layers, 0), "executable", program) != NULL);
-    launch_session session = {.context = &context, .loader_id = "door", .layers = layers,
+    launch_session session = {.place = &place, .loader_id = "door", .layers = layers,
                               .holder = runtime_own_process_id(), .pids = cJSON_CreateObject(),
                               .started = cJSON_CreateObject(), .met = cJSON_CreateObject(),
                               .unheld = cJSON_CreateObject(), .left_out = cJSON_CreateObject()};
     cJSON *refusal = NULL;
     double deadline = runtime_clock_milliseconds() + READING_MILLISECONDS;
-    CHECK(host_form_beside_front(&session, deadline, &refusal) && refusal == NULL);
+    CHECK(runtime_form_beside_front(&session, deadline, &refusal) && refusal == NULL);
     CHECK(cJSON_GetArraySize(session.started) == 0);
-    CHECK(host_form_layers(&session, deadline, &refusal) && refusal == NULL);
+    CHECK(runtime_form_layers(&session, deadline, &refusal) && refusal == NULL);
     CHECK(cJSON_GetArraySize(session.started) == 1);
     cJSON_Delete(refusal);
     cJSON_Delete(session.left_out);
@@ -153,7 +153,7 @@ static void a_front_door_that_ended_is_not_started_uncounted(const char *program
     cJSON_Delete(session.started);
     cJSON_Delete(session.pids);
     cJSON_Delete(layers);
-    cJSON_Delete(context.environment);
+    cJSON_Delete(place.environment);
 }
 
 int main(int count, char **arguments) {

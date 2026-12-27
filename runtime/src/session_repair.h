@@ -1,5 +1,5 @@
-#ifndef HOST_SESSION_REPAIR_H
-#define HOST_SESSION_REPAIR_H
+#ifndef RUNTIME_SESSION_REPAIR_H
+#define RUNTIME_SESSION_REPAIR_H
 
 #include "launch_session.h"
 
@@ -12,15 +12,15 @@
  */
 
 /** How long the watch waits before it looks at the session again: less while a repair is under way. */
-double host_watch_milliseconds(const launch_session *session);
+double runtime_watch_milliseconds(const launch_session *session);
 
 /**
  * Looks at the session once and does what is due for its repair, telling the user what stays away. A front door that
  * cannot be kept running is written to stderr with why, and left until another launch repairs it.
  */
-void host_watch_session(launch_session *session);
+void runtime_watch_session(launch_session *session);
 
 /** Takes back that this window is open without holding a layer (session_windows.h), as it holds them again or closes. */
-void host_forget_as_open(const launch_session *session);
+void runtime_forget_as_open(const launch_session *session);
 
 #endif

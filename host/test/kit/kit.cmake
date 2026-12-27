@@ -5,7 +5,7 @@
 set(host_test_directory ${spisor_library_SOURCE_DIR}/host/test)
 
 set(host_test_runtime_objects ${host_runtime_shared_objects} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>
-    $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:host_ready_timeout_test_hook>
+    $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:runtime_ready_timeout_test_hook>
     $<TARGET_OBJECTS:cli_terminal_attached_test_hook>)
 
 host_executable(spisor_host_test spisor-host-test ${spisor_library_SOURCE_DIR}/host/src/main.c
