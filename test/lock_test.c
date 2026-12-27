@@ -8,22 +8,33 @@
 
 #include "check.h"
 #include "lock_holder.h"
+#include "lock_removal.h"
 #include "spisor/lock.h"
 
 #if defined(_WIN32)
 #include <process.h>
+#include <windows.h>
 #define current_process_id() _getpid()
 #else
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #define current_process_id() getpid()
 #endif
 
 #define WORKER_ARGUMENT "worker"
+#define HOLDER_ARGUMENT "holder"
 #define WORKERS 2
 #define INCREMENTS 300
 #define LOCK_PATH SPISOR_SCRATCH_PATH "/lock_test.lock"
 #define COUNTER_PATH SPISOR_SCRATCH_PATH "/lock_test.counter"
+#define DELETED_LOCK_PATH SPISOR_SCRATCH_PATH "/lock_test.deleted.lock"
+#define LEFT_LOCK_PATH SPISOR_SCRATCH_PATH "/lock_test.left.lock"
+#define HOLDS_PATH SPISOR_SCRATCH_PATH "/lock_test.holds"
+#define ENOUGH_PATH SPISOR_SCRATCH_PATH "/lock_test.enough"
+#define POLLS 3000
+#define POLL_MILLISECONDS 10
+#define MILLISECONDS_TO_START_WAITING 1000
 
 static long read_counter(void) {
     long value = 0;
@@ -57,17 +68,61 @@ static int run_worker(void) {
     return 0;
 }
 
-static int start_worker(const char *self, void **started) {
+static void pause_for(long milliseconds) {
+#if defined(_WIN32)
+    Sleep((DWORD)milliseconds);
+#else
+    struct timespec span = {milliseconds / 1000, milliseconds % 1000 * 1000000};
+    nanosleep(&span, NULL);
+#endif
+}
+
+static int is_there(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (file != NULL) {
+        fclose(file);
+    }
+    return file != NULL;
+}
+
+static void leave_mark(const char *path) {
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file != NULL) {
+        fclose(file);
+    }
+}
+
+static int appears(const char *path) {
+    for (int poll = 0; poll < POLLS && !is_there(path); poll++) {
+        pause_for(POLL_MILLISECONDS);
+    }
+    return is_there(path);
+}
+
+/** Takes the lock whose file is deleted meanwhile, says so, and holds it until that is enough. */
+static int run_holder(void) {
+    spisor_lock *lock;
+    if (spisor_lock_file(DELETED_LOCK_PATH, &lock) != SPISOR_OK) {
+        return 1;
+    }
+    leave_mark(HOLDS_PATH);
+    int is_enough = appears(ENOUGH_PATH);
+    spisor_unlock(lock);
+    return !is_enough;
+}
+
+static int start_worker(const char *self, const char *role, void **started) {
 #if defined(_WIN32)
     char quoted[1100];
     snprintf(quoted, sizeof(quoted), "\"%s\"", self);
-    intptr_t handle = _spawnl(_P_NOWAIT, self, quoted, WORKER_ARGUMENT, (char *)NULL);
+    intptr_t handle = _spawnl(_P_NOWAIT, self, quoted, role, (char *)NULL);
     *started = (void *)handle;
     return handle != -1;
 #else
     pid_t child = fork();
     if (child == 0) {
-        execl(self, self, WORKER_ARGUMENT, (char *)NULL);
+        execl(self, self, role, (char *)NULL);
         _exit(127);
     }
     *started = (void *)(intptr_t)child;
@@ -91,7 +146,7 @@ static void processes_exclude_each_other(const char *self) {
     write_counter(0);
     void *workers[WORKERS];
     for (int index = 0; index < WORKERS; index++) {
-        CHECK(start_worker(self, &workers[index]));
+        CHECK(start_worker(self, WORKER_ARGUMENT, &workers[index]));
     }
     for (int index = 0; index < WORKERS; index++) {
         CHECK(finish_worker(workers[index]) == 0);
@@ -145,7 +200,48 @@ static void tells_who_holds_it_until_it_is_released(void) {
     CHECK(spisor_lock_holder(NULL, &started) == 0);
 }
 
+static spisor_lock_removal removal_of_file_holding(const char *bytes, size_t length) {
+    spisor_prepared_path prepared;
+    FILE *file = fopen(LEFT_LOCK_PATH, "wb");
+    CHECK(file != NULL && fwrite(bytes, 1, length, file) == length && fclose(file) == 0);
+    CHECK(spisor_prepare_path(LEFT_LOCK_PATH, &prepared) == SPISOR_OK);
+    spisor_lock_removal removal = spisor_try_remove_lock_file(&prepared);
+    spisor_release_prepared_path(&prepared);
+    remove(LEFT_LOCK_PATH);
+    return removal;
+}
+
+static void a_note_left_by_a_holder_that_crashed_keeps_no_lock_file(void) {
+    static const char NOTE[] = "\0" "4242 1734567890123.0625\n";
+    static const char TEXT[] = "4242 1734567890123.0625\n";
+    static const char LONG[100] = "";
+    CHECK(removal_of_file_holding(NOTE, sizeof NOTE - 1) == SPISOR_LOCK_REMOVED);
+    CHECK(removal_of_file_holding(TEXT, sizeof TEXT - 1) == SPISOR_LOCK_NOT_EMPTY);
+    CHECK(removal_of_file_holding(LONG, sizeof LONG) == SPISOR_LOCK_NOT_EMPTY);
+}
+
+static void one_that_waited_on_a_deleted_file_excludes_whoever_comes_later(const char *self) {
+    spisor_lock *held;
+    spisor_lock *later;
+    void *holder;
+    remove(HOLDS_PATH);
+    remove(ENOUGH_PATH);
+    CHECK(spisor_lock_file(DELETED_LOCK_PATH, &held) == SPISOR_OK);
+    CHECK(start_worker(self, HOLDER_ARGUMENT, &holder));
+    pause_for(MILLISECONDS_TO_START_WAITING);
+    CHECK(remove(DELETED_LOCK_PATH) == 0);
+    spisor_unlock(held);
+    CHECK(appears(HOLDS_PATH));
+    CHECK(spisor_try_lock_file(DELETED_LOCK_PATH, &later) == SPISOR_NONE);
+    spisor_unlock(later);
+    leave_mark(ENOUGH_PATH);
+    CHECK(finish_worker(holder) == 0);
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], HOLDER_ARGUMENT) == 0) {
+        return run_holder();
+    }
     if (argc == 2 && strcmp(argv[1], WORKER_ARGUMENT) == 0) {
         return run_worker();
     }
@@ -153,6 +249,8 @@ int main(int argc, char **argv) {
     a_lock_in_a_missing_folder_is_refused();
     a_try_answers_none_while_another_holds_the_lock();
     tells_who_holds_it_until_it_is_released();
+    a_note_left_by_a_holder_that_crashed_keeps_no_lock_file();
     processes_exclude_each_other(argv[0]);
+    one_that_waited_on_a_deleted_file_excludes_whoever_comes_later(argv[0]);
     return check_summary("lock_test");
 }

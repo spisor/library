@@ -4,11 +4,13 @@
 
 #include "allocation.h"
 #include "changes.h"
+#include "change_kinds.h"
 #include "changes_settle.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "lock_wait.h"
 #include "registry.h"
 #include "spisor/lock.h"
 
@@ -87,6 +89,7 @@ static int add_lock_file(cJSON *changes, const char *lock) {
     }
     cJSON *change = change_of_kind("file", "path", lock);
     int is_added = change != NULL && cJSON_AddStringToObject(change, "content", "") != NULL &&
+                   cJSON_AddTrueToObject(change, RUNTIME_CHANGE_IS_LOCK) != NULL &&
                    cJSON_AddItemToArray(changes, change);
     if (!is_added) {
         cJSON_Delete(change);

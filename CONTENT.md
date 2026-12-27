@@ -1081,11 +1081,11 @@ equal so, ignoring ASCII case on Windows:
 
 | kind | the change carries | the record keeps | reversal |
 |---|---|---|---|
-| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes, `executable`?, and while it is rewritten `writing`, the digest of the new ones | deletes what stands at `path`, a link itself and never its target; a directory there, or a file whose content the user changed, is left and reported |
+| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`?, `isLock`? (a lock file; only the runtime names one) | `path`, `digest` of the bytes, `executable`?, `isLock`?, and while it is rewritten `writing`, the digest of the new ones | deletes what stands at `path`, a link itself and never its target; a directory there, or a file whose content the user changed, is left and reported; a lock file goes only while the reversal holds its lock |
 | `moved-file` | `path`, `aside`, `stays` (optional) | `path`, `aside`, `stays` | moves the file back from `aside`; when another file stands at `path` by then, or the record `stays`, it is left aside and reported. Only `commands` makes one |
 | `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
-| `json-key` | `file`, `key` (array of strings), `value`, `create`?, `lock`? (the lock file every other writer of `file` takes; only the runtime names one) | `file`, `key`, `value`, `lock`?, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
-| `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it |
+| `json-key` | `file`, `key` (array of strings), `value`, `create`?, `lock`? (the lock file every other writer of `file` takes; only the runtime names one) | `file`, `key`, `value`, `lock`?, `previous` or `createdFrom`, `replaced` (the text of the value replaced) at `spliceAt`, `writtenLength`, `beforeDigest` and `after` (digests of the file before and after), `created`? | a file still exactly as written gets the replaced text back where that gives the bytes of `beforeDigest`, or is deleted when it was created and no link stands in its place; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted`, and one whose object the user replaced by another value is gone already. A link is never deleted: what it leads to is edited |
+| `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it, unless a link stands in its place |
 | `path-entry` | `directory`, `home`, `shell`?, `place`? | Windows: `directory`, `home`, `place`?, `entry`, `separated`, `created`; POSIX: `directory`, `home`, `place`?, and a `profile-line` child per profile | Windows: removes the exact entry it added to the `Path` it went to, and the value or file when it created it; POSIX: its children do |
 
 A `json-key` edits its file in place, which may hold `//` and `/* */` comments and a comma after a last member or element:
@@ -1280,7 +1280,10 @@ What an install writes in an application's own folder, by `install.plugins` or f
 records as changes of that host (`runtime/src/own_settings.h`): the setting that enables each plugin, and
 `config/settings.json`, `config/.settings.lock` and each folder it had to make for them. Removing the host takes them
 back as every other change: a setting the user changed since stays and is named in `drifted`, a folder goes only when it
-is empty, and what was there before, or what somebody else wrote, stays. `own_settings_test` holds it.
+is empty, and what was there before, or what somebody else wrote, stays. Whoever writes these settings holds
+`config/.settings.lock`, so the lock file is deleted only by one that holds it, and one that waited for it meanwhile
+locks the file that is there then. While the registry lock is held, that lock is waited for 5 seconds at most; the
+install or the removal is refused after that and can be repeated. `own_settings_test` holds it.
 
 ### The portable layer
 

@@ -14,6 +14,7 @@
 #include "json_service.h"
 #include "json_key_change.h"
 #include "kept_beside.h"
+#include "lock_file_removal.h"
 #include "path_entry.h"
 #include "paths.h"
 #include "prepared_undo.h"
@@ -42,6 +43,7 @@
 typedef enum undo_kind {
     UNDO_BY_REVERSAL,
     UNDO_BY_REMOVING_FILE,
+    UNDO_BY_REMOVING_LOCK_FILE,
     UNDO_BY_REMOVING_DIRECTORY,
     UNDO_BY_RESTORING_FILE,
     UNDO_BY_TRUNCATING_FILE,
@@ -482,7 +484,9 @@ static spisor_status prepare_path_entry_undo(const cJSON *entry, prepared_undo *
 static spisor_status prepare_kind_undo(const cJSON *entry, prepared_undo *undo) {
     const char *kind = runtime_json_text(entry, "kind");
     if (strcmp(kind, "file") == 0 || strcmp(kind, "directory") == 0) {
-        undo->kind = strcmp(kind, "file") == 0 ? UNDO_BY_REMOVING_FILE : UNDO_BY_REMOVING_DIRECTORY;
+        undo->kind = runtime_change_is_lock_file(entry) ? UNDO_BY_REMOVING_LOCK_FILE
+                     : strcmp(kind, "file") == 0        ? UNDO_BY_REMOVING_FILE
+                                                        : UNDO_BY_REMOVING_DIRECTORY;
         return spisor_prepare_path(runtime_json_text(entry, "path"), &undo->removal);
     }
     if (is_created_json_file(entry)) {
@@ -516,6 +520,8 @@ static int is_undone_as_prepared(const prepared_undo *undo) {
     switch (undo->kind) {
     case UNDO_BY_REMOVING_FILE:
         return spisor_remove_prepared_file(&undo->removal);
+    case UNDO_BY_REMOVING_LOCK_FILE:
+        return runtime_remove_lock_file(&undo->removal) == SPISOR_LOCK_REMOVED;
     case UNDO_BY_REMOVING_DIRECTORY:
         return spisor_remove_prepared_directory(&undo->removal);
     case UNDO_BY_RESTORING_FILE:
