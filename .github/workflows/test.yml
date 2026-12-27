@@ -11,4 +11,4 @@ jobs:
       runners: '["ubuntu-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
-      cmake_test: 'bash repeat.sh'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -R session_repairs_test && bash repeat.sh'
