@@ -2173,6 +2173,35 @@ static void a_signal_the_program_ignores_stays_ignored(void) {
     finish_base();
 }
 
+static volatile sig_atomic_t taken_signals;
+
+static void take_signal(int number) {
+    (void)number;
+    taken_signals++;
+}
+
+/** While the program's own thread holds a signal back it waits for that thread, as no thread of the run takes it. */
+static void a_run_takes_no_signal_of_the_programs(void) {
+    sigset_t held;
+    sigset_t before;
+    sigset_t waiting;
+    taken_signals = 0;
+    CHECK(signal(SIGUSR1, take_signal) != SIG_ERR);
+    started_run run = serving_briefly("beside-signals");
+    sigemptyset(&held);
+    sigaddset(&held, SIGUSR1);
+    CHECK(pthread_sigmask(SIG_BLOCK, &held, &before) == 0);
+    CHECK(kill(getpid(), SIGUSR1) == 0);
+    runtime_pause_milliseconds(200);
+    CHECK(taken_signals == 0);
+    CHECK(sigpending(&waiting) == 0 && sigismember(&waiting, SIGUSR1) == 1);
+    CHECK(pthread_sigmask(SIG_SETMASK, &before, NULL) == 0);
+    CHECK(taken_signals == 1);
+    release_run(&run);
+    stop_expecting(0, "a serve run beside a program that waits for signals");
+    finish_base();
+}
+
 static void a_run_that_left_hands_the_signal_back(void) {
     started_run run = serving_a_program_that_can_be_asked("hands-back");
     release_run(&run);
@@ -2279,6 +2308,7 @@ int main(void) {
     a_run_asked_to_stop_that_left_in_time_is_not_ended();
 #if !defined(_WIN32)
     a_run_that_left_hands_the_signal_back();
+    a_run_takes_no_signal_of_the_programs();
     a_start_that_is_refused_hands_the_signal_back();
     a_signal_the_program_ignores_stays_ignored();
 #endif
