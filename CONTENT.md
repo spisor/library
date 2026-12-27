@@ -635,8 +635,7 @@ of the library's own then ends the process, whatever a plugin holds the program 
 log that names the plugin that has not left, and takes the run's records with it as `stop` would
 (`runtime/src/host_run_leaving.h`). What of that takes over a second is left undone, as on a drive that is gone. The
 library hears the signals itself, beside the program, which tells it of the request only with `stop`, after the plugins
-left. The host program ends its own process 15 seconds after the request, so later, and without clearing up. An
-in-process run never ends its application, and an ACTION run is bounded by its program alone, since its action may take
+left. An in-process run never ends its application, and an ACTION run is given no such time, since its action may take
 long: it holds no port and no ready record, and its run record goes with the next look at a process that is gone.
 Each failed turn, a refused check and each version a
 check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
