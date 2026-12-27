@@ -77,6 +77,8 @@ typedef struct runtime_changes_journal {
     int whole;
     /** Whether the call names each file a link of the user's stands in for, and so leaves it instead of refusing. */
     int names_links;
+    /** Whether the user asked for each value the call sets, so that one of theirs it replaces is not told to them. */
+    int is_asked_for;
 } runtime_changes_journal;
 
 /** runtime_changes_apply_held, keeping in journal the undo of each change it records. */

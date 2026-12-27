@@ -1004,7 +1004,7 @@ equal so, ignoring ASCII case on Windows:
 | `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes, `executable`?, and while it is rewritten `writing`, the digest of the new ones | deletes what stands at `path`, a link itself and never its target; a directory there, or a file whose content the user changed, is left and reported |
 | `moved-file` | `path`, `aside`, `stays` (optional) | `path`, `aside`, `stays` | moves the file back from `aside`; when another file stands at `path` by then, or the record `stays`, it is left aside and reported. Only `commands` makes one |
 | `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
-| `json-key` | `file`, `key` (array of strings), `value`, `create`? | `file`, `key`, `value`, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
+| `json-key` | `file`, `key` (array of strings), `value`, `create`?, `lock`? (the lock file every other writer of `file` takes; only the runtime names one) | `file`, `key`, `value`, `lock`?, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
 | `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it |
 | `path-entry` | `directory`, `home`, `shell`?, `place`? | Windows: `directory`, `home`, `place`?, `entry`, `separated`, `created`; POSIX: `directory`, `home`, `place`?, and a `profile-line` child per profile | Windows: removes the exact entry it added to the `Path` it went to, and the value or file when it created it; POSIX: its children do |
 
@@ -1194,6 +1194,12 @@ plugin the catalog does not list, or whose language it lists no host for, is ref
 is every one while the catalog lists newer hosts than the set holds. `install.ecosystem` stays the whole install: every
 source checked, every application's loader installed, and plugins enabled in the portable layer every host reads.
 `install_plugins_test` and `out_of_memory_install_plugins_test` hold it over an installed ecosystem with two loaders.
+
+What an install writes in an application's own folder, by `install.plugins` or for the plugins a host requires, it
+records as changes of that host (`runtime/src/own_settings.h`): the setting that enables each plugin, and
+`config/settings.json`, `config/.settings.lock` and each folder it had to make for them. Removing the host takes them
+back as every other change: a setting the user changed since stays and is named in `drifted`, a folder goes only when it
+is empty, and what was there before, or what somebody else wrote, stays. `own_settings_test` holds it.
 
 ### The portable layer
 
@@ -1500,7 +1506,8 @@ includes nothing but the headers in `program/` named here and the public ones of
   refuses a program that changed and kept its number, and a new version registers anew.
 - **An install whose entry is refused says what became of the registration.** The fix names the file to repair. A first
   registration asks `changes.look` before it writes anything, so while a file is broken no command registers the program
-  only to take it back. One refused later all the same is taken back: its commands go, a name taken over is given back, and only the settings of its plugins stay.
+  only to take it back. One refused later all the same is taken back: its commands and the
+  settings of its plugins go, and a name taken over is given back.
   It is left where an earlier version was registered, whose command would go with it, and where the program also runs
   elsewhere, and where undoing it fails, which the refusal says. The program stays installed either way, so whatever
   starts next tries again.

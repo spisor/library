@@ -206,7 +206,7 @@ static int normalize_member(cJSON *change, const char *member) {
 cJSON *runtime_change_normalized(const cJSON *change) {
     cJSON *copy = cJSON_Duplicate(change, 1);
     int normal = copy != NULL && normalize_member(copy, "path") && normalize_member(copy, "aside") &&
-                 normalize_member(copy, "file") &&
+                 normalize_member(copy, "file") && normalize_member(copy, "lock") &&
                  normalize_member(copy, "directory") && normalize_member(copy, "home") &&
                  normalize_member(copy, "place") && normalize_member(copy, "source");
     if (copy != NULL && !normal) {

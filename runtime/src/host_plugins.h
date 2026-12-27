@@ -14,11 +14,19 @@ typedef struct runtime_plugged_host {
 } runtime_plugged_host;
 
 /**
- * Has host reference itself and each of its plugins that run->draft holds, so none of them is swept, and enables those
- * in its home, but for one the user turned off, which stays off. The report lists what was enabled. 0 with *refusal
- * set, or with it NULL when memory runs out; nothing is done unless condition is met when the references are written.
+ * Has host reference itself and each of its plugins that run->draft holds, so none of them is swept: 1 with *enabling,
+ * which the caller frees, the ids of those runtime_enable_host_plugins has to enable once host is registered, none
+ * the user turned off among them. 0 with *refusal set, or with it NULL when memory runs out; nothing is done unless
+ * condition is met when the references are written.
  */
 int runtime_settle_host_plugins(runtime_install_run *run, const runtime_plugged_host *host,
+                                const runtime_lock_condition *condition, cJSON **enabling, cJSON **refusal);
+
+/**
+ * Enables each plugin of enabling in the home of host, which is registered, as runtime_enable_in_own_settings does, and
+ * lists it in the report.
+ */
+int runtime_enable_host_plugins(runtime_install_run *run, const runtime_plugged_host *host, const cJSON *enabling,
                                 const runtime_lock_condition *condition, cJSON **refusal);
 
 /** Reports each of host's plugins that the user turned off as unavailable; 0 only when memory runs out. */

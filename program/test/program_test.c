@@ -903,6 +903,7 @@ static void expect_nothing_registered(const host_world *world, const char *label
         }
     }
     CHECK(!exists_in(world->base.user, ENTRY));
+    CHECK(!exists_in(world->base.user, QUILL_ID "/config"));
 }
 
 /** An install that is refused before Quill registers, so nothing is said of taking anything back. */
@@ -936,6 +937,7 @@ static void expect_refused(program *adding, const char *said, const char *label)
     CHECK(program_finish(adding, WAIT_MILLISECONDS) == 1);
     expect_contains(adding->out, SETTINGS_FIX, label);
     expect_contains(adding->out, said, label);
+    CHECK(strstr(adding->out, "the settings of its plugins") == NULL);
     program_free(adding);
 }
 

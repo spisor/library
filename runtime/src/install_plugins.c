@@ -18,6 +18,7 @@
 #include "required_plugins.h"
 #include "install_support.h"
 #include "json_service.h"
+#include "own_settings.h"
 #include "platform_key.h"
 #include "plugin_choices.h"
 #include "json_members.h"
@@ -114,19 +115,19 @@ static cJSON *not_yet_enabled(const plugins_install *install) {
 }
 
 /**
- * Enables every plugin installed now in one write to the host's application layer; 0 only when memory runs out.
+ * Enables every plugin installed now in the host's application layer; 0 only when memory runs out.
  *
  * @implNote The application layer is the host's own: the portable layer is read by every host, so enabling a row's
  * plugin there would enable it for every loader.
  */
 static int enable_installed(plugins_install *install) {
-    runtime_install_settings settings = {runtime_json_text(install->layers.registration, "home"),
-                                         install->run.portable, install->run.state};
+    runtime_own_settings settings = {install->run.state, install->host_id,
+                                     runtime_json_text(install->layers.registration, "home")};
     cJSON *enabling = not_yet_enabled(install);
     cJSON *refusal = NULL;
     int done = enabling != NULL;
     if (done && cJSON_GetArraySize(enabling) > 0) {
-        if (!runtime_install_enable_plugins(&settings, enabling, "application", &refusal)) {
+        if (!runtime_enable_in_own_settings(&settings, enabling, NULL, &refusal)) {
             done = report_each_refused(install, enabling, refusal);
         } else {
             cJSON *enabled = cJSON_GetObjectItemCaseSensitive(install->run.report, "enabled");
