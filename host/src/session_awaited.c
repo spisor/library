@@ -18,7 +18,7 @@ static int is_provider(const launch_session *session, const loader_start *loader
     const char *version = runtime_json_text(loader->plugins, id);
     cJSON *alone = cJSON_CreateObject();
     int made = alone != NULL && (version == NULL || cJSON_AddStringToObject(alone, id, version) != NULL);
-    int asked = made && host_session_has_provider(session->context->cache, alone, loader->standard, provides);
+    int asked = made && host_session_has_provider(session->place->cache, alone, loader->standard, provides);
     cJSON_Delete(alone);
     return asked;
 }

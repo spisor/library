@@ -39,18 +39,18 @@ static void write_plugin(const char *id, const char *capability) {
 
 static void expect_told_with(const char *list_json, const char *enabled, const char *settings_json, int is_mapped,
                              const char *expected, const char *label) {
-    host_context context;
+    host_launch_place place;
     loader_start loader;
     cJSON *refusal = NULL;
-    memset(&context, 0, sizeof context);
+    memset(&place, 0, sizeof place);
     memset(&loader, 0, sizeof loader);
-    context.cache = PLACE;
-    context.state = PLACE;
+    place.cache = PLACE;
+    place.state = PLACE;
     loader.standard = cJSON_Parse(STANDARD);
     loader.plugins = cJSON_Parse(enabled);
     cJSON *list = cJSON_Parse(list_json);
     cJSON *warnings = cJSON_CreateArray();
-    launch_session session = {.context = &context, .loader_id = "acme-loader"};
+    launch_session session = {.place = &place, .loader_id = "acme-loader"};
     CHECK(runtime_write_session_list(PLACE, "acme-loader", list, &refusal));
     cJSON *settings = cJSON_Parse(settings_json);
     CHECK(host_warn_of_vendor(&session, &loader, settings, is_mapped, warnings));

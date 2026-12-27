@@ -1,14 +1,21 @@
 #ifndef HOST_LOADER_LAYERS_H
 #define HOST_LOADER_LAYERS_H
 
-#include "loader_start.h"
+#include "session_caller.h"
 
 /**
- * The start of each layer the loader's plugins run in, as host_session_layers answers them, none for a loader without
+ * The layers of a session of loader_id in the order to start them, the front door's first: an array of {runtime, hostId,
+ * executable, arguments, environment, plugins: {id: true}}, one beside the front door that cannot be started as
+ * {language, hostId, plugins, refused, fix}. NULL with *refusal set, or with it NULL when memory runs out.
+ */
+cJSON *host_session_layers(const host_launch_place *place, const char *loader_id, cJSON **refusal);
+
+/**
+ * The start of each layer the plugins of the loader registration records run in, as host_session_layers answers them, none for a loader without
  * plugins; NULL with *refusal set when a layer of a loader with required plugins cannot be started, before anything is.
  * One without them has why said to caller, and no layer.
  */
-cJSON *host_loader_layers(const host_context *context, const host_caller *caller, const char *loader_id,
-                          const loader_start *loader, cJSON **refusal);
+cJSON *host_loader_layers(const host_launch_place *place, const host_caller *caller, const char *loader_id,
+                          const cJSON *registration, const cJSON *plugins, cJSON **refusal);
 
 #endif

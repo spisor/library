@@ -57,7 +57,7 @@ static int keep_listed(const launch_session *session, const loader_start *loader
     }
     int forgot = listing != NULL && !is_awaiting && runtime_forget_other_sizes(models->known, models->mapped.ids);
     if (is_changed || forgot) {
-        host_keep_sizes(session->context, session->loader_id, models->known);
+        host_keep_sizes(session->place, session->loader_id, models->known);
     }
     return 1;
 }
@@ -141,12 +141,12 @@ static int add_asked(const launch_session *session, const loader_start *loader, 
 static int add_session(const launch_session *session, const loader_start *loader, launch_models *models,
                        cJSON *environment, cJSON *warnings) {
     cJSON *refusal = NULL;
-    cJSON *settings = host_settings_of(session->context, host_text(loader->registration, "home"), &refusal);
+    cJSON *settings = host_settings_of(session->place, host_text(loader->registration, "home"), &refusal);
     session_models answering = {models->mapped.ids, NULL, 0, NULL, 0, 0, 0, models->mapped.own_login, NULL};
     session_facts without_provider = {&answering, NULL, {NULL, NULL}, NULL, 0, settings, 0};
     int has_provider = 0;
     int added = (settings != NULL || refusal != NULL) &&
-                host_session_has_provider(session->context->cache, loader->plugins, loader->standard, &has_provider) &&
+                host_session_has_provider(session->place->cache, loader->plugins, loader->standard, &has_provider) &&
                 (has_provider ? add_asked(session, loader, settings, models, environment, warnings)
                               : host_add_session_variables(environment, loader->standard, &without_provider, warnings)) &&
                 (does_own_login_answer(loader, models) ||
@@ -161,7 +161,7 @@ static int add_session(const launch_session *session, const loader_start *loader
 /** The environment with the models of the front door's map handed over the user's own; NULL as the public function. */
 static cJSON *with_mapped_models(const launch_session *session, const loader_start *loader, const cJSON *users,
                                  launch_models *models, cJSON *warnings, cJSON **refusal) {
-    const host_context *context = session->context;
+    const host_context *context = session->place;
     runtime_front_door_places places = {context->cache, context->state, context->portable,
                                         host_text(loader->registration, "home")};
     cJSON *variables = cJSON_CreateObject();
@@ -186,7 +186,7 @@ static char *asked_address(const launch_session *session, const char *address, c
     if (!session->asks_entry) {
         return spisor_memory_duplicate_text(address);
     }
-    char *secret = runtime_read_entry(session->context->state, session->loader_id, &out_of_memory);
+    char *secret = runtime_read_entry(session->place->state, session->loader_id, &out_of_memory);
     char *asked = secret == NULL ? NULL : runtime_address_with_entry(address, secret);
     if (secret == NULL && !out_of_memory) {
         *refusal = no_entry_refusal(session);
@@ -244,9 +244,9 @@ static int hand_address(const loader_start *loader, const launch_models *models,
 
 cJSON *host_launch_environment(launch_session *session, const loader_start *loader, launch_models *models,
                                cJSON **refusal) {
-    cJSON *users = host_users_environment(session->context->environment);
+    cJSON *users = host_users_environment(session->place->environment);
     cJSON *warnings = cJSON_CreateArray();
-    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->context, session->loader_id), NULL, NULL, NULL, 1, 0};
+    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->place, session->loader_id), NULL, NULL, NULL, 1, 0};
     int ready = users != NULL && warnings != NULL && models->known != NULL && runtime_mapped_models_init(&models->mapped);
     ready = ready && read_addresses(session, loader, models, refusal);
     cJSON *environment = ready ? with_mapped_models(session, loader, users, models, warnings, refusal) : NULL;
