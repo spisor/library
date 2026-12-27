@@ -1,4 +1,4 @@
-mkdir -p /tmp/parts; since=$(date +%s)
+mkdir -p /tmp/parts /tmp/who; since=$(date +%s)
 bash trace.sh start || exit 3
 B=$(dirname "$(find "$PWD/build" -name session_repair_test -type f | head -1)")
 W=$(dirname "$(find "$PWD/build" -name "CTestTestfile.cmake" -path "*host/test/CTest*" | head -1)")
