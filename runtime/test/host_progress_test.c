@@ -194,7 +194,7 @@ static started_run serving(const char *label) {
 static void a_serve_run_started_publishes_that_it_is_ready(void) {
     started_run run = serving("ready");
     cJSON *record = ready_record();
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), "{}", "the ready record's environment");
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "frontDoor") == NULL);
     CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(record, "pid")) == (double)current_process_id());
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
     cJSON_Delete(record);
@@ -203,9 +203,7 @@ static void a_serve_run_started_publishes_that_it_is_ready(void) {
     finish_base();
 }
 
-#define PROXY_STANDARD                                                                                           \
-    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"ANTHROPIC_BASE_URL\", "        \
-    "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
+#define SERVED_BY_A "{\"frontDoor\": \"a\"}"
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
     "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 34567, "                                     \
@@ -213,11 +211,6 @@ static void a_serve_run_started_publishes_that_it_is_ready(void) {
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:proxy.placeholderAuthorization\"}, "             \
     "\"access\": [{\"kind\": \"network\", \"target\": \"example.com\", \"mode\": \"connect\"}, "                \
     "{\"kind\": \"port\", \"target\": \"setting:proxy.port\", \"mode\": \"listen\"}]}"
-
-/** The loader's standard at the version its registration names, as install leaves it in the cache. */
-static void write_loader_standard(const char *standard) {
-    write_in(cache, "bundles/" LOADER "/1.0.0/host.json", standard);
-}
 
 #define NAMED_PORT "43123"
 
@@ -252,16 +245,15 @@ static void write_user_settings(const char *settings) {
 }
 
 /**
- * A SERVE run of a loader with `standard`, `a` installed with `manifest` and its portable settings `settings`, told
- * `a` activated.
+ * A SERVE run of a loader whose registered front door is `a`, installed with `manifest` and its portable settings
+ * `settings`, told `a` activated.
  */
-static started_run serving_with_standard(const char *label, const char *manifest, const char *settings,
-                                         const char *standard) {
+static started_run serving_front_door_set(const char *label, const char *manifest, const char *settings) {
     weivel_standard_host_outcome outcome;
     started_run run;
     start_held_host_world(label);
     install_plugin("a", ported(manifest));
-    write_loader_standard(standard);
+    register_facts_in(state, LOADER, SERVED_BY_A);
     write_user_settings(settings);
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
@@ -269,49 +261,64 @@ static started_run serving_with_standard(const char *label, const char *manifest
     return run;
 }
 
-/** A SERVE run of a loader whose standard requires `a` as its front door, as serving_with_standard runs it. */
-static started_run serving_front_door_set(const char *label, const char *manifest, const char *settings) {
-    return serving_with_standard(label, manifest, settings, PROXY_STANDARD);
-}
-
 /** serving_front_door_set with the user's port 43123 over the manifest's default. */
 static started_run serving_front_door(const char *label, const char *manifest) {
     return serving_front_door_set(label, manifest, "{\"proxy\": {\"port\": 43123}}");
 }
 
-static void expect_front_door_environment(const char *manifest, const char *label) {
-    started_run run = serving_front_door(label, manifest);
+/** The front door the run published is `expected`, and nothing refused it; ends the run. */
+static void expect_published(started_run run, const char *expected, const char *label) {
     cJSON *record = ready_record();
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
-                label);
+    expect_json(cJSON_GetObjectItemCaseSensitive(record, "frontDoor"), ported(expected), label);
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "environment") == NULL);
     cJSON_Delete(record);
     release_run(&run);
     stop_expecting(0, label);
     finish_base();
 }
 
+#define PUBLISHED_DEFAULT "{\"address\": \"http://127.0.0.1:43123\", \"authorization\": \"Bearer sk-ant-loader-proxy\"}"
+
 /**
  * The front door listens on the port its manifest declares by the setting `proxy.port`, which the user set to 43123
- * over its default, so the application is handed that address and the token its placeholder setting holds after the
- * standard's prefix; a port declared as a number is handed as it stands.
+ * over its default, so the record names that address and the whole authorization its setting holds, whatever the
+ * application is called and however it writes them; a port declared as a number is named as it stands, and a front door
+ * that names no authorization is published without one.
  */
-static void a_front_door_serve_run_publishes_its_applications_variables(void) {
-    expect_front_door_environment(LISTENING_MANIFEST, "a front door listening on its setting");
-    expect_front_door_environment(
-        "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
-        "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "
-        "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\"}, "
-        "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}",
-        "a front door listening on a declared number");
+static void a_front_door_serve_run_publishes_its_address_and_its_authorization(void) {
+    expect_published(serving_front_door("listening-on-its-setting", LISTENING_MANIFEST), PUBLISHED_DEFAULT,
+                     "a front door listening on its setting");
+    expect_published(serving_front_door("listening-on-a-number",
+                                        "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", "
+                                        "\"entry\": \"index.js\", \"config\": {\"name\": \"a\", \"defaults\": "
+                                        "{\"token\": \"Bearer sk-ant-loader-proxy\"}}, "
+                                        "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\"}, "
+                                        "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"),
+                     PUBLISHED_DEFAULT, "a front door listening on a declared number");
+    expect_published(serving_front_door("naming-no-authorization",
+                                        "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", "
+                                        "\"entry\": \"index.js\", "
+                                        "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"),
+                     "{\"address\": \"http://127.0.0.1:43123\"}", "a front door naming no authorization");
+}
+
+/** A front door inside its application listens on nothing, so it is ready with no address for anybody to be handed. */
+static void a_front_door_that_listens_on_nothing_is_ready_without_an_address(void) {
+    started_run run = serving_front_door("listening-on-nothing", PLUGIN_MANIFEST);
+    cJSON *record = ready_record();
+    CHECK(record != NULL && cJSON_GetObjectItemCaseSensitive(record, "frontDoor") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, "a front door that listens on nothing");
+    finish_base();
 }
 
 static void expect_front_door_refused(started_run run, const char *refused_part, const char *fix, const char *label) {
     cJSON *record = ready_record();
     const char *refused = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "refused"));
-    CHECK(cJSON_GetObjectItemCaseSensitive(record, "environment") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "frontDoor") == NULL);
     if (refused == NULL || strstr(refused, refused_part) == NULL) {
         fprintf(stderr, "%s: expected a refusal holding \"%s\", got \"%s\"\n", label, refused_part,
                 refused == NULL ? "(null)" : refused);
@@ -346,7 +353,7 @@ static void a_front_door_whose_port_is_taken_gets_a_free_one(void) {
     started_run run = serving_front_door_set("front-door-port-taken", LISTENING_MANIFEST, settings);
     cJSON *record = ready_record();
     const char *base_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
-        cJSON_GetObjectItemCaseSensitive(record, "environment"), "ANTHROPIC_BASE_URL"));
+        cJSON_GetObjectItemCaseSensitive(record, "frontDoor"), "address"));
     const char *told = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(record, "warnings"), 0));
     snprintf(address, sizeof address, "http://127.0.0.1:%d", port);
     CHECK(base_url != NULL && strcmp(base_url, address) != 0);
@@ -360,15 +367,10 @@ static void a_front_door_whose_port_is_taken_gets_a_free_one(void) {
 }
 
 /**
- * A front door that declares no fixed port it listens on, or whose setting holds no port, cannot be handed to the
- * application, so the launch is refused rather than told an empty environment.
+ * A front door that listens on a port nobody can be told beforehand, or whose setting holds no port, cannot be handed
+ * to the application, so the launch is refused rather than started without its address.
  */
 static void a_front_door_with_no_port_to_hand_publishes_a_refusal(void) {
-    expect_front_door_refused(serving_front_door("front-door-without-port", PLUGIN_MANIFEST),
-                              "a, the front door of " LOADER ", declares no fixed port it listens on",
-                              "install a version of a that declares the port it listens on as port access with "
-                              "mode listen",
-                              "a front door declaring no port");
     expect_front_door_refused(
         serving_front_door("front-door-on-any-port",
                            "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
@@ -385,28 +387,6 @@ static void a_front_door_with_no_port_to_hand_publishes_a_refusal(void) {
 }
 
 #define PORT_SETTING "{\"proxy\": {\"port\": 43123}}"
-#define TOKEN_FIX_END ", with no space at either end and no control character"
-
-/** A standard whose proxy lacks a member the environment needs names it, rather than answering out of memory. */
-static void a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member(void) {
-    const char *standards[3] = {
-        "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"placeholder\": {\"variable\": \"TOKEN\", "
-        "\"authorizationPrefix\": \"Bearer \"}}}}",
-        "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-        "\"placeholder\": {\"authorizationPrefix\": \"Bearer \"}}}}",
-        "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-        "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": 7}}}}"};
-    const char *members[3] = {"application.proxy.baseUrlVariable", "application.proxy.placeholder.variable",
-                              "application.proxy.placeholder.authorizationPrefix"};
-    for (size_t index = 0; index < 3; index++) {
-        char expected[256];
-        snprintf(expected, sizeof expected, "the standard of " LOADER " declares a proxy whose %s is not text",
-                 members[index]);
-        expect_front_door_refused(serving_with_standard(members[index], LISTENING_MANIFEST, PORT_SETTING,
-                                                        standards[index]),
-                                  expected, "run spisor-host update", members[index]);
-    }
-}
 
 /** A SERVE start of a loader whose required front door is listed but not installed is refused by the start itself. */
 static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(void) {
@@ -414,8 +394,7 @@ static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(
     start_held_host_world("front-door-not-installed");
     install_plugin("a", LISTENING_MANIFEST);
     list_plugin_in("z", LAYER_LANGUAGE);
-    write_loader_standard("{\"plugins\": [\"z\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                          "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
+    register_facts_in(state, LOADER, "{\"frontDoor\": \"z\"}");
     write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_with(serve_arguments, 2);
     CHECK(run.status == WEIVEL_STATUS_REFUSED);
@@ -426,20 +405,10 @@ static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(
     CHECK(refused != NULL && strstr(refused, "the plugin z that " LOADER " requires is not installed") != NULL);
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "fix")),
                "run spisor-host update", "the published fix");
-    CHECK(cJSON_GetObjectItemCaseSensitive(record, "environment") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "frontDoor") == NULL);
     cJSON_Delete(record);
     release_run(&run);
     finish_base();
-}
-
-/** A standard requiring no plugin leaves no address to hand. */
-static void a_proxy_with_no_front_door_to_read_publishes_a_refusal(void) {
-    expect_front_door_refused(
-        serving_with_standard("standard-requiring-no-plugin", LISTENING_MANIFEST, PORT_SETTING,
-                              "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                              "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"),
-        LOADER "'s standard declares a proxy but requires no plugin to serve it",
-        "run spisor-host update", "a standard requiring no plugin");
 }
 
 /** A setting the front door declares but neither its defaults nor any layer set is named as not set. */
@@ -460,7 +429,7 @@ static void a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal(void)
     started_run run;
     start_held_host_world("front-door-unreadable-manifest");
     install_plugin("a", LISTENING_MANIFEST);
-    write_loader_standard(PROXY_STANDARD);
+    register_facts_in(state, LOADER, SERVED_BY_A);
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     write_file(outcome.manifest, "{");
@@ -470,28 +439,19 @@ static void a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal(void)
                               "a front door whose manifest cannot be read");
 }
 
-/** The front door hands the standard its start read, so a standard rewritten while its plugins activate changes nothing. */
-static void a_front_door_hands_the_standard_its_start_read(void) {
+/** The run keeps what its start read of the loader, so one registered anew while its plugins activate changes nothing. */
+static void a_front_door_is_the_one_its_start_read(void) {
     weivel_standard_host_outcome outcome;
     started_run run;
-    cJSON *record;
-    start_held_host_world("front-door-standard-read-once");
-    install_plugin("a", LISTENING_MANIFEST);
-    write_loader_standard(PROXY_STANDARD);
+    start_held_host_world("front-door-registered-anew");
+    install_plugin("a", ported(LISTENING_MANIFEST));
+    register_facts_in(state, LOADER, SERVED_BY_A);
     write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_one(serve_arguments, 2);
-    write_loader_standard("{");
+    register_facts_in(state, LOADER, "{}");
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
-    record = ready_record();
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
-                "the standard the start read");
-    cJSON_Delete(record);
-    release_run(&run);
-    stop_expecting(0, "a standard rewritten after the start");
-    finish_base();
+    expect_published(run, PUBLISHED_DEFAULT, "a loader registered anew after the start");
 }
 
 /** The version in use is the only one a start runs, so a damaged one is refused before anything starts. */
@@ -500,7 +460,7 @@ static void a_front_door_whose_version_in_use_is_damaged_refuses_the_start(void)
     start_held_host_world("front-door-version-damaged");
     install_plugin("a", LISTENING_MANIFEST);
     write_in(cache, "bundles/a/1.0.0/index.js", "damaged beyond its recorded size");
-    write_loader_standard(PROXY_STANDARD);
+    register_facts_in(state, LOADER, SERVED_BY_A);
     write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_with(serve_arguments, 2);
     CHECK(run.status == WEIVEL_STATUS_REFUSED);
@@ -517,108 +477,71 @@ static void a_front_door_whose_version_in_use_is_damaged_refuses_the_start(void)
 static void a_front_door_port_is_never_one_its_plugin_wrote(void) {
     weivel_standard_host_outcome outcome;
     started_run run;
-    cJSON *record;
     start_held_host_world("front-door-home-port");
     install_plugin("a", LISTENING_MANIFEST);
-    write_loader_standard(PROXY_STANDARD);
+    register_facts_in(state, LOADER, SERVED_BY_A);
     write_in(portable, "access/a.json", ported(PORT_SETTING));
     write_in(application_home, "config/a.json", "{\"proxy\": {\"port\": 34000}}");
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
-    record = ready_record();
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
-                "a port the home sets over the portable one");
-    cJSON_Delete(record);
-    release_run(&run);
-    stop_expecting(0, "a port the home sets");
-    finish_base();
+    expect_published(run, PUBLISHED_DEFAULT, "a port the home sets over the portable one");
 }
 
-/** The ready record's environment of a front door run whose settings and standard are as given. */
-static void expect_placeholder_handed(const char *settings, const char *standard, const char *expected,
-                                      const char *label) {
-    started_run run = serving_with_standard(label, LISTENING_MANIFEST, settings, standard);
-    cJSON *record = ready_record();
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), ported(expected), label);
-    cJSON_Delete(record);
-    release_run(&run);
-    stop_expecting(0, label);
-    finish_base();
+/** The authorization has one owner, the front door's own setting, so what the user makes it accept is what is published. */
+static void a_front_door_authorization_the_user_changes_is_the_one_published(void) {
+    expect_published(serving_front_door_set("authorization-changed", LISTENING_MANIFEST,
+                                            "{\"proxy\": {\"port\": 43123, "
+                                            "\"placeholderAuthorization\": \"Bearer sk-ant-changed\"}}"),
+                     "{\"address\": \"http://127.0.0.1:43123\", \"authorization\": \"Bearer sk-ant-changed\"}",
+                     "an authorization the user changed");
+    expect_published(serving_front_door_set("authorization-of-one-word", LISTENING_MANIFEST,
+                                            "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"bare\"}}"),
+                     "{\"address\": \"http://127.0.0.1:43123\", \"authorization\": \"bare\"}",
+                     "an authorization of one word");
 }
 
-/**
- * The placeholder has one owner, the front door's own setting: a user who changes what the front door accepts changes
- * what its application is handed, and the standard only says what the application writes before the token (S-126).
- */
-static void a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed(void) {
-    expect_placeholder_handed("{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer sk-ant-changed\"}}",
-                              PROXY_STANDARD,
-                              "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                              "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-changed\"}",
-                              "a placeholder the user changed");
-    expect_placeholder_handed(PORT_SETTING,
-                              "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                              "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"\"}}}}",
-                              "{\"WHERE\": \"http://127.0.0.1:43123\", \"TOKEN\": \"Bearer sk-ant-loader-proxy\"}",
-                              "an application that writes the token as the whole authorization");
-}
+#define AUTHORIZATION_FIX_END " of a to a text with no space at either end and no control character"
 
-/** A front door naming no placeholder setting, or one holding no token after the prefix, is refused, never handed. */
-static void a_front_door_with_no_placeholder_to_hand_publishes_a_refusal(void) {
+/** A front door that says it takes an authorization nobody can read is refused, never published without it. */
+static void a_front_door_whose_authorization_is_not_there_publishes_a_refusal(void) {
     expect_front_door_refused(
-        serving_front_door("front-door-without-placeholder",
+        serving_front_door("authorization-named-as-no-setting",
                            "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
+                           "\"frontDoor\": {\"placeholderAuthorization\": \"Bearer written-out\"}, "
                            "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"),
-        "a, the front door of " LOADER ", declares no setting holding its placeholder authorization",
-        "install a version of a that declares the setting holding its placeholder authorization as "
+        "a, the front door of " LOADER ", names no setting as the one holding its authorization",
+        "install a version of a that names the setting holding its authorization as "
         "frontDoor.placeholderAuthorization, setting:<key>",
-        "a front door declaring no placeholder");
+        "an authorization named as no setting");
     expect_front_door_refused(
-        serving_front_door_set("front-door-placeholder-without-prefix", LISTENING_MANIFEST,
-                               "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"sk-ant-bare\"}}"),
-        "a, the front door of " LOADER ", takes its placeholder authorization from its setting "
-        "proxy.placeholderAuthorization, which holds no token after the prefix its application writes, \"Bearer \"",
-        "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
-        "a placeholder without the application's prefix");
-    expect_front_door_refused(
-        serving_front_door_set("front-door-placeholder-only-prefix", LISTENING_MANIFEST,
-                               "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer \"}}"),
-        "which holds no token after the prefix its application writes",
-        "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
-        "a placeholder holding the prefix alone");
-    expect_front_door_refused(
-        serving_front_door_set("front-door-placeholder-not-set",
+        serving_front_door_set("authorization-not-set",
                                "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
                                "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\"}, "
                                "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}",
                                "{}"),
-        "a, the front door of " LOADER ", takes its placeholder authorization from its setting token, which is not set",
-        "set token of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
-        "a placeholder setting that is not set");
+        "a, the front door of " LOADER ", takes its authorization from its setting token, which is not set",
+        "set token" AUTHORIZATION_FIX_END, "an authorization setting that is not set");
 }
 
 /**
- * A token the proxy could not match exactly, one a header would trim or one whose line break would start a header of
- * its own, is refused like a missing token rather than handed to the application.
+ * An authorization a header would trim, or one whose line break would start a header of its own, is refused like a
+ * missing one rather than published.
  */
-static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal(void) {
+static void a_front_door_authorization_no_header_can_carry_whole_publishes_a_refusal(void) {
     const char *settings[4] = {
         "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer tok \\r\\nX-Injected: 1\"}}",
         "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer tok \"}}",
         "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer \\ttok\"}}",
         "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer to\\u0001k\"}}"};
-    const char *labels[4] = {"placeholder-carrying-a-header", "placeholder-with-a-trailing-space",
-                             "placeholder-with-a-leading-tab", "placeholder-with-a-control-character"};
+    const char *labels[4] = {"authorization-carrying-a-header", "authorization-with-a-trailing-space",
+                             "authorization-with-a-tab", "authorization-with-a-control-character"};
     for (size_t index = 0; index < 4; index++) {
         expect_front_door_refused(
             serving_front_door_set(labels[index], LISTENING_MANIFEST, settings[index]),
-            "which holds no token after the prefix its application writes, \"Bearer \", or one with a space at either "
-            "end or a control character",
-            "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
-            labels[index]);
+            "takes its authorization from its setting proxy.placeholderAuthorization, which holds no text, or one with a "
+            "space at either end or a control character",
+            "set proxy.placeholderAuthorization" AUTHORIZATION_FIX_END, labels[index]);
     }
 }
 
@@ -650,7 +573,7 @@ static void expect_told(const char *expected, const char *label) {
  * asks and not what the secret is, and one that is gone is not drawn anew under windows that have it.
  */
 static void a_front_door_that_asks_for_the_sessions_secret_alone_is_told_it(void) {
-    started_run run = serving_with_standard("front-door-entry", GUARDED_MANIFEST, "{}", PROXY_STANDARD);
+    started_run run = serving_front_door_set("front-door-entry", GUARDED_MANIFEST, "{}");
     int out_of_memory = 0;
     cJSON *refusal = NULL;
     char *entry_file = runtime_joined(state, "wire/" LOADER ".entry");
@@ -686,7 +609,7 @@ static void a_front_door_that_asks_for_the_sessions_secret_alone_is_told_it(void
 
 /** One that does not ask for it gets none, so nothing hands its application an address it does not know. */
 static void a_front_door_that_asks_for_no_secret_is_told_none(void) {
-    started_run run = serving_with_standard("front-door-open", LISTENING_MANIFEST, PORT_SETTING, PROXY_STANDARD);
+    started_run run = serving_front_door_set("front-door-open", LISTENING_MANIFEST, PORT_SETTING);
     cJSON *record = ready_record();
     CHECK(told_entry("a") == NULL);
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "asksEntry") == NULL);
@@ -697,7 +620,7 @@ static void a_front_door_that_asks_for_no_secret_is_told_none(void) {
 }
 
 #define MODELS_STANDARD                                                                                          \
-    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "                      \
+    "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "                      \
     "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "                         \
     "\"modelVariables\": {\"tierModel\": \"ACME_DEFAULT_{{TIER}}_MODEL\", "                                    \
     "\"tierModelName\": \"ACME_DEFAULT_{{TIER}}_MODEL_NAME\", \"model\": \"ACME_MODEL\"}}}}"
@@ -724,7 +647,8 @@ static handed_models read_models(const char *standard_json) {
     cJSON *standard = parsed(standard_json);
     handed_models read = {0, cJSON_CreateObject(), {NULL, NULL, NULL, NULL}, cJSON_CreateArray(), NULL};
     CHECK(runtime_mapped_models_init(&read.mapped));
-    read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, &read.mapped, read.warnings, &read.refusal);
+    read.handed = runtime_front_door_models(&places, LOADER, "a", standard, read.models, &read.mapped, read.warnings,
+                                            &read.refusal);
     cJSON_Delete(standard);
     return read;
 }
@@ -739,7 +663,7 @@ static void release_models(handed_models *read) {
 /** The models a launch of a loader whose front door serves with `manifest`, `settings` and `standard` is handed. */
 static handed_models models_at_launch(const char *label, const char *manifest, const char *settings,
                                       const char *standard) {
-    started_run run = serving_with_standard(label, manifest, settings, standard);
+    started_run run = serving_front_door_set(label, manifest, settings);
     handed_models read = read_models(standard);
     release_run(&run);
     stop_expecting(0, label);
@@ -791,7 +715,7 @@ static void a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its
                   "\"ACME_MODEL\": \"default\"}",
                   NULL, 0);
     expect_models("every-tier-placeholder-replaced", MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"),
-                  "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+                  "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                   "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "
                   "\"modelVariables\": {\"tierModel\": \"ZED_{{TIER}}_OR_{{TIER}}\"}}}}",
                   "{\"ZED_OPUS_OR_OPUS\": \"opus\"}", NULL, 0);
@@ -858,7 +782,7 @@ static void the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapp
 /** A remembered map is noted when a launch reads it, however it was stored, and its loss is said at the next one. */
 static void a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone(void) {
     static const char *const WARNED[1] = {"what you set as \"routing.modelMap\" is missing from your settings"};
-    started_run run = serving_with_standard("chosen-noted", MODEL_MAP_MANIFEST, MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"), MODELS_STANDARD);
+    started_run run = serving_front_door_set("chosen-noted", MODEL_MAP_MANIFEST, MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"));
     handed_models chosen = read_models(MODELS_STANDARD);
     cJSON *refusal = NULL;
     cJSON *settings = runtime_ecosystem_settings_values(application_home, portable, &refusal);
@@ -883,7 +807,7 @@ static void a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone(v
 static void a_launch_says_that_a_shared_map_applies_in_place_of_a_lost_own_one(void) {
     static const char *const WARNED[1] = {"for this application alone is missing, so what you set for all of them applies"};
     static const char SHARED[] = MAP_SETTING("{\"deep\": [{\"provider\": \"p\", \"model\": \"m-large\"}]}");
-    started_run run = serving_with_standard("chosen-replaced", MODEL_MAP_MANIFEST, SHARED, MODELS_STANDARD);
+    started_run run = serving_front_door_set("chosen-replaced", MODEL_MAP_MANIFEST, SHARED);
     cJSON *refusal = NULL;
     cJSON *stands = cJSON_CreateTrue();
     CHECK(runtime_set_ecosystem_setting(application_home, portable, "remembered.a.routing.modelMap", stands,
@@ -904,7 +828,7 @@ static void a_launch_with_no_stored_map_or_no_model_variables_hands_no_models(vo
     expect_models("no-stored-map", "{}", MODELS_STANDARD, "{}", NULL, 0);
     handed_models read = models_at_launch(
         "no-model-variables", LISTENING_MANIFEST, PORT_SETTING,
-        "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+        "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
         "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
     CHECK(read.handed == 1 && read.refusal == NULL);
     expect_json(read.models, "{}", "a standard naming no model variables");
@@ -962,8 +886,8 @@ static void a_launch_whose_front_door_declares_no_model_map_is_refused(void) {
 
 /** The map is read at each launch, so one the user edits while the front door serves reaches the next launch. */
 static void a_map_edited_while_the_front_door_serves_reaches_the_next_launch(void) {
-    started_run run = serving_with_standard("map-edited-while-serving", MODEL_MAP_MANIFEST,
-                                            MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"), MODELS_STANDARD);
+    started_run run = serving_front_door_set("map-edited-while-serving", MODEL_MAP_MANIFEST,
+                                             MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"));
     handed_models first = read_models(MODELS_STANDARD);
     handed_models second;
     write_in(portable, "plugins/a/config.json", MAP_SETTING("{\"opus\": [{\"provider\": \"p\", \"model\": \"m-new\"}]}"));
@@ -991,10 +915,10 @@ static void enable_plugins(const char *settings_json) {
 }
 
 /**
- * The typescript layer of a loader whose front door is a fixture plugin runs as `<loader>.typescript`, and hands the
- * application nothing: only the front door's layer publishes the proxy's variables.
+ * The typescript layer of a loader whose front door is a fixture plugin runs as `<loader>.typescript`, and names no
+ * address: only the front door's layer publishes one, though a plugin of the other could.
  */
-static void a_layer_not_holding_the_front_door_publishes_an_empty_environment(void) {
+static void a_layer_not_holding_the_front_door_publishes_no_address(void) {
     weivel_standard_host_outcome outcome;
     started_run run;
     cJSON *record;
@@ -1004,13 +928,12 @@ static void a_layer_not_holding_the_front_door_publishes_an_empty_environment(vo
     install_plugin("n", "{\"id\": \"n\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", "
                         "\"entry\": \"index.js\"}");
     enable_plugins("{\"plugins\": {\"a\": {\"enabled\": true}, \"n\": {\"enabled\": true}}}");
-    write_loader_standard("{\"plugins\": [\"n\", \"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                          "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
+    register_facts_in(state, LOADER, "{\"frontDoor\": \"n\", \"requires\": [\"a\"]}");
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record_of(LOADER ".typescript");
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), "{}", "the other layer's environment");
+    CHECK(record != NULL && cJSON_GetObjectItemCaseSensitive(record, "frontDoor") == NULL);
     cJSON_Delete(record);
     release_run(&run);
     stop_expecting(0, "a layer not holding the front door");
@@ -1087,7 +1010,7 @@ static void a_plugin_not_activated_publishes_a_refusal_naming_it(uint32_t a_stat
     record = ready_record();
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "refused")), expected, label);
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "fix")), fix, label);
-    CHECK(cJSON_GetObjectItemCaseSensitive(record, "environment") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "frontDoor") == NULL);
     cJSON_Delete(record);
     expect_tick(NOW, NOW + TURN, label);
     release_run(&run);
@@ -2025,20 +1948,19 @@ static void a_run_inside_an_application_never_ends_it(void) {
 int main(void) {
     spisor_json_use_library_allocator();
     a_serve_run_started_publishes_that_it_is_ready();
-    a_front_door_serve_run_publishes_its_applications_variables();
+    a_front_door_serve_run_publishes_its_address_and_its_authorization();
+    a_front_door_that_listens_on_nothing_is_ready_without_an_address();
     a_front_door_whose_port_is_taken_gets_a_free_one();
     a_front_door_with_no_port_to_hand_publishes_a_refusal();
-    a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member();
     a_serve_start_whose_required_front_door_is_not_installed_is_refused();
-    a_proxy_with_no_front_door_to_read_publishes_a_refusal();
     a_front_door_port_setting_that_is_not_set_publishes_a_refusal();
     a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal();
-    a_front_door_hands_the_standard_its_start_read();
+    a_front_door_is_the_one_its_start_read();
     a_front_door_whose_version_in_use_is_damaged_refuses_the_start();
     a_front_door_port_is_never_one_its_plugin_wrote();
-    a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
-    a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
-    a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
+    a_front_door_authorization_the_user_changes_is_the_one_published();
+    a_front_door_whose_authorization_is_not_there_publishes_a_refusal();
+    a_front_door_authorization_no_header_can_carry_whole_publishes_a_refusal();
     a_front_door_that_asks_for_the_sessions_secret_alone_is_told_it();
     a_front_door_that_asks_for_no_secret_is_told_none();
     a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares();
@@ -2051,7 +1973,7 @@ int main(void) {
     a_launch_skips_each_fault_of_the_stored_map_with_a_warning();
     a_launch_whose_front_door_declares_no_model_map_is_refused();
     a_map_edited_while_the_front_door_serves_reaches_the_next_launch();
-    a_layer_not_holding_the_front_door_publishes_an_empty_environment();
+    a_layer_not_holding_the_front_door_publishes_no_address();
     in_process_runs_serve_beside_another_host_and_leave_the_loaders_records_alone();
     a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_ACTIVATED, NULL, "a 1", "session-serves");
     a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_FAILED, "no key", "a 7", "session-failed");

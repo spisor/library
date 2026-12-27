@@ -57,7 +57,7 @@ static int as_unstartable(launch_session *session, cJSON *wire, const cJSON *lay
 /** Has the layer have run, one after the other told apart by run, until it ended a moment ago. */
 static void end_run(int run) {
     char text[256];
-    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%d,\"started\":%d,\"publishedAt\":%.0f,\"environment\":{}}",
+    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%d,\"started\":%d,\"publishedAt\":%.0f}",
              ENDED_PROCESS, run, runtime_now_milliseconds());
     CHECK(spisor_replace_file(STATE "/processes/door.two.ready.json", (const uint8_t *)text, strlen(text)) == SPISOR_OK);
 }

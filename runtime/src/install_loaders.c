@@ -5,6 +5,7 @@
 #include "boot_stub.h"
 #include "allocation.h"
 #include "refusal_json.h"
+#include "registered_host.h"
 #include "text_builder.h"
 #include "commands.h"
 #include "host_plugins.h"
@@ -167,6 +168,7 @@ static cJSON *identity_of(const runtime_install_run *run, const catalog_loader *
     built = built && cJSON_AddBoolToObject(identity, "requiresCommand", cJSON_IsNumber(minimum) && minimum->valuedouble == 1) != NULL &&
             cJSON_AddItemToObject(identity, "commands", commands);
     commands = built ? NULL : commands;
+    built = built && runtime_add_standard_facts(identity, loader->standard);
     cJSON_Delete(application);
     cJSON_Delete(commands);
     if (!built) {

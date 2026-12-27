@@ -208,7 +208,6 @@ static inline cJSON *hosts_start_json(const runtime_hosts_start_answer *answer) 
     cache_add_text(identity, "version", answer->version);
     cache_add_text(identity, "home", answer->home);
     CHECK(cJSON_AddBoolToObject(identity, "requiresCommand", answer->requires_command != 0) != NULL);
-    install_add_value(identity, "application", answer->application);
     CHECK(cJSON_AddItemToObject(tree, "places", hosts_places_json(answer->places)));
     CHECK(cJSON_AddItemToObject(tree, "identity", identity));
     install_add_value(tree, "settings", answer->settings);

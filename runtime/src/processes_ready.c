@@ -48,15 +48,6 @@ static char *ready_path(const char *state, const char *host_id) {
     return path;
 }
 
-static int add_environment(cJSON *record, const runtime_processes_publication *publication) {
-    if (publication->refused != NULL || publication->planned) {
-        return 1;
-    }
-    cJSON *environment = publication->environment == NULL ? cJSON_CreateObject()
-                                                          : cJSON_Duplicate(publication->environment, 1);
-    return runtime_add_owned(record, "environment", environment);
-}
-
 static int add_copy(cJSON *record, const char *name, const cJSON *value) {
     return value == NULL || runtime_add_owned(record, name, cJSON_Duplicate(value, 1));
 }
@@ -79,7 +70,8 @@ static cJSON *record_of(const runtime_processes_publication *publication) {
                 (publication->waits != RUNTIME_WAITS_FOR_PLUGINS || cJSON_AddTrueToObject(record, "stays") != NULL) &&
                 (!publication->asks_entry || cJSON_AddTrueToObject(record, "asksEntry") != NULL) &&
                 runtime_json_add_text(record, "refused", publication->refused) &&
-                runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication) &&
+                runtime_json_add_text(record, "fix", publication->fix) &&
+                add_copy(record, "frontDoor", publication->front_door) &&
                 add_copy(record, "session", publication->session) && add_copy(record, "warnings", publication->warnings);
     if (!built) {
         cJSON_Delete(record);
@@ -148,11 +140,9 @@ static int is_written_by(const cJSON *record, double pid) {
     return cJSON_IsNumber(writer) && writer->valuedouble == pid;
 }
 
-static cJSON *environment_answer(const cJSON *record) {
-    const cJSON *environment = cJSON_GetObjectItemCaseSensitive(record, "environment");
+static cJSON *ready_answer(const cJSON *record) {
     cJSON *answer = cJSON_CreateObject();
-    cJSON *copy = runtime_processes_is_environment(environment) ? cJSON_Duplicate(environment, 1) : cJSON_CreateObject();
-    if (!runtime_add_owned(answer, "environment", copy)) {
+    if (answer == NULL || !add_copy(answer, "frontDoor", cJSON_GetObjectItemCaseSensitive(record, "frontDoor"))) {
         cJSON_Delete(answer);
         return NULL;
     }
@@ -193,7 +183,7 @@ cJSON *runtime_processes_await_ready(const char *state, const char *host_id, dou
         } else if (!out_of_memory && settled && is_refusal_record(record)) {
             *refusal = published_refusal(record);
         } else if (!out_of_memory && settled) {
-            answer = environment_answer(record);
+            answer = ready_answer(record);
         }
         cJSON_Delete(record);
         if (!settled && runtime_now_milliseconds() - started >= timeout) {

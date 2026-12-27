@@ -88,8 +88,8 @@ int runtime_registry_forget_locked(const char *state, const char *cache, const c
 
 /**
  * Copies from source, a host.json or a registration, to target what a registration says of its host.json, so that who
- * needs it reads no bundle: {label, closing?, frontDoor?, requires?, servesInside?}, as native_host.h says. 0 when
- * memory runs out.
+ * needs it reads no bundle: {label, closing?, frontDoor?, requires?, servesInside?}, as native_host.h says, in place of what
+ * target said of it. 0 when memory runs out.
  */
 int runtime_registry_copy_host_facts(cJSON *target, const cJSON *source);
 

@@ -42,43 +42,45 @@ static catalog_answer await_ready(const char *tail) {
     return processes_call(PROCESSES_AWAIT_READY, call_with(tail));
 }
 
-static void it_writes_the_record_with_the_environment_it_publishes(void) {
+static void it_writes_the_record_with_the_front_door_it_publishes(void) {
     fresh_state("write");
-    catalog_answer answer = publish("\"pid\":7,\"environment\":{\"SPISOR_TEST\":\"1\"}");
+    catalog_answer answer = publish("\"pid\":7,\"address\":\"http://one\",\"authorization\":\"Acme 1\"");
     CHECK(answer.status == SPISOR_OK);
     cJSON_Delete(answer.tree);
     char path[1100];
     snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
     cJSON *record = read_json_file(path);
     CHECK(value_at(record, "pid")->valuedouble == 7);
-    check_text(text_at(value_at(record, "environment"), "SPISOR_TEST"), "1", "published variable");
+    check_text(text_at(value_at(record, "frontDoor"), "address"), "http://one", "published address");
+    check_text(text_at(value_at(record, "frontDoor"), "authorization"), "Acme 1", "published authorization");
     cJSON_Delete(record);
     runtime_remove_tree(state);
 }
 
-static void it_answers_the_environment_published_for_the_pid_awaited(void) {
+static void it_answers_the_front_door_published_for_the_pid_awaited(void) {
     fresh_state("answer");
-    cJSON_Delete(publish("\"pid\":7,\"environment\":{\"A\":\"b\"}").tree);
+    cJSON_Delete(publish("\"pid\":7,\"address\":\"http://b\"").tree);
     catalog_answer answer = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000");
     CHECK(answer.status == SPISOR_OK);
-    check_text(text_at(value_at(answer.tree, "environment"), "A"), "b", "environment answered");
+    check_text(text_at(answer.tree, "address"), "http://b", "address answered");
+    CHECK(value_at(answer.tree, "authorization") == NULL);
     cJSON_Delete(answer.tree);
     runtime_remove_tree(state);
 }
 
-static void it_answers_an_empty_environment_for_a_host_with_nothing_to_publish(void) {
+static void it_answers_no_front_door_for_a_host_with_nothing_to_publish(void) {
     fresh_state("empty");
     cJSON_Delete(publish("\"pid\":7").tree);
     catalog_answer answer = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000");
     CHECK(answer.status == SPISOR_OK);
-    CHECK(cJSON_IsObject(value_at(answer.tree, "environment")) && value_at(answer.tree, "environment")->child == NULL);
+    CHECK(cJSON_IsObject(answer.tree) && answer.tree->child == NULL);
     cJSON_Delete(answer.tree);
     runtime_remove_tree(state);
 }
 
 static void it_ignores_a_record_of_another_pid_and_times_out_naming_the_host(void) {
     fresh_state("stale");
-    cJSON_Delete(publish("\"pid\":7,\"environment\":{\"A\":\"b\"}").tree);
+    cJSON_Delete(publish("\"pid\":7,\"address\":\"http://b\"").tree);
     catalog_answer answer = await_ready("\"pid\":8,\"timeoutMilliseconds\":300");
     expect_cache_refusal(answer, SPISOR_REFUSED, "the session host of " HOST " did not become ready within 0.3 seconds",
                          "stale record");
@@ -106,14 +108,14 @@ static void it_answers_a_published_refusal_as_it_is(void) {
 
 static void it_refuses_a_record_that_is_no_usable_publication(void) {
     fresh_state("invalid");
-    catalog_answer numeric = publish("\"pid\":7,\"environment\":{\"A\":1}");
-    expect_cache_refusal(numeric, SPISOR_MALFORMED, "environment", "non-string value");
-    cJSON_Delete(numeric.tree);
+    catalog_answer unaddressed = publish("\"pid\":7,\"authorization\":\"Acme 1\"");
+    expect_cache_refusal(unaddressed, SPISOR_MALFORMED, "address", "an authorization for no address");
+    cJSON_Delete(unaddressed.tree);
     catalog_answer unfixed = publish("\"pid\":7,\"refused\":\"no\"");
     expect_cache_refusal(unfixed, SPISOR_MALFORMED, "fix", "refusal without a fix");
     cJSON_Delete(unfixed.tree);
-    catalog_answer both = publish("\"pid\":7,\"environment\":{},\"refused\":\"no\",\"fix\":\"yes\"");
-    expect_cache_refusal(both, SPISOR_MALFORMED, "environment", "environment and refusal together");
+    catalog_answer both = publish("\"pid\":7,\"address\":\"http://b\",\"refused\":\"no\",\"fix\":\"yes\"");
+    expect_cache_refusal(both, SPISOR_MALFORMED, "address beside refused", "address and refusal together");
     cJSON_Delete(both.tree);
     runtime_remove_tree(state);
 }
@@ -126,31 +128,16 @@ static void it_refuses_a_record_that_is_no_usable_publication(void) {
 #define fixture_process_id() getpid()
 #endif
 
-/** The definition's answer to an unusable environment: a refusal naming it, never memory running out. */
-static void expect_environment_refused(const char *label, cJSON *environment) {
-    cJSON *argument = call_with("\"pid\":7");
-    cJSON_AddItemToObject(argument, "environment", environment);
-    catalog_answer answer = publish_call(argument);
-    const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "message"));
-    if (answer.status != SPISOR_MALFORMED || message == NULL || strstr(message, "environment") == NULL) {
-        fprintf(stderr, "ready with %s did not refuse its environment\n", label);
-        check_failures++;
-    }
+static void expect_front_door_refused(const char *tail, const char *named) {
+    catalog_answer answer = publish(tail);
+    expect_cache_refusal(answer, SPISOR_MALFORMED, named, tail);
     cJSON_Delete(answer.tree);
 }
 
-static void it_refuses_an_unusable_environment_writing_nothing(void) {
-    fresh_state("environment");
-    cJSON *holding_equals = cJSON_CreateObject();
-    cJSON *empty_name = cJSON_CreateObject();
-    cJSON *named_twice = cJSON_CreateObject();
-    cJSON_AddStringToObject(holding_equals, "A=B", "1");
-    cJSON_AddStringToObject(empty_name, "", "1");
-    cJSON_AddStringToObject(named_twice, "A", "1");
-    cJSON_AddStringToObject(named_twice, "A", "2");
-    expect_environment_refused("a name holding =", holding_equals);
-    expect_environment_refused("an empty name", empty_name);
-    expect_environment_refused("a name given twice", named_twice);
+static void it_refuses_an_unusable_front_door_writing_nothing(void) {
+    fresh_state("front-door");
+    expect_front_door_refused("\"pid\":7,\"address\":\"\"", "address");
+    expect_front_door_refused("\"pid\":7,\"address\":\"http://b\",\"authorization\":\"\"", "authorization");
     char record[1200];
     snprintf(record, sizeof record, "%s/processes/" HOST ".ready.json", state);
     CHECK(spisor_probe_file(record) != SPISOR_FILE_PRESENT);
@@ -159,13 +146,13 @@ static void it_refuses_an_unusable_environment_writing_nothing(void) {
 
 static void it_replaces_the_record_of_an_earlier_pid(void) {
     fresh_state("replace");
-    cJSON_Delete(publish("\"pid\":7,\"environment\":{\"A\":\"old\"}").tree);
-    cJSON_Delete(publish("\"pid\":9,\"environment\":{\"A\":\"new\"}").tree);
+    cJSON_Delete(publish("\"pid\":7,\"address\":\"http://old\"").tree);
+    cJSON_Delete(publish("\"pid\":9,\"address\":\"http://new\"").tree);
     catalog_answer old = await_ready("\"pid\":7,\"timeoutMilliseconds\":300");
     expect_cache_refusal(old, SPISOR_REFUSED, "did not become ready", "earlier pid");
     cJSON_Delete(old.tree);
     catalog_answer current = await_ready("\"pid\":9,\"timeoutMilliseconds\":2000");
-    check_text(text_at(value_at(current.tree, "environment"), "A"), "new", "later pid");
+    check_text(text_at(current.tree, "address"), "http://new", "later pid");
     cJSON_Delete(current.tree);
     runtime_remove_tree(state);
 }
@@ -183,10 +170,10 @@ static void it_waits_past_a_planned_record(void) {
     publish_planned_as(7);
     catalog_answer waited = await_ready("\"pid\":7,\"timeoutMilliseconds\":300");
     CHECK(waited.status == SPISOR_REFUSED);
-    cJSON_Delete(publish("\"pid\":7,\"environment\":{\"A\":\"b\"}").tree);
+    cJSON_Delete(publish("\"pid\":7,\"address\":\"http://b\"").tree);
     catalog_answer ready = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000");
     CHECK(ready.status == SPISOR_OK);
-    check_text(text_at(value_at(ready.tree, "environment"), "A"), "b", "a ready record settles the wait");
+    check_text(text_at(ready.tree, "address"), "http://b", "a ready record settles the wait");
     cJSON_Delete(ready.tree);
     cJSON_Delete(waited.tree);
     runtime_remove_tree(state);
@@ -230,7 +217,7 @@ static void a_record_of_a_newer_version_is_told_as_such_and_never_written_over(v
     CHECK(spisor_make_directories(path) == SPISOR_OK);
     snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
     CHECK(spisor_replace_file(path, (const uint8_t *)newer, strlen(newer)) == SPISOR_OK);
-    catalog_answer answers[] = {await_ready(wait), publish("\"pid\":9,\"environment\":{}")};
+    catalog_answer answers[] = {await_ready(wait), publish("\"pid\":9")};
     for (size_t index = 0; index < sizeof answers / sizeof answers[0]; index++) {
         const char *message = text_at(answers[index].tree, "message");
         CHECK(answers[index].status == SPISOR_REFUSED && message != NULL && strstr(message, "written by a newer version") != NULL);
@@ -247,14 +234,14 @@ int main(void) {
     a_record_of_a_newer_version_is_told_as_such_and_never_written_over();
     it_waits_past_a_planned_record();
     a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_other_s();
-    it_writes_the_record_with_the_environment_it_publishes();
-    it_answers_the_environment_published_for_the_pid_awaited();
-    it_answers_an_empty_environment_for_a_host_with_nothing_to_publish();
+    it_writes_the_record_with_the_front_door_it_publishes();
+    it_answers_the_front_door_published_for_the_pid_awaited();
+    it_answers_no_front_door_for_a_host_with_nothing_to_publish();
     it_ignores_a_record_of_another_pid_and_times_out_naming_the_host();
     it_times_out_when_nothing_was_published();
     it_answers_a_published_refusal_as_it_is();
     it_refuses_a_record_that_is_no_usable_publication();
-    it_refuses_an_unusable_environment_writing_nothing();
+    it_refuses_an_unusable_front_door_writing_nothing();
     it_replaces_the_record_of_an_earlier_pid();
     return check_summary("processes_ready_test");
 }

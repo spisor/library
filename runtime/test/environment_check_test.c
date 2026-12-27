@@ -154,17 +154,6 @@ static spisor_status call_processes_hold(const refused_environment *environment,
     return processes->hold(processes->context, &argument, &answer, refusal);
 }
 
-static spisor_status call_processes_ready(const refused_environment *environment, spisor_refusal *refusal) {
-    const runtime_processes_definition *processes = runtime_processes_definition_of();
-    runtime_processes_ready_argument argument = SPISOR_INIT(runtime_processes_ready_argument);
-    argument.state = ABSOLUTE_PLACE;
-    argument.host_id = "session-host";
-    argument.pid = 1;
-    argument.environment = environment->variables;
-    argument.environment_count = environment->count;
-    return processes->ready(processes->context, &argument, refusal);
-}
-
 /** The allocations filling the environment refusal takes on its own, which a refusing call may take and no more. */
 static uint64_t refusal_allocations(void) {
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
@@ -291,21 +280,20 @@ int main(void) {
     static const struct {
         const char *operation;
         environment_call call;
-    } calls[12] = {{"places' resolve", call_places},
-                   {"detect's on_path", call_detect},
-                   {"lists' applications", call_lists},
-                   {"commands' request", call_command_request},
-                   {"commands' add", call_command_add},
-                   {"commands' rename", call_command_rename},
-                   {"install's runtime", call_install_runtime},
-                   {"install's register_loader", call_install_register_loader},
-                   {"install's ecosystem", call_install_ecosystem},
-                   {"install's plugins", call_install_plugins},
-                   {"processes' hold", call_processes_hold},
-                   {"processes' ready", call_processes_ready}};
+    } calls[] = {{"places' resolve", call_places},
+                 {"detect's on_path", call_detect},
+                 {"lists' applications", call_lists},
+                 {"commands' request", call_command_request},
+                 {"commands' add", call_command_add},
+                 {"commands' rename", call_command_rename},
+                 {"install's runtime", call_install_runtime},
+                 {"install's register_loader", call_install_register_loader},
+                 {"install's ecosystem", call_install_ecosystem},
+                 {"install's plugins", call_install_plugins},
+                 {"processes' hold", call_processes_hold}};
     spisor_json_use_library_allocator();
     uint64_t allowed = refusal_allocations();
-    for (size_t call = 0; call < 12; call++) {
+    for (size_t call = 0; call < sizeof calls / sizeof calls[0]; call++) {
         for (size_t environment = 0; environment < REFUSED_ENVIRONMENT_COUNT; environment++) {
             it_refuses_before_allocating(calls[call].operation, calls[call].call, &environments[environment], allowed);
         }

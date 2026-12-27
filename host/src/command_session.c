@@ -216,7 +216,8 @@ static int form_recorded(const host_context *context, const char *loader_id, dou
     cJSON *refusal = NULL;
     int started = host_start_loader(context, &keeper, loader_id, &loader, &refusal) &&
                   runtime_check_required_plugins(context->cache, context->portable, loader_id,
-                                                 host_text(loader.registration, "home"), loader.standard, &refusal);
+                                                 host_text(loader.registration, "home"), loader.registration,
+                                                 &refusal);
     cJSON *layers = started ? host_loader_layers(context, &keeper, loader_id, &loader, &refusal) : NULL;
     int code = layers == NULL ? cli_refuse(refusal)
                               : keep_session(context, loader_id, &loader, layers, application);

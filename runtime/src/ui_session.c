@@ -490,8 +490,9 @@ static int add_loader(cJSON *session, const cJSON *standard) {
             add_model_map(loader, front_door, standard));
 }
 
-/** The session over layers; NULL when memory runs out. */
-static cJSON *session_of(const runtime_loader_layers *layers, const char *host_id, const cJSON *places) {
+/** The session over layers of the loader of standard; NULL when memory runs out. */
+static cJSON *session_over(const runtime_loader_layers *layers, const cJSON *standard, const char *host_id,
+                           const cJSON *places) {
     const char *cache = runtime_json_text(places, "cache");
     cJSON *session = cJSON_CreateObject();
     cJSON *problems = cJSON_CreateArray();
@@ -503,8 +504,8 @@ static cJSON *session_of(const runtime_loader_layers *layers, const char *host_i
                 runtime_add_owned(session, "places", cJSON_Duplicate(places, 1)) &&
                 runtime_add_owned(session, "ui", ui_settings(layers->settings)) &&
                 add_groups(session, cJSON_GetObjectItemCaseSensitive(session, "plugins"), problems, layers, cache) &&
-                add_unyielding(problems, layers) && add_loader(session, layers->standard) &&
-                add_unread_map(problems, front_door_of(session, layers->standard),
+                add_unyielding(problems, layers) && add_loader(session, standard) &&
+                add_unread_map(problems, front_door_of(session, standard),
                                runtime_json_text(layers->registration, "home"), runtime_json_text(places, "portable")) &&
                 runtime_add_owned(session, "sources", cJSON_Duplicate(layers->sources, 1));
     if (built) {
@@ -516,6 +517,16 @@ static cJSON *session_of(const runtime_loader_layers *layers, const char *host_i
         cJSON_Delete(session);
         return NULL;
     }
+    return session;
+}
+
+/** The session over layers; NULL when memory runs out. */
+static cJSON *session_of(const runtime_loader_layers *layers, const char *host_id, const cJSON *places) {
+    int out_of_memory = 0;
+    cJSON *standard = runtime_loader_standard(runtime_json_text(places, "cache"), host_id,
+                                              runtime_json_text(layers->registration, "version"), &out_of_memory);
+    cJSON *session = out_of_memory ? NULL : session_over(layers, standard, host_id, places);
+    cJSON_Delete(standard);
     return session;
 }
 

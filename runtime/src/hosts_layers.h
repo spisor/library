@@ -33,7 +33,7 @@ const char *runtime_plugin_language(const cJSON *catalog, const char *id);
  * *out_of_memory set when memory ran out.
  *
  * @implNote Read as JSON alone, not checked as loader.installed checks it: install refuses a loader whose standard
- * fails that check, and the layers read no more of it than its required plugins.
+ * fails that check. No layer reads it, since the registration says what one has to know (registered_host.h).
  */
 cJSON *runtime_loader_standard(const char *cache, const char *host_id, const char *version, int *out_of_memory);
 
@@ -52,8 +52,8 @@ char *runtime_run_identity(const char *host_id, const char *language, const char
  * keep, the catalog `sources` spisor-host's settings name, else its own settings when spisor-host is not registered or
  * its registration cannot be read, `unread`, the refusal of a file of spisor-host's that could not be read, so that
  * sources may be missing, NULL for none, the `catalog` the sources hold and how many of them are `yielding` it, the
- * `plugins` a start of it resolves, an object of id to version, its `standard` at its registered version, NULL when it
- * carries none, and the language its `front_door` is in once runtime_read_front_door has read it. Freed with
+ * `plugins` a start of it resolves, an object of id to version, and the language its `front_door` is in once
+ * runtime_read_front_door has read it. Freed with
  * runtime_free_loader_layers.
  */
 typedef struct runtime_loader_layers {
@@ -65,7 +65,6 @@ typedef struct runtime_loader_layers {
     cJSON *catalog;
     size_t yielding;
     cJSON *resolved;
-    cJSON *standard;
     const cJSON *plugins;
     const char *front_door;
 } runtime_loader_layers;
@@ -90,7 +89,7 @@ int runtime_read_loader_layers_by(const cJSON *places, const char *host_id, cons
 cJSON *runtime_unready_settings(const char *state, const char *home, const char *portable, int *out_of_memory);
 
 /**
- * Sets layers' front door: the language of the first plugin its standard requires, else the one language the catalog
+ * Sets layers' front door: the language of the first plugin its registration requires, else the one language the catalog
  * lists its plugins in, NULL when it lists them in none. 1, or 0 with *refusal set when that first plugin is listed in
  * no language, *refusal then the layers' unread when that may be why, or none is required and the plugins are written
  * in two languages or more, naming them, so no language can hold its front door. Layers still hold what they read
@@ -101,9 +100,6 @@ cJSON *runtime_unready_settings(const char *state, const char *home, const char 
  * fixes it.
  */
 int runtime_read_front_door(runtime_loader_layers *layers, cJSON **refusal);
-
-/** Whether a loader of standard, NULL for none, runs its front door inside its application, through its entry. */
-int runtime_runs_inside_application(const cJSON *standard);
 
 /**
  * The identity a run of host_id's language layer runs as, read as runtime_read_front_door reads the front door; NULL

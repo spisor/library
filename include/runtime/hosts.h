@@ -127,8 +127,7 @@ typedef struct runtime_hosts_timers {
 
 /**
  * A host's start: the places the environment resolves to; the `version` the plan runs the host at, else the one it is
- * registered at, its `home`, `requires_command`, and `application` as its registration records them, NULL for none;
- * the ecosystem `settings` of that home; the `plan` updates' apply answers, which carries no next or rollback for a
+ * registered at, its `home` and `requires_command` as its registration records them; the ecosystem `settings` of that home; the `plan` updates' apply answers, which carries no next or rollback for a
  * reused recorded run; `reused_recorded_run` 1 when a start that is not the session start reused the run a live run
  * record names; the `timers` of the session start, NULL for any other start; and `no_color` 1 when the environment
  * sets NO_COLOR to a value that is not empty, as no-color.org defines it. `places` and `plan` live in this answer's
@@ -140,7 +139,6 @@ typedef struct runtime_hosts_start_answer {
     const char *version;
     const char *home;
     uint32_t requires_command;
-    const spisor_value *application;
     const spisor_value *settings;
     const runtime_updates_apply_answer *plan;
     uint32_t reused_recorded_run;
@@ -300,8 +298,8 @@ typedef struct runtime_hosts_definition {
      * How to start the layers a loader's plugins run in, so no caller decides a layer, an argument order or an
      * identity: a SERVE start answers one layer per language of the enabled plugins a start resolves, the front door's
      * first, then each further language in the order the plugins first name it, since only the front door's session
-     * start applies updates and every other reuses the run it records; for a loader whose standard's
-     * `application.entry` has `runsInProcess` true the first is the front door's anchor, run by the host program of
+     * start applies updates and every other reuses the run it records; for a loader whose registration says
+     * `serves_inside` the first is the front door's anchor, run by the host program of
      * another of its layers, a native one if there is any, and no layer at all when there is no other; an IN_PROCESS
      * start the front door's layer alone, the one a host inside another application's process runs; an ACTION one
      * layer, that of the plugin's catalog language. The front door's language is that of the first plugin the loader's

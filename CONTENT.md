@@ -251,11 +251,12 @@ record, its ticks run no prune, and only a stop request ends it. The layer is th
 `<language>-host` at the version its boot hint names, beside every library the hint names, and `hosts.start` plans the
 run, a SERVE run as the loader's session start: only the enabled plugins the catalog lists in that language, and for an
 ACTION only the action's plugin and the providers of what it consumes; a language the catalog lists no language-host
-item for is refused, naming it. The layer holding the front door, that of the first plugin the loader standard
-requires, else the one language its plugins are written in, runs as the loader; any other runs as
-`<loader id>.<language>`, and publishes its ready record and is held under that identity. A first required plugin the
-catalog lists in no language, or a loader requiring none whose plugins span two languages, is refused, naming them, as
-no language could hold the front door. Only the front door's session start applies updates; every other layer's reuses
+item for is refused, naming it. The layer holding the front door, that of the plugin the loader's registration names as
+`frontDoor`, else of the first it `requires`, else the one language its plugins are written in, runs as the loader; any
+other runs as `<loader id>.<language>`, and publishes its ready record and is held under that identity. Such a plugin the
+catalog lists in no language, or a loader naming none whose plugins span two languages, is refused, naming them, as
+no language could hold the front door. A layer reads all it has to know of its loader from the registration, so a loader
+that is a program of its own has no further file for it. Only the front door's session start applies updates; every other layer's reuses
 the run it recorded, so one session applies once. So does an ACTION beside a live run, which adds the plugins enabled
 and installed since only when its own is one of them: a provider just installed can log in while windows are open, what
 the session runs stays at its version, and nothing is applied or recorded for the session. That apply records, beside the front door's own layer, the item of
@@ -594,22 +595,25 @@ is planned, a SERVE run that is not in-process publishes that it is planned, and
 start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
 layer's refusal or its end is the run's own refusal, naming both layers, and the wait ends once nobody holds the run,
 as when its launch gave up. Each record is `{pid, started, publishedAt}`, `started` telling the process from a later one
-of its id, with `environment`, `refused` and `fix`, or
+of its id, with `frontDoor`, or `refused` and `fix`, or
 `planned: true`, `waits` beside a refusal, and `session` and `warnings` for a layer that crosses; processes' `await_ready` waits past a
 planned record, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
-door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
-`http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with
+door publishes `frontDoor`: `address`, `http://127.0.0.1:<port>`, and `authorization`, the whole value of the
+`Authorization` header it accepts. The front door declares that port as `port` access with
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
 `frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
-so the plugin reports nothing, and hands the application the token that setting holds after the standard's
-`authorizationPrefix`, so the placeholder has one owner (S-126). A front door that says `frontDoor.entry`, `path`, lets in
+so the plugin reports nothing and the authorization has one owner (S-126). One that names no such setting is published
+without an `authorization`, one that declares no such port, as it runs inside its application, without a `frontDoor`,
+and one whose port or setting cannot be used refuses. Under which names an application reads the two is the loader's to
+know: `spisor-host launch` writes `application.proxy`'s `baseUrlVariable` and its placeholder's `variable`, the token
+after the `authorizationPrefix`, and starts nothing where such a loader's front door gives no address or no such token. A
+front door that says `frontDoor.entry`, `path`, lets in
 only the windows of its session: it is told a secret (`include/runtime/session.h`, `entry`), its record says `asksEntry`, and
 a launch hands the application `http://127.0.0.1:<port>/<secret>`. The secret is in `<state>/wire/<loader id>.entry`, which only
 the user may read (`runtime/src/session_entry.h`), one for all windows of a session; a front door started again keeps it, and
 the first window of the next session has another drawn. The last eight are kept beside it, so a front door can tell a window left
 over from another program, and removing the loader deletes them all. No record, message or log holds it, a front door that cannot be told
-it does not start, and a launch that finds none refuses. Any other layer, and a loader with no proxy,
-publishes an empty environment (S-114). `tick` is a
+it does not start, and a launch that finds none refuses. Any other layer publishes no `frontDoor` (S-114). `tick` is a
 SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only through its `now`: at hosts.start's timers
 it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions
 `cache.locate` could not run as damaged, every hour in the layer holding the front door alone, the first tick taking
@@ -980,11 +984,16 @@ host's own files live in `<state>/hosts/<id>/` and `<cache>/hosts/<id>/`. A host
 segment, trimmed as it is, else the call is refused.
 
 A registration is `{ id, kind: "host", version, home, application?, provenance, requiresCommand,
-start?, commands, changes }`, `home` being an absolute path, without which `register_host` and
-`hosts.register_host` refuse it, and `start` being `{ runtime, entry }`: the language runtime the host needs
+start?, label?, closing?, frontDoor?, requires?, servesInside?, commands, changes }`, `home` being an absolute path,
+without which `register_host` and `hosts.register_host` refuse it, and `start` being `{ runtime, entry }`: the language runtime the host needs
 (`javascript`, `jvm` or `native`) and its entry, a relative path inside its installed bundle, which is
-what an action of a host that runs its plugins itself is started through. `register_host` replaces `version`, `home`,
-`application`, `provenance`, `requiresCommand` and `start` and keeps the stored `commands` and
+what an action of a host that runs its plugins itself is started through. The five after it are what the host's own
+`host.json` says for others to read: `label`, what its application is called; `closing`, the sentence that asks the user
+to close what keeps an install waiting; `frontDoor`, the plugin its application talks to; `requires`, the plugins it cannot
+run without beside that; and `servesInside`, true when the front door runs in a process of the application. A host with a
+`frontDoor` or a `requires`, even an empty one, runs a session of plugins. For a loader that is only a `host.json` with a
+standard, install fills them from its `application` and its `plugins`, the first being the front door. `register_host`
+replaces `version`, `home`, `application`, `provenance`, `requiresCommand`, `start` and these five and keeps the stored `commands` and
 `changes`, which the services that record them own, so a host may call it on every start.
 `hosts.register_host` is what a host calls on every start: it keeps the provenance its first start
 recorded, decided under the registry lock, then requests its commands. `get` answers the registration, or NONE for an unknown

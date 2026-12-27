@@ -27,6 +27,7 @@
 #include "places.h"
 #include "platform_key.h"
 #include "processes_ready.h"
+#include "registered_host.h"
 #include "registry.h"
 #include "required_plugins.h"
 #include "run_records.h"
@@ -59,7 +60,6 @@ typedef struct start_context {
     runtime_settings_doubt doubt;
     cJSON *running;
     char *run_id;
-    cJSON *standard;
     cJSON *sources;
     char *front_door;
 } start_context;
@@ -88,7 +88,6 @@ static int is_usable_request(const runtime_hosts_start_request *start, cJSON **r
 }
 
 static cJSON *identity_of(const cJSON *registration) {
-    const cJSON *application = cJSON_GetObjectItemCaseSensitive(registration, "application");
     cJSON *identity = cJSON_CreateObject();
     int built = identity != NULL &&
                 cJSON_AddStringToObject(identity, "version", runtime_json_text(registration, "version")) != NULL &&
@@ -96,8 +95,7 @@ static cJSON *identity_of(const cJSON *registration) {
                 cJSON_AddBoolToObject(identity, "requiresCommand",
                                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(registration,
                                                                                     "requiresCommand"))) != NULL &&
-                (!cJSON_IsObject(application) ||
-                 runtime_add_owned(identity, "application", cJSON_Duplicate(application, 1)));
+                runtime_registry_copy_host_facts(identity, registration);
     if (!built) {
         cJSON_Delete(identity);
         return NULL;
@@ -317,8 +315,7 @@ static cJSON *run_to_reuse(const start_context *context, const cJSON *recorded, 
         return run;
     }
     cJSON *catalog = NULL;
-    cJSON *settings = runtime_settings_of_loader(context->settings, context->cache, context->argument.host_id,
-                                                 runtime_json_text(context->identity, "version"));
+    cJSON *settings = runtime_settings_of_host(context->settings, context->identity, context->cache);
     cJSON *resolution = settings == NULL ? NULL
                                          : runtime_updates_resolve_plugins(settings, NULL, context->cache, &catalog,
                                                                            refusal);
@@ -381,7 +378,7 @@ static int is_session_start(const start_context *context) {
 }
 
 /**
- * Whether every plugin the loader's standard requires is installed and enabled, for a session start, SERVE or
+ * Whether every plugin the loader requires is installed and enabled, for a session start, SERVE or
  * in-process; 1 for any other start, an action's among them; 0 with *refusal set as runtime_check_required_plugins says.
  *
  * @implNote launch runs the same check before it starts any layer, to fail fast; this is the one gate every session
@@ -392,7 +389,7 @@ static int has_required_plugins(const start_context *context, const runtime_load
            runtime_check_required_plugins_by(context->settings, context->doubt.refusal, context->cache,
                                              context->portable, context->argument.host_id,
                                              runtime_json_nonempty_text(layers->registration, "home"),
-                                             layers->standard, refusal);
+                                             layers->registration, refusal);
 }
 
 /** Refuses the start for a settings file that cannot be read, as told, which says what is lost with it; 0. */
@@ -418,7 +415,7 @@ static int is_all_read(const start_context *context, const runtime_loader_layers
 static int runs_required_plugins(const start_context *context, const cJSON *plan, int reused, cJSON **refusal) {
     return !is_session_start(context) || reused ||
            runtime_check_planned_plugins(cJSON_GetObjectItemCaseSensitive(plan, "plugins"), context->argument.host_id,
-                                         context->standard, refusal);
+                                         context->identity, refusal);
 }
 
 /** Adds language's layer item to running at the version its boot hint names, unless no hint names one; 0 out of memory. */
@@ -455,7 +452,7 @@ static int add_other_layer_items(start_context *context, const runtime_loader_la
 }
 
 /**
- * Sets the run's identity from the front door runtime_read_front_door reads, and keeps the standard the layers read;
+ * Sets the run's identity from the front door runtime_read_front_door reads;
  * 0 with *refusal set as it or the layers' read refuses, or with it NULL when memory runs out.
  */
 static int identified(start_context *context, cJSON **refusal) {
@@ -471,8 +468,6 @@ static int identified(start_context *context, cJSON **refusal) {
     int completed = context->run_id != NULL &&
                     (!is_front_door_session(context) || layers.front_door == NULL ||
                      add_other_layer_items(context, &layers));
-    context->standard = layers.standard;
-    layers.standard = NULL;
     context->sources = layers.sources;
     layers.sources = NULL;
     context->front_door = layers.front_door == NULL ? NULL : spisor_copy_text(layers.front_door);
@@ -739,8 +734,8 @@ static runtime_session_part session_part(const start_context *context) {
     if (is_front_door_session(context)) {
         return context->argument.anchored ? RUNTIME_SESSION_ANCHOR : RUNTIME_SESSION_FRONT_DOOR;
     }
-    return runtime_runs_inside_application(context->standard) ? RUNTIME_SESSION_LAYER_BESIDE_ANCHOR
-                                                              : RUNTIME_SESSION_LATER_LAYER;
+    return runtime_serves_inside(context->identity) ? RUNTIME_SESSION_LAYER_BESIDE_ANCHOR
+                                                    : RUNTIME_SESSION_LATER_LAYER;
 }
 
 /**
@@ -846,8 +841,6 @@ static cJSON *answer_of(const start_context *context, cJSON *plan, int reused) {
                 (!context->argument.session || runtime_add_owned(answer, "timers", timers(context))) &&
                 cJSON_AddBoolToObject(answer, "noColor", runtime_environment_asks_no_color(context->argument.environment)) != NULL &&
                 cJSON_AddStringToObject(answer, "runId", context->run_id) != NULL &&
-                (context->standard == NULL ||
-                 runtime_add_owned(answer, "standard", cJSON_Duplicate(context->standard, 1))) &&
                 cJSON_AddItemToObjectCS(answer, "plan", plan);
     if (!built) {
         runtime_hosts_start_undo(plan);
@@ -866,7 +859,6 @@ static void free_context(start_context *context) {
     cJSON_Delete(context->sources);
     cJSON_Delete(context->running);
     spisor_memory_release(context->run_id);
-    cJSON_Delete(context->standard);
     spisor_memory_release(context->front_door);
 }
 

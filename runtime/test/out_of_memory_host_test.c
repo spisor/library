@@ -4,6 +4,7 @@
 
 #include "allocation.h"
 #include "allocation_failure.h"
+#include "host_facts.h"
 #include "host_fixture.h"
 #include "host_run_hooks.h"
 #include "loopback_port.h"
@@ -23,9 +24,7 @@
  */
 
 #define PRINT_CAPACITY 4096
-#define PROXY_STANDARD                                                                                           \
-    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"ANTHROPIC_BASE_URL\", "        \
-    "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
+#define SERVED_BY_A "{\"frontDoor\": \"a\"}"
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
     "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 34567, "                                     \
@@ -205,9 +204,9 @@ typedef struct progress_case {
     int held;
     /** What a clean run's stop answers. */
     uint32_t exit_code;
-    /** The manifest plugin `a` is installed with, and the loader standard written for the run, NULL for none. */
+    /** The manifest plugin `a` is installed with, and what the loader is registered to say of itself. */
     const char *manifest;
-    const char *standard;
+    const char *facts;
 } progress_case;
 
 static void put_status(const char *call, weivel_status status) {
@@ -277,17 +276,6 @@ static void remove_the_ready_record(void) {
     spisor_memory_release(path);
 }
 
-/** Writes the loader's standard at its registered version, or removes it for NULL. */
-static void write_the_standard(const char *standard) {
-    if (standard != NULL) {
-        write_in(cache, "bundles/" LOADER "/1.0.0/host.json", standard);
-    } else {
-        char *path = runtime_joined(cache, "bundles/" LOADER "/1.0.0/host.json");
-        CHECK(runtime_remove_tree(path) == SPISOR_OK);
-        spisor_memory_release(path);
-    }
-}
-
 /** Removes the results folder, so each run writes its result where none stands. */
 static void remove_the_results(void) {
     char *path = runtime_joined(state, "results");
@@ -326,7 +314,7 @@ static void run_progress(const progress_case *each, uint64_t attempt, int *faile
     remove_the_ready_record();
     remove_the_results();
     install_plugin("a", each->manifest == NULL ? PLUGIN_MANIFEST : each->manifest);
-    write_the_standard(each->standard);
+    register_facts_in(state, LOADER, each->facts == NULL ? "{}" : each->facts);
     start_empty(&plan, sizeof plan);
     *failed = 0;
     if (host->start(host->context, each->arguments, each->argument_count, &plan, NULL) != WEIVEL_STATUS_OK) {
@@ -507,8 +495,7 @@ static void every_crossing_failure(void) {
             every_importer_progress_failure(&importers[index]);
         }
     }
-    write_in(cache, "bundles/" LOADER "/1.0.0/host.json",
-             "{\"plugins\": [\"provider\"], \"application\": {\"entry\": {\"runsInProcess\": true}}}");
+    register_facts_in(state, LOADER, "{\"frontDoor\": \"provider\", \"servesInside\": true}");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
         every_failure_in_mode(&apart);
     }
@@ -549,9 +536,9 @@ static void every_failure_of_one_layer(void) {
         {"a serve run's refused plugin", serve, 2, WEIVEL_STANDARD_HOST_REFUSED, 0, 0, NULL, NULL},
         {"an action run's started and finished", with_result, 7, WEIVEL_STANDARD_HOST_ACTIVATED, 0, 0, NULL, NULL},
         {"a front door's environment", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, LISTENING_MANIFEST,
-         PROXY_STANDARD},
+         SERVED_BY_A},
         {"a front door on a port the system picks", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, ANY_PORT_MANIFEST,
-         PROXY_STANDARD}};
+         SERVED_BY_A}};
     start_host_world("out-of-memory-host");
     snprintf(result_path, sizeof result_path, "%s/results/7-1.json", state);
     snprintf(port_setting, sizeof port_setting, "{\"proxy\": {\"port\": %d}}", runtime_free_port_after(20000));

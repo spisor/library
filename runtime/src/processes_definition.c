@@ -260,6 +260,10 @@ static spisor_status prune(void *context, const runtime_processes_prune_argument
     return status != SPISOR_OK ? status : serve_prune(argument, answer, refusal);
 }
 
+static int is_front_door_told(const runtime_processes_ready_argument *argument) {
+    return argument->address != NULL || argument->authorization != NULL;
+}
+
 static spisor_status check_ready(const runtime_processes_ready_argument *argument, spisor_refusal *refusal) {
     process_target target = {argument->state, argument->host_id};
     spisor_status status = check_target(&target, 1, refusal);
@@ -267,30 +271,45 @@ static spisor_status check_ready(const runtime_processes_ready_argument *argumen
         status = runtime_refuse_member(refusal, "pid", HEADER);
     }
     if (status == SPISOR_OK && (argument->refused != NULL || argument->fix != NULL) &&
-        (!runtime_is_text(argument->refused) || !runtime_is_text(argument->fix) || argument->environment != NULL)) {
+        (!runtime_is_text(argument->refused) || !runtime_is_text(argument->fix) || is_front_door_told(argument))) {
         status = runtime_refuse_member(
-            refusal, argument->environment != NULL ? "environment beside refused" : "refused and fix", HEADER);
+            refusal, is_front_door_told(argument) ? "address beside refused" : "refused and fix", HEADER);
     }
-    if (status == SPISOR_OK && !runtime_is_environment(argument->environment, argument->environment_count)) {
-        status = runtime_refuse_environment(refusal);
+    if (status == SPISOR_OK && is_front_door_told(argument) &&
+        (!runtime_is_text(argument->address) ||
+         (argument->authorization != NULL && !runtime_is_text(argument->authorization)))) {
+        status = runtime_refuse_member(refusal, runtime_is_text(argument->address) ? "authorization" : "address", HEADER);
     }
     return status;
 }
 
+/** The front door the argument tells of, *front_door NULL for none; 0 when memory runs out. */
+static int front_door_of(const runtime_processes_ready_argument *argument, cJSON **front_door) {
+    *front_door = argument->address == NULL ? NULL : cJSON_CreateObject();
+    int built = argument->address == NULL ||
+                (*front_door != NULL && runtime_json_add_text(*front_door, "address", argument->address) &&
+                 runtime_json_add_text(*front_door, "authorization", argument->authorization));
+    if (!built) {
+        cJSON_Delete(*front_door);
+        *front_door = NULL;
+    }
+    return built;
+}
+
 static spisor_status serve_ready(const runtime_processes_ready_argument *argument, spisor_refusal *refusal) {
     cJSON *operation_refusal = NULL;
-    cJSON *environment = NULL;
-    runtime_processes_publication publication = {
-        argument->state, argument->host_id, (double)argument->pid, NULL, argument->refused, argument->fix, 0, NULL,
-        NULL, 0, 0};
-    int published;
-    if (argument->refused == NULL &&
-        runtime_environment_json(argument->environment, argument->environment_count, &environment) != SPISOR_OK) {
+    cJSON *front_door = NULL;
+    if (!front_door_of(argument, &front_door)) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    publication.environment = environment;
-    published = runtime_processes_ready(&publication, &operation_refusal);
-    cJSON_Delete(environment);
+    runtime_processes_publication publication = {.state = argument->state,
+                                                 .host_id = argument->host_id,
+                                                 .pid = (double)argument->pid,
+                                                 .front_door = front_door,
+                                                 .refused = argument->refused,
+                                                 .fix = argument->fix};
+    int published = runtime_processes_ready(&publication, &operation_refusal);
+    cJSON_Delete(front_door);
     return published ? SPISOR_OK : runtime_refuse_json(refusal, operation_refusal);
 }
 
@@ -307,21 +326,12 @@ static spisor_status ready(void *context, const runtime_processes_ready_argument
 
 static spisor_status fill_await(const cJSON *answered, void *filled) {
     runtime_processes_await_answer *answer = filled;
-    const cJSON *environment = cJSON_GetObjectItemCaseSensitive(answered, "environment");
-    const cJSON *member;
-    runtime_variable *variables;
+    const cJSON *front_door = cJSON_GetObjectItemCaseSensitive(answered, "frontDoor");
     spisor_status status = runtime_start_storage(&answer->storage);
-    if (status != SPISOR_OK || !runtime_storage_take_array(&answer->storage, (size_t)cJSON_GetArraySize(environment),
-                                                           sizeof *variables, (void **)&variables)) {
+    if (status != SPISOR_OK ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(front_door, "address"), &answer->address) ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(front_door, "authorization"), &answer->authorization)) {
         return SPISOR_OUT_OF_MEMORY;
-    }
-    answer->environment = variables;
-    cJSON_ArrayForEach(member, environment) {
-        runtime_variable *each = &variables[answer->environment_count++];
-        if (!runtime_storage_copy(&answer->storage, member->string, &each->name) ||
-            !runtime_storage_copy(&answer->storage, cJSON_GetStringValue(member), &each->value)) {
-            return SPISOR_OUT_OF_MEMORY;
-        }
     }
     return SPISOR_OK;
 }
@@ -334,7 +344,7 @@ static spisor_status await_ready(void *context, const runtime_processes_await_ar
     cJSON *answered;
     (void)context;
     if (argument == NULL || !spisor_has_shape(argument->size, AWAIT_SHAPE) ||
-        !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, AWAIT_ANSWER_SHAPE, answer->environment_count)) {
+        !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, AWAIT_ANSWER_SHAPE, answer->address != NULL)) {
         return spisor_refuse_shape(refusal, "processes' await_ready");
     }
     target = (process_target){argument->state, argument->host_id};

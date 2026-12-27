@@ -19,9 +19,8 @@
 #define LOOPBACK_URL "http://127.0.0.1:"
 #define NO_PORT_FIX_START "install a version of "
 #define NO_PORT_FIX_END " that declares the port it listens on as port access with mode listen"
-#define NO_PLACEHOLDER_FIX_END                                                                                         \
-    " that declares the setting holding its placeholder authorization as frontDoor.placeholderAuthorization, "        \
-    "setting:<key>"
+#define NO_AUTHORIZATION_FIX_END                                                                                       \
+    " that names the setting holding its authorization as frontDoor.placeholderAuthorization, setting:<key>"
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -56,15 +55,19 @@ static const char *located_manifest(const runtime_host_run *run, const char *plu
     return NULL;
 }
 
-/** The target of the manifest's first `port` access with mode `listen`, NULL when it declares none. */
-static const cJSON *listening_target(const cJSON *manifest) {
+/** The manifest's first `port` access with mode `listen`, NULL when it declares none. */
+static const cJSON *listening_access(const cJSON *manifest) {
     const cJSON *access;
     cJSON_ArrayForEach(access, member(manifest, "access")) {
         if (is_text(access, "kind", "port") && is_text(access, "mode", "listen")) {
-            return member(access, "target");
+            return access;
         }
     }
     return NULL;
+}
+
+static const cJSON *listening_target(const cJSON *manifest) {
+    return member(listening_access(manifest), "target");
 }
 
 /** The key a `setting:<key>` target names, NULL when target is no such text. */
@@ -97,11 +100,9 @@ static cJSON *no_port_refusal(const runtime_host_run *run, const char *plugin) {
                               NO_PORT_FIX_END);
 }
 
-static cJSON *no_placeholder_refusal(const runtime_host_run *run, const char *plugin) {
-    return undeclared_refusal(run, plugin,
-                              ", declares no setting holding its placeholder authorization, so its application cannot "
-                              "be handed the placeholder",
-                              NO_PLACEHOLDER_FIX_END);
+static cJSON *no_authorization_refusal(const runtime_host_run *run, const char *plugin) {
+    return undeclared_refusal(run, plugin, ", names no setting as the one holding its authorization",
+                              NO_AUTHORIZATION_FIX_END);
 }
 
 /** Sets *value to what the merged settings of the plugin at manifest hold at key, as its scope's config reads them. */
@@ -180,158 +181,92 @@ static int declared_port(const runtime_host_run *run, const char *plugin, const 
     return port;
 }
 
-/** The token `value` carries after `prefix`, NULL when it is no text holding a sendable token after prefix. */
-static const char *placeholder_token(const cJSON *value, const char *prefix) {
-    const char *text = cJSON_GetStringValue(value);
-    size_t length = strlen(prefix);
-    return text != NULL && strncmp(text, prefix, length) == 0 && runtime_is_sendable_text(text + length)
-               ? text + length
-               : NULL;
-}
-
-/**
- * A refusal of a placeholder setting: one that is not set when `value` and `detail` are NULL, one whose `detail` says
- * why it could not be read, else one holding no sendable token after `prefix`.
- */
-static cJSON *unusable_placeholder_refusal(const runtime_host_run *run, const char *plugin, const char *key,
-                                           const char *prefix, const cJSON *value, const char *detail) {
+/** A refusal of the setting holding the authorization, whose `detail` says why it could not be read, NULL if it was. */
+static cJSON *unusable_authorization_refusal(const runtime_host_run *run, const char *plugin, const char *key,
+                                             const cJSON *value, const char *detail) {
     const char *problem = detail != NULL ? ", which cannot be read: "
                           : value == NULL ? ", which is not set"
-                                          : ", which holds no token after the prefix its application writes, \"";
-    const char *reason_parts[5] = {", takes its placeholder authorization from its setting ", key, problem,
-                                   detail != NULL ? detail : value == NULL ? "" : prefix,
-                                   detail == NULL && value != NULL
-                                       ? "\", or one with a space at either end or a control character"
-                                       : ""};
-    const char *fix_parts[6] = {"set ", key, " of ", plugin, " to \"", prefix};
-    char *reason = spisor_joined_text(reason_parts, 5);
-    char *fix_start = spisor_joined_text(fix_parts, 6);
-    const char *fix_whole[2] = {fix_start,
-                                "\" followed by the placeholder token, with no space at either end and no control "
-                                "character"};
-    char *fix = fix_start == NULL ? NULL : spisor_joined_text(fix_whole, 2);
+                                          : ", which holds no text, or one with a space at either end or a control "
+                                            "character";
+    const char *reason_parts[4] = {", takes its authorization from its setting ", key, problem,
+                                   detail == NULL ? "" : detail};
+    const char *fix_parts[5] = {"set ", key, " of ", plugin,
+                                " to a text with no space at either end and no control character"};
+    char *reason = spisor_joined_text(reason_parts, 4);
+    char *fix = spisor_joined_text(fix_parts, 5);
     cJSON *refusal = reason == NULL || fix == NULL ? NULL : front_door_refusal(run, plugin, reason, fix);
     spisor_memory_release(fix);
-    spisor_memory_release(fix_start);
     spisor_memory_release(reason);
     return refusal;
 }
 
-/**
- * Sets the standard's placeholder variable to the token the front door accepts: what the setting its manifest names as
- * `frontDoor.placeholderAuthorization` holds after the `authorizationPrefix` the application writes before it. 0 with
- * *refusal set when the front door names no such setting or it holds no token after the prefix, or with it NULL when
- * memory runs out.
- */
-static int add_placeholder(cJSON *environment, const runtime_host_run *run, const char *plugin, const char *path,
-                           const cJSON *manifest, const cJSON *placeholder, cJSON **refusal) {
-    const char *key = setting_key(member(member(manifest, "frontDoor"), "placeholderAuthorization"));
-    const char *prefix = cJSON_GetStringValue(member(placeholder, "authorizationPrefix"));
+/** Adds what the setting `named` by the manifest, NULL for none, holds as the authorization; 0 as runtime_front_door. */
+static int add_authorization(cJSON *front_door, const runtime_host_run *run, const char *plugin, const char *path,
+                             const cJSON *named, cJSON **refusal) {
+    const char *key = setting_key(named);
     spisor_refusal refused = SPISOR_INIT(spisor_refusal);
     cJSON *value = NULL;
-    spisor_status status;
-    const char *token;
-    int added;
+    if (named == NULL) {
+        return 1;
+    }
     if (key == NULL) {
-        *refusal = no_placeholder_refusal(run, plugin);
+        *refusal = no_authorization_refusal(run, plugin);
         return 0;
     }
-    status = setting_of(path, key, &value, &refused);
-    token = status == SPISOR_OK ? placeholder_token(value, prefix) : NULL;
-    added = token != NULL &&
-            cJSON_AddStringToObject(environment, runtime_json_text(placeholder, "variable"), token) != NULL;
-    if (token == NULL && status != SPISOR_OUT_OF_MEMORY) {
-        *refusal = unusable_placeholder_refusal(run, plugin, key, prefix, value,
-                                                status == SPISOR_OK ? NULL : refused.detail);
+    spisor_status status = setting_of(path, key, &value, &refused);
+    const char *authorization = status == SPISOR_OK ? cJSON_GetStringValue(value) : NULL;
+    int is_usable = authorization != NULL && runtime_is_sendable_text(authorization);
+    int added = is_usable && cJSON_AddStringToObject(front_door, "authorization", authorization) != NULL;
+    if (!is_usable && status != SPISOR_OUT_OF_MEMORY) {
+        *refusal = unusable_authorization_refusal(run, plugin, key, value, status == SPISOR_OK ? NULL : refused.detail);
     }
     cJSON_Delete(value);
     spisor_refusal_release(&refused);
     return added;
 }
 
-static int add_base_url(cJSON *environment, const cJSON *proxy, int port) {
-    char base_url[sizeof LOOPBACK_URL + 8];
-    snprintf(base_url, sizeof base_url, LOOPBACK_URL "%d", port);
-    return cJSON_AddStringToObject(environment, runtime_json_text(proxy, "baseUrlVariable"), base_url) != NULL;
+static int add_address(cJSON *front_door, int port) {
+    char address[sizeof LOOPBACK_URL + 8];
+    snprintf(address, sizeof address, LOOPBACK_URL "%d", port);
+    return cJSON_AddStringToObject(front_door, "address", address) != NULL;
 }
 
-/** The variables of the front door `plugin`, whose manifest is at `path`, or NULL as the public function answers. */
-static cJSON *located_front_door_environment(const runtime_host_run *run, const cJSON *proxy, const char *plugin,
-                                             const char *path, cJSON **refusal) {
-    int out_of_memory = 0;
-    cJSON *manifest = runtime_read_node_json(path, &out_of_memory);
-    int port = manifest == NULL ? 0 : declared_port(run, plugin, path, manifest, refusal);
-    cJSON *environment = port == 0 ? NULL : cJSON_CreateObject();
-    if (manifest == NULL && !out_of_memory) {
-        *refusal = unreadable_manifest_refusal(run, plugin, path);
-    }
-    if (environment != NULL &&
-        !(add_base_url(environment, proxy, port) &&
-          add_placeholder(environment, run, plugin, path, manifest, member(proxy, "placeholder"), refusal))) {
-        cJSON_Delete(environment);
-        environment = NULL;
-    }
-    cJSON_Delete(manifest);
-    return environment;
-}
-
-/** The variables of proxy, which holds every member they need, for the front door the standard requires first. */
-static cJSON *front_door_environment(const runtime_host_run *run, const cJSON *standard, const cJSON *proxy,
-                                     cJSON **refusal) {
-    const char *plugin = cJSON_GetStringValue(cJSON_GetArrayItem(member(standard, "plugins"), 0));
-    const char *path = plugin == NULL ? NULL : located_manifest(run, plugin);
-    if (plugin == NULL) {
-        const char *parts[2] = {run->host_id, "'s standard declares a proxy but requires no plugin to serve it"};
-        *refusal = spisor_refusal_json(parts, 2, RUNTIME_REINSTALL_FIX);
+/** What `plugin` of the readable manifest at `path` is reached by, NULL as runtime_front_door answers 0. */
+static cJSON *reached_by(const runtime_host_run *run, const char *plugin, const char *path, const cJSON *manifest,
+                         cJSON **refusal) {
+    int port = declared_port(run, plugin, path, manifest, refusal);
+    cJSON *front_door = port == 0 ? NULL : cJSON_CreateObject();
+    if (front_door == NULL || !add_address(front_door, port) ||
+        !add_authorization(front_door, run, plugin, path, member(member(manifest, "frontDoor"), "placeholderAuthorization"),
+                           refusal)) {
+        cJSON_Delete(front_door);
         return NULL;
+    }
+    return front_door;
+}
+
+int runtime_front_door(const runtime_host_run *run, cJSON **front_door, cJSON **refusal) {
+    const char *plugin = runtime_front_door_of(run);
+    const char *path = plugin == NULL ? NULL : located_manifest(run, plugin);
+    int out_of_memory = 0;
+    *front_door = NULL;
+    *refusal = NULL;
+    if (plugin == NULL) {
+        return 1;
     }
     if (path == NULL) {
-        *refusal = front_door_refusal(run, plugin,
-                                      ", could not be located, so its application cannot be handed the address",
-                                      RUNTIME_REINSTALL_FIX);
-        return NULL;
+        *refusal = front_door_refusal(run, plugin, ", could not be located", RUNTIME_REINSTALL_FIX);
+        return 0;
     }
-    return located_front_door_environment(run, proxy, plugin, path, refusal);
-}
-
-/**
- * The path of the first member the environment needs that the proxy does not hold, NULL when it holds all.
- *
- * @implNote The standard is read as JSON alone (runtime_loader_standard), so a standard install would refuse can still
- * reach a run, and a missing name would otherwise read as memory running out.
- */
-static const char *missing_member(const cJSON *proxy) {
-    const cJSON *placeholder = member(proxy, "placeholder");
-    if (runtime_json_text(proxy, "baseUrlVariable") == NULL) {
-        return "application.proxy.baseUrlVariable";
+    cJSON *manifest = runtime_read_node_json(path, &out_of_memory);
+    int is_listening = listening_access(manifest) != NULL;
+    if (is_listening) {
+        *front_door = reached_by(run, plugin, path, manifest, refusal);
+    } else if (manifest == NULL && !out_of_memory) {
+        *refusal = unreadable_manifest_refusal(run, plugin, path);
     }
-    if (runtime_json_text(placeholder, "variable") == NULL) {
-        return "application.proxy.placeholder.variable";
-    }
-    return cJSON_IsString(member(placeholder, "authorizationPrefix")) ? NULL
-                                                                       : "application.proxy.placeholder.authorizationPrefix";
-}
-
-/** The proxy's variables for the front door the standard requires first, or NULL as the public function answers. */
-static cJSON *proxy_environment(const runtime_host_run *run, const cJSON *standard, cJSON **refusal) {
-    const cJSON *proxy = member(member(standard, "application"), "proxy");
-    const char *missing = missing_member(proxy);
-    if (missing != NULL) {
-        const char *parts[4] = {"the standard of ", run->host_id, " declares a proxy whose ", missing};
-        char *start = spisor_joined_text(parts, 4);
-        const char *whole[2] = {start, " is not text"};
-        *refusal = start == NULL ? NULL : spisor_refusal_json(whole, 2, RUNTIME_REINSTALL_FIX);
-        spisor_memory_release(start);
-        return NULL;
-    }
-    return front_door_environment(run, standard, proxy, refusal);
-}
-
-cJSON *runtime_front_door_environment(const runtime_host_run *run, cJSON **refusal) {
-    const cJSON *standard = holds_front_door(run) ? member(run->started, "standard") : NULL;
-    *refusal = NULL;
-    return cJSON_IsObject(member(member(standard, "application"), "proxy")) ? proxy_environment(run, standard, refusal)
-                                                                              : cJSON_CreateObject();
+    cJSON_Delete(manifest);
+    return manifest != NULL && (!is_listening || *front_door != NULL);
 }
 
 /** Writes port to key of the plugin at manifest, for this application alone; whether it was written. */
@@ -385,10 +320,7 @@ static int settle_port(const char *plugin, const char *path, const char *key, co
 }
 
 const char *runtime_front_door_of(const runtime_host_run *run) {
-    const cJSON *standard = holds_front_door(run) ? member(run->started, "standard") : NULL;
-    return cJSON_IsObject(member(member(standard, "application"), "proxy"))
-               ? cJSON_GetStringValue(cJSON_GetArrayItem(member(standard, "plugins"), 0))
-               : NULL;
+    return holds_front_door(run) ? runtime_json_text(member(run->started, "identity"), "frontDoor") : NULL;
 }
 
 int runtime_front_door_asks_entry(const runtime_host_run *run, int *asks) {

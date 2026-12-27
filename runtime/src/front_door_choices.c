@@ -5,23 +5,14 @@
 #include "active_versions.h"
 #include "cache_locate.h"
 #include "catalog_semver.h"
-#include "hosts_layers.h"
 #include "json_members.h"
 #include "node_json_file.h"
 #include "plugin_choices.h"
+#include "registered_host.h"
+#include "registry.h"
 
 static cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
-}
-
-static int is_required(const cJSON *standard, const char *id) {
-    const cJSON *required;
-    cJSON_ArrayForEach(required, member(standard, "plugins")) {
-        if (cJSON_IsString(required) && strcmp(required->valuestring, id) == 0) {
-            return 1;
-        }
-    }
-    return 0;
 }
 
 /** The pin when a start may run it, else the newest it may; NULL for none. */
@@ -57,12 +48,12 @@ static int is_front_door(const char *cache, const char *id, const char *version,
 }
 
 /** Drops from settings the choice of each candidate that is another loader's front door; 0 when memory runs out. */
-static int drop_front_doors(cJSON *settings, const cJSON *candidates, const cJSON *standard, const cJSON *installed,
+static int drop_front_doors(cJSON *settings, const cJSON *candidates, const cJSON *registration, const cJSON *installed,
                             const char *cache) {
     const cJSON *candidate;
     cJSON_ArrayForEach(candidate, candidates) {
         const char *id = runtime_json_text(candidate, "id");
-        const char *version = is_required(standard, id)
+        const char *version = runtime_requires_plugin(registration, id)
                                   ? NULL
                                   : version_to_run(member(installed, id), runtime_json_text(candidate, "pin"));
         int out_of_memory = 0;
@@ -78,14 +69,14 @@ static int drop_front_doors(cJSON *settings, const cJSON *candidates, const cJSO
     return 1;
 }
 
-cJSON *runtime_settings_of_standard(const cJSON *settings, const cJSON *standard, const char *cache) {
+cJSON *runtime_settings_of_host(const cJSON *settings, const cJSON *registration, const char *cache) {
     cJSON *own = cJSON_IsObject(settings) ? cJSON_Duplicate(settings, 1) : cJSON_CreateObject();
-    if (own == NULL || !cJSON_IsArray(member(standard, "plugins"))) {
+    if (own == NULL || !runtime_runs_session(registration)) {
         return own;
     }
     cJSON *candidates = runtime_plugin_candidates(own, NULL);
     cJSON *installed = candidates == NULL ? NULL : runtime_active_versions(cache, own, NULL);
-    if (installed == NULL || !drop_front_doors(own, candidates, standard, installed, cache)) {
+    if (installed == NULL || !drop_front_doors(own, candidates, registration, installed, cache)) {
         cJSON_Delete(own);
         own = NULL;
     }
@@ -94,10 +85,10 @@ cJSON *runtime_settings_of_standard(const cJSON *settings, const cJSON *standard
     return own;
 }
 
-cJSON *runtime_settings_of_loader(const cJSON *settings, const char *cache, const char *host_id, const char *version) {
-    int out_of_memory = 0;
-    cJSON *standard = runtime_loader_standard(cache, host_id, version, &out_of_memory);
-    cJSON *own = out_of_memory ? NULL : runtime_settings_of_standard(settings, standard, cache);
-    cJSON_Delete(standard);
+cJSON *runtime_settings_of_registered(const cJSON *settings, const char *state, const char *host_id, const char *cache) {
+    cJSON *registration = NULL;
+    int out_of_memory = runtime_registry_load(state, host_id, &registration) == RUNTIME_REGISTRY_OUT_OF_MEMORY;
+    cJSON *own = out_of_memory ? NULL : runtime_settings_of_host(settings, registration, cache);
+    cJSON_Delete(registration);
     return own;
 }

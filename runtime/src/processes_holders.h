@@ -7,9 +7,6 @@
 #include "cJSON.h"
 #include "holders.h"
 
-/** Whether environment is an object of strings whose names are not empty, hold no = and appear once. */
-int runtime_processes_is_environment(const cJSON *environment);
-
 /** The holders as a JSON array; NULL when memory runs out. */
 cJSON *runtime_processes_holders_array(const double *holders, size_t count);
 

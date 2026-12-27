@@ -115,6 +115,11 @@ static void stores_what_a_chosen_host_names_and_records_its_libraries(void) {
     expect_in_use(&world, QUILL_PAGES, "1.0.0");
     expect_in_use(&world, "fixture-one-host", "1.0.0");
     expect_libraries(&world, LIBRARIES, "Quill's libraries");
+    program status;
+    const char *asked[] = {"status", NULL};
+    CHECK(world_run(&world, &status, asked, NULL) == 0);
+    expect_contains(status.out, QUILL_LABEL, "status names what the host says it is called");
+    program_free(&status);
     expect_quill_starts(&world, "started");
     finish_world(&world);
 }

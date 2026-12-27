@@ -15,6 +15,7 @@
 #include "node_json_file.h"
 #include "paths.h"
 #include "places.h"
+#include "registered_host.h"
 #include "registry.h"
 #include "runnable.h"
 #include "runtime/hosts.h"
@@ -298,11 +299,11 @@ static int add_layer(const layer_context *context, cJSON *layers, const char *la
 
 /**
  * Whether a SERVE or IN_PROCESS start runs a layer of language: one of its plugins is written in it, or, for the front
- * door, the standard requires one.
+ * door, the registration requires one.
  */
 static int serves_in(const layer_context *context, const char *language) {
     const runtime_loader_layers *layers = &context->layers;
-    int requires = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(layers->standard, "plugins")) > 0;
+    int requires = runtime_required_plugin(layers->registration, 0) != NULL;
     return runtime_names_plugin_in(layers->catalog, layers->plugins, language) ||
            (requires && layers->front_door != NULL && strcmp(language, layers->front_door) == 0);
 }
@@ -356,7 +357,7 @@ static int add_front_door(const layer_context *context, cJSON *layers, const cha
     if (door == NULL || !serves_in(context, door)) {
         return 1;
     }
-    if (!runtime_runs_inside_application(context->layers.standard)) {
+    if (!runtime_serves_inside(context->layers.registration)) {
         return add_layer(context, layers, door, refusal);
     }
     const char *anchoring = anchoring_language(context, door);

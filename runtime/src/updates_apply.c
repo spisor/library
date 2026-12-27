@@ -51,8 +51,7 @@ static int plan_start(const runtime_updates_apply_request *request, start_plan *
     if (out_of_memory) {
         return 0;
     }
-    cJSON *settings = runtime_settings_of_loader(request->settings, target->cache, target->host_id,
-                                                 runtime_map_version(running_of(request), target->host_id));
+    cJSON *settings = runtime_settings_of_registered(request->settings, target->state, target->host_id, target->cache);
     plan->plugins = settings == NULL ? NULL
                                      : runtime_updates_resolve_plugins(settings, request->defaults, target->cache,
                                                                        &plan->catalog, refusal);

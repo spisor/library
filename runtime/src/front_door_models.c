@@ -357,11 +357,11 @@ const char *runtime_fallback_model(const runtime_mapped_models *mapped, const cJ
     return slot == NULL ? cJSON_GetStringValue(mapped->ids->child) : runtime_json_text(mapped->primaries, slot);
 }
 
-int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const cJSON *standard,
-                              cJSON *models, runtime_mapped_models *mapped, cJSON *warnings, cJSON **refusal) {
+int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const char *front_door,
+                              const cJSON *standard, cJSON *models, runtime_mapped_models *mapped, cJSON *warnings,
+                              cJSON **refusal) {
     const cJSON *variables = member(member(member(standard, "application"), "proxy"), "modelVariables");
-    map_reading reading = {cJSON_GetStringValue(cJSON_GetArrayItem(member(standard, "plugins"), 0)), NULL, variables,
-                           models, mapped, NULL, warnings};
+    map_reading reading = {front_door, NULL, variables, models, mapped, NULL, warnings};
     int out_of_memory = 0;
     char *version;
     cJSON *manifest;
