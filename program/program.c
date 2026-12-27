@@ -198,9 +198,7 @@ static spisor_program *new_program(void) {
     if (program == NULL) {
         return NULL;
     }
-    const spisor_mutex unheld = SPISOR_MUTEX_INIT;
     const runtime_places_answer unresolved = SPISOR_INIT(runtime_places_answer);
-    program->run.mutex = unheld;
     program->places = unresolved;
     if (!program_start_saying(&program->said, 0)) {
         spisor_memory_release(program);

@@ -8,7 +8,7 @@
 #include "program/program.h"
 #include "program/said_lines.h"
 #include "runtime/places.h"
-#include "thread.h"
+#include "run_stamper.h"
 
 /** The revision of runtime's `changes` the frame is built for. */
 #define CHANGES_REVISION 2
@@ -21,15 +21,11 @@ typedef struct program_place {
     char *version;
 } program_place;
 
-/** The record that this process runs, stamped by a thread of its own; `run` is what it names, {<id>: <version>}. */
+/** The record that this process runs, which `stamper` keeps stamped; `run` is what it names, {<id>: <version>}. */
 typedef struct program_run {
     char *record;
     cJSON *run;
-    spisor_mutex mutex;
-    runtime_condition wake;
-    int is_over;
-    int is_stamped;
-    runtime_thread thread;
+    runtime_run_stamper stamper;
 } program_run;
 
 typedef struct program_library {
