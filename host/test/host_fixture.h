@@ -381,7 +381,12 @@ static inline void copy_system_variable(cJSON *environment, const char *name) {
     }
 }
 
-/** The environment every program of the world runs under, PATH being path. */
+/**
+ * The environment every program of the world runs under, PATH being path.
+ *
+ * @implNote A windows-latest runner names a ready module cache in PSModuleAnalysisCachePath. Without it each start of
+ * Windows PowerShell reads every module of the image, 20 s against 0.4 s.
+ */
 static inline cJSON *world_environment_with_path(const host_world *world, const char *path) {
     cJSON *environment = environment_with_path(&world->base, path);
     cJSON_AddStringToObject(environment, "SPISOR_HOME", world->base.portable);
@@ -440,6 +445,7 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     copy_system_variable(environment, "PATHEXT");
     copy_system_variable(environment, "TEMP");
     copy_system_variable(environment, "TMP");
+    copy_system_variable(environment, "PSModuleAnalysisCachePath");
     return environment;
 }
 

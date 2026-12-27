@@ -278,10 +278,8 @@ add_dependencies(hook_without_javascript javascript_trap)
 set_tests_properties(host_hook_without_javascript PROPERTIES RUN_SERIAL TRUE)
 target_compile_definitions(install_script_test PRIVATE INSTALL_SCRIPTS_PATH="${PROJECT_SOURCE_DIR}/install"
     CATALOG_SCHEMA_PATH="${PROJECT_SOURCE_DIR}/runtime/schema/catalog.schema.json")
-# Windows PowerShell runs take up to 631 s on a windows-latest runner, against 28 s on a workstation.
-set(install_script_timeout_seconds 1200)
-# The highest cost starts it first: started last, it holds the whole run up alone.
-set_tests_properties(host_install_script_test PROPERTIES TIMEOUT ${install_script_timeout_seconds} COST 1000)
+set(install_script_timeout_seconds 600)
+set_tests_properties(host_install_script_test PROPERTIES TIMEOUT ${install_script_timeout_seconds})
 if(WIN32)
     find_program(SPISOR_PWSH pwsh)
     if(SPISOR_PWSH)
