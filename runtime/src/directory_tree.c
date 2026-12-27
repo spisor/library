@@ -20,6 +20,7 @@
 #include <windows.h>
 
 #include "wide_path.h"
+#include "windows_file.h"
 #else
 #include <dirent.h>
 #include <errno.h>
@@ -234,9 +235,16 @@ static int is_missing_error(DWORD error) {
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
+static runtime_entry_kind kind_unseen(DWORD error) {
+    if (spisor_is_memory_windows_error(error)) {
+        return RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY;
+    }
+    return is_missing_error(error) ? RUNTIME_ENTRY_MISSING : RUNTIME_ENTRY_UNKNOWN;
+}
+
 static runtime_entry_kind kind_of(DWORD attributes, DWORD error) {
     if (attributes == INVALID_FILE_ATTRIBUTES) {
-        return is_missing_error(error) ? RUNTIME_ENTRY_MISSING : RUNTIME_ENTRY_UNKNOWN;
+        return kind_unseen(error);
     }
     return is_real_directory(attributes) ? RUNTIME_ENTRY_DIRECTORY : RUNTIME_ENTRY_OTHER;
 }
@@ -247,7 +255,7 @@ runtime_entry_kind runtime_probe_entry(const char *path) {
     if (wide == NULL) {
         return out_of_memory ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : RUNTIME_ENTRY_UNKNOWN;
     }
-    DWORD attributes = GetFileAttributesW(wide);
+    DWORD attributes = spisor_windows_attributes(wide);
     DWORD error = GetLastError();
     spisor_memory_release(wide);
     return kind_of(attributes, error);
@@ -268,12 +276,11 @@ runtime_entry_kind runtime_probe_followed(const char *path) {
     if (wide == NULL) {
         return out_of_memory ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : RUNTIME_ENTRY_UNKNOWN;
     }
-    HANDLE opened = CreateFileW(wide, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    HANDLE opened = spisor_windows_handle(wide, FILE_READ_ATTRIBUTES, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
     DWORD error = GetLastError();
     spisor_memory_release(wide);
     if (opened == INVALID_HANDLE_VALUE) {
-        return is_missing_error(error) ? RUNTIME_ENTRY_MISSING : RUNTIME_ENTRY_UNKNOWN;
+        return kind_unseen(error);
     }
     runtime_entry_kind kind = kind_followed(opened);
     CloseHandle(opened);
@@ -283,7 +290,7 @@ runtime_entry_kind runtime_probe_followed(const char *path) {
 int runtime_is_real_file(const char *path) {
     int out_of_memory;
     wchar_t *wide = wide_of(path, &out_of_memory);
-    DWORD attributes = wide == NULL ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(wide);
+    DWORD attributes = wide == NULL ? INVALID_FILE_ATTRIBUTES : spisor_windows_attributes(wide);
     spisor_memory_release(wide);
     return attributes != INVALID_FILE_ATTRIBUTES && is_real_file(attributes);
 }

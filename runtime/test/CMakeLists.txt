@@ -68,6 +68,7 @@ if(WIN32)
     target_link_libraries(out_of_memory_scope_test PRIVATE Ws2_32)
 endif()
 
+runtime_test(directory_tree_test $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(json_edit_test $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(json_key_change_test $<TARGET_OBJECTS:runtime_secret_store>)
 

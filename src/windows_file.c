@@ -164,11 +164,7 @@ static int is_held(int attempt) {
     return 1;
 }
 
-/**
- * The handle of the file at path, tried for a second while another program holds it without sharing, as a scanner or a
- * backup does for a moment, or while it is being replaced.
- */
-static HANDLE opened_retrying(const wchar_t *path, DWORD access, DWORD disposition, DWORD flags) {
+void *spisor_windows_handle(const wchar_t *path, unsigned long access, unsigned long disposition, unsigned long flags) {
     HANDLE handle;
     replacing_wait wait = {0, 0};
     int attempt = 0;
@@ -190,7 +186,7 @@ static FILE *open_with(const char *path, int writing, DWORD disposition, DWORD f
         *out_of_memory = 1;
         return NULL;
     }
-    HANDLE handle = opened_retrying(wide, writing ? GENERIC_WRITE : GENERIC_READ, disposition, flags);
+    HANDLE handle = spisor_windows_handle(wide, writing ? GENERIC_WRITE : GENERIC_READ, disposition, flags);
     *out_of_memory = handle == INVALID_HANDLE_VALUE && spisor_is_memory_windows_error(GetLastError());
     spisor_memory_release(wide);
     return handle == INVALID_HANDLE_VALUE ? NULL : stream_of(handle, writing, out_of_memory);
