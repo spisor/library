@@ -8,7 +8,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["macos-latest"]'
+      runners: '["ubuntu-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
       cmake_test: 'bash repeat.sh'

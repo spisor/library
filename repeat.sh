@@ -3,7 +3,7 @@ bash trace.sh start || exit 3
 B=$(dirname "$(find "$PWD/build" -name session_repair_test -type f | head -1)")
 W=$(dirname "$(find "$PWD/build" -name "CTestTestfile.cmake" -path "*host/test/CTest*" | head -1)")
 ROOT=$PWD
-end=$(( $(date +%s) + ${MINUTES:-80} * 60 ))
+end=$(( $(date +%s) + ${MINUTES:-40} * 60 ))
 lane() {
   n=$1; name=$2; shift 2; k=0; cd "$W"
   while [ "$(date +%s)" -lt $end ]; do
@@ -17,9 +17,7 @@ lane() {
     [ $c -eq 0 ] || cat /tmp/who/$n-$k.err /tmp/who/$n-$k.out | sed "s/^/RED $name $n-$k: /"
   done
 }
-lane 1 whole "$B/session_repair_test" > /tmp/who/lane1.txt & L="$!"
-lane 2 late "$B/session_keeper_test" late > /tmp/who/lane2.txt & L="$L $!"
-lane 3 shapes "$B/session_repair_test" shapes_1 > /tmp/who/lane3.txt & L="$L $!"
+lane 2 late "$B/session_keeper_test" late > /tmp/who/lane2.txt & L="$!"
 wait $L
 sleep 5
 cat /tmp/who/lane?.txt

@@ -25,7 +25,7 @@
 /** The 60 seconds after which a layer that is still starting is ended, and what starting it again takes. */
 #define STUCK_MILLISECONDS (60000 + REPAIR_MILLISECONDS)
 #define LATE_PROVIDER "numbers-late"
-#define LATE_MILLISECONDS "14000"
+#define LATE_MILLISECONDS "16000"
 /** The longest a host may leave a request unanswered as another takes its place. */
 #define SWAP_MILLISECONDS 1000
 /** Enough for a keeper to say what changed and to look after its session once more. */
