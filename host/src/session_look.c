@@ -12,7 +12,6 @@
 #include "allocation.h"
 #include "refusal_json.h"
 #include "file_times.h"
-#include "host_output.h"
 #include "json_members.h"
 #include "pause.h"
 #include "process_alive.h"
@@ -43,9 +42,9 @@ const char *host_layer_identity(const cJSON *layer) {
 }
 
 runtime_session_place host_session_place(const launch_session *session) {
-    runtime_session_place place = {session->context->state, session->loader_id,
+    runtime_session_place place = {session->place->state, session->loader_id,
                                    runtime_json_text(cJSON_GetArrayItem(session->layers, 0), "language"),
-                                   session->context->environment};
+                                   session->place->environment};
     return place;
 }
 
@@ -71,7 +70,7 @@ int host_is_held_by_others(const launch_session *session) {
     const cJSON *layer;
     int held = 0;
     cJSON_ArrayForEach(layer, session->layers) {
-        int others = runtime_is_held_by_others(session->context->state, host_layer_identity(layer), session->holder);
+        int others = runtime_is_held_by_others(session->place->state, host_layer_identity(layer), session->holder);
         if (others < 0) {
             return -1;
         }
@@ -161,9 +160,9 @@ static int is_told(const launch_session *session, const char *language, const ch
 }
 
 /** parts joined, every fix in them as the user can run it and with nothing a terminal acts on; freed, NULL out of memory. */
-static char *shown_text(const char *const *parts, size_t count) {
+static char *shown_text(const launch_session *session, const char *const *parts, size_t count) {
     char *text = spisor_joined_text(parts, count);
-    char *named = text == NULL ? NULL : host_shown_text(text);
+    char *named = text == NULL ? NULL : host_runnable_text(session->place, text);
     char *shown = named == NULL ? NULL : spisor_visible_text(named);
     spisor_memory_release(named);
     spisor_memory_release(text);
@@ -177,7 +176,7 @@ static void say_shown(const launch_session *session, const char *shown, const ch
 }
 
 void host_tell_for_now(const launch_session *session, const char *const *parts, size_t count) {
-    char *shown = shown_text(parts, count);
+    char *shown = shown_text(session, parts, count);
     say_shown(session, shown == NULL ? OUT_OF_MEMORY : shown, NULL);
     spisor_memory_release(shown);
 }
@@ -202,8 +201,8 @@ static cJSON *told_entry(const char *line, const char *fix) {
 }
 
 void host_tell_with_fix(const launch_session *session, const char *const *parts, size_t count, const char *fix) {
-    char *shown = shown_text(parts, count);
-    char *way_out = fix == NULL ? NULL : shown_text(&fix, 1);
+    char *shown = shown_text(session, parts, count);
+    char *way_out = fix == NULL ? NULL : shown_text(session, &fix, 1);
     const char *line = shown == NULL ? OUT_OF_MEMORY : shown;
     int is_before = session->told == NULL;
     say_shown(session, line, way_out);

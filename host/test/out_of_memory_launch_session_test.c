@@ -103,10 +103,10 @@ static int ends_while_watched(exporter_fate fate) {
  * Opens, holds, watches and leaves the session: 1 opened, 0 refused, -1 out of memory. The allocation at attempt fails,
  * counted from the launch, or from the exporter's end when it ends while watched.
  */
-static int run_launch(const host_context *context, const cJSON *layers, exporter_fate fate,
+static int run_launch(const host_launch_place *place, const cJSON *layers, exporter_fate fate,
                       uint64_t attempt) {
     cJSON *refusal = NULL;
-    launch_session session = {.context = context, .loader_id = FRONT, .layers = layers,
+    launch_session session = {.place = place, .loader_id = FRONT, .layers = layers,
                               .holder = (double)current_process_id()};
     if (!ends_while_watched(fate)) {
         fail_allocation(failure_mode, attempt);
@@ -128,16 +128,16 @@ static int run_launch(const host_context *context, const cJSON *layers, exporter
     return answered;
 }
 
-static void every_failure_of(const char *label, const host_context *context, const cJSON *layers,
+static void every_failure_of(const char *label, const host_launch_place *place, const cJSON *layers,
                              exporter_fate fate, int expected) {
-    runtime_session_place place = {state, FRONT, "c", context->environment};
+    runtime_session_place session = {state, FRONT, "c", place->environment};
     uint64_t attempt = 0;
     int ran_whole = 0;
     while (check_failures == 0 && !ran_whole) {
         remove_wire();
-        lay_session(&place, fate);
+        lay_session(&session, fate);
         int64_t baseline = spisor_memory_live_blocks();
-        int answered = run_launch(context, layers, fate, attempt);
+        int answered = run_launch(place, layers, fate, attempt);
         ran_whole = attempt > 0 && !spisor_memory_failed();
         spisor_memory_fail_at(0);
         if (spisor_memory_live_blocks() != baseline || (answered != expected && (attempt == 0 || answered != -1))) {
@@ -170,18 +170,18 @@ static int is_asked(int count, char **arguments, int at, const char *name) {
 
 /** Every part in both failure modes, or the part and the mode, `once` or `sticky`, the arguments name. */
 int main(int count, char **arguments) {
-    host_context context;
+    host_launch_place place;
     spisor_value_tree manifest;
     runtime_testing_install install;
     spisor_json_use_library_allocator();
-    memset(&context, 0, sizeof context);
+    memset(&place, 0, sizeof place);
     start_parent("launch");
     laid_out home = lay_loader(&manifest, &install);
     state = places.state;
-    context.state = places.state;
-    context.cache = places.cache;
-    context.portable = places.portable;
-    context.environment = parsed_json("{}");
+    place.state = places.state;
+    place.cache = places.cache;
+    place.portable = places.portable;
+    place.environment = parsed_json("{}");
     cJSON *layers = parsed_json("[{\"language\": \"c\", \"hostId\": \"" FRONT "\", " NO_START "}, "
                                 "{\"language\": \"fixture-two\", \"hostId\": \"" EXPORTER "\", " NO_START "}]");
     int ran = 0;
@@ -190,13 +190,13 @@ int main(int count, char **arguments) {
         for (size_t index = 0; index < sizeof parts / sizeof *parts; index++) {
             const failing_part *part = &parts[index];
             if (is_asked(count, arguments, 1, part->name) && is_asked(count, arguments, 2, mode)) {
-                every_failure_of(part->label, &context, layers, part->fate, part->expected);
+                every_failure_of(part->label, &place, layers, part->fate, part->expected);
                 ran++;
             }
         }
     }
     cJSON_Delete(layers);
-    cJSON_Delete(context.environment);
+    cJSON_Delete(place.environment);
     CHECK(ran > 0);
     release(&home);
     spisor_value_release(&manifest);

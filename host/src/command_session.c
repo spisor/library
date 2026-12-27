@@ -119,7 +119,7 @@ static void await_the_end_of_application(void *argument) {
 
 /** {<language>: <endpoint>} of every layer that serves others now; NULL when it cannot be told. */
 static cJSON *serving_layers(const launch_session *session) {
-    runtime_session_place place = {session->context->state, session->loader_id, NULL, NULL};
+    runtime_session_place place = {session->place->state, session->loader_id, NULL, NULL};
     int out_of_memory = 0;
     cJSON *wire = runtime_session_wire(&place, &out_of_memory);
     cJSON *serving = out_of_memory ? NULL : cJSON_CreateObject();
@@ -189,7 +189,7 @@ static int keep_session(const host_context *context, const char *loader_id, cons
                         const cJSON *layers, double application) {
     static kept_application awaited;
     cJSON *refusal = NULL;
-    launch_session session = {.context = context, .loader_id = loader_id, .layers = layers,
+    launch_session session = {.place = context, .loader_id = loader_id, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id(),
                               .caller = &keeper,
                               .is_told_again = cli_error_is_terminal(), .is_kept = 1};
@@ -218,7 +218,8 @@ static int form_recorded(const host_context *context, const char *loader_id, dou
                   runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                  host_text(loader.registration, "home"), loader.registration,
                                                  &refusal);
-    cJSON *layers = started ? host_loader_layers(context, &keeper, loader_id, &loader, &refusal) : NULL;
+    cJSON *layers = started ? host_loader_layers(context, &keeper, loader_id, loader.registration,
+                                                 loader.plugins, &refusal) : NULL;
     int code = layers == NULL ? cli_refuse(refusal)
                               : keep_session(context, loader_id, &loader, layers, application);
     cJSON_Delete(layers);

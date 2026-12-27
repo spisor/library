@@ -77,7 +77,7 @@ static void end_whole(const launch_session *session, const cJSON *wire, const cJ
     if (!host_end_looked_at(look)) {
         return;
     }
-    runtime_withdraw_ready(session->context->state, host_layer_identity(layer), host_process_of(look));
+    runtime_withdraw_ready(session->place->state, host_layer_identity(layer), host_process_of(look));
     if (endpoint != NULL) {
         runtime_remove_endpoint(endpoint);
     }
@@ -102,7 +102,7 @@ static int is_any_still_leaving(const launch_session *session) {
     int leaving = 0;
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
-        int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
+        int looked = runtime_look_at_layer(session->place->state, host_layer_identity(layer), &look);
         leaving += looked && host_is_to_leave_in_peace(session, &look);
         runtime_end_look(&look);
     }
@@ -117,7 +117,7 @@ void host_tell_who_leaves(const launch_session *session, double since, const cha
     cJSON_ArrayForEach(layer, session->layers) {
         const char *language = runtime_json_text(layer, "language");
         runtime_layer_look look;
-        int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
+        int looked = runtime_look_at_layer(session->place->state, host_layer_identity(layer), &look);
         if (looked && host_is_to_leave_in_peace(session, &look) && !cJSON_HasObjectItem(told, language) &&
             cJSON_AddTrueToObject(told, language) != NULL) {
             host_tell_of_leaving(session, layer, look.record, way_out);
@@ -144,7 +144,7 @@ int host_end_starting(const launch_session *session, const cJSON *wire) {
     int ended = 1;
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
-        ended = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && ended;
+        ended = runtime_look_at_layer(session->place->state, host_layer_identity(layer), &look) && ended;
         if (look.life == LAYER_STARTING || (look.life == LAYER_SILENT && look.is_last_started) ||
             has_had_time_to_leave(session, &look)) {
             end_whole(session, wire, layer, &look);

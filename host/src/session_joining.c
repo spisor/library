@@ -41,7 +41,7 @@ int host_is_reached(const launch_session *session, const cJSON *wire, const cJSO
     int reached = endpoint == NULL;
     cJSON_ArrayForEach(other, session->layers) {
         runtime_layer_look look;
-        runtime_look_at_layer(session->context->state, host_layer_identity(other), &look);
+        runtime_look_at_layer(session->place->state, host_layer_identity(other), &look);
         serves = serves || (other == front && look.life == LAYER_READY);
         reached = reached || (imports(&look, endpoint) && !host_is_unreached_by(&look, language));
         runtime_end_look(&look);
@@ -56,7 +56,7 @@ int host_has_not_joined(const launch_session *session, const cJSON *wire, const 
     if (runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
         return 0;
     }
-    int serves = runtime_look_at_layer(session->context->state, host_layer_identity(session->layers->child), &front) &&
+    int serves = runtime_look_at_layer(session->place->state, host_layer_identity(session->layers->child), &front) &&
                  front.life == LAYER_READY;
     int has_not = serves && (host_run_of(&front) == replaces || host_is_unreached_by(&front, language));
     runtime_end_look(&front);

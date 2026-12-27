@@ -35,7 +35,7 @@ static void register_again(const host_context *context, const host_caller *calle
     if (status != SPISOR_OK) {
         cJSON *refusal = host_refusal_json(&declined);
         const char *parts[3] = {"spisor could not register ", id, " again: "};
-        host_say_refusal(caller, parts, 3, refusal);
+        host_say_refusal(context, caller, parts, 3, refusal);
         cJSON_Delete(refusal);
     }
     install->release_register_loader_answer(install->context, &registered);

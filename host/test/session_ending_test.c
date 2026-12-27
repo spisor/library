@@ -96,10 +96,10 @@ static void each_end_pauses_longer_until_it_is_given_up(end_noter note, runtime_
     static const double pauses[] = {0, 2000, 8000};
     start_empty_directory(STATE);
     CHECK(spisor_make_directories(STATE "/processes") == SPISOR_OK);
-    host_context context = {.environment = cJSON_CreateObject(), .state = STATE, .cache = STATE};
+    host_launch_place place = {.environment = cJSON_CreateObject(), .state = STATE, .cache = STATE};
     cJSON *layers = cJSON_Parse("[{\"hostId\": \"door\", \"language\": \"one\"}, "
                                 "{\"hostId\": \"door.two\", \"language\": \"two\", \"plugins\": {\"far\": \"1.0.0\"}}]");
-    launch_session session = {.context = &context, .loader_id = "door", .layers = layers,
+    launch_session session = {.place = &place, .loader_id = "door", .layers = layers,
                               .started = cJSON_CreateObject(), .met = cJSON_CreateObject()};
     cJSON *refusal = NULL;
     cJSON *wire = runtime_new_session_wire(&refusal);
@@ -121,7 +121,7 @@ static void each_end_pauses_longer_until_it_is_given_up(end_noter note, runtime_
     cJSON_Delete(session.met);
     cJSON_Delete(session.started);
     cJSON_Delete(layers);
-    cJSON_Delete(context.environment);
+    cJSON_Delete(place.environment);
 }
 
 int main(void) {

@@ -2,7 +2,7 @@
 #define HOST_LAUNCH_SESSION_H
 
 #include "cJSON.h"
-#include "host_context.h"
+#include "launch_place.h"
 #include "session_caller.h"
 #include "thread.h"
 
@@ -16,7 +16,7 @@
 typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } session_lateness;
 
 /**
- * One launch's part in the session of loader_id: the context it reads, `layers`, the start of each in the
+ * One launch's part in the session of loader_id: the place it starts for, `layers`, the start of each in the
  * order hosts' layer_start answered them, `holder`, this process, and once
  * it runs `application`, 0 before; `caller`, whom it tells and asks, NULL for nobody, and `is_told_again`, whether what the caller was told while
  * the application ran is said once more after it, as on a terminal it drew on; and `is_kept`, whether it is held for an application this process did not start, so that nobody can press
@@ -36,7 +36,7 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * {peer: when it was first seen} of who is connected to the front door, as host_has_young_requests keeps it, NULL before.
  */
 typedef struct launch_session {
-    const host_context *context;
+    const host_launch_place *place;
     const char *loader_id;
     const cJSON *layers;
     const char *home;
