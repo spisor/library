@@ -168,24 +168,6 @@ static int is_ours(const struct sigaction *action) {
     return (action->sa_flags & SA_SIGINFO) != 0 && action->sa_sigaction == hear;
 }
 
-int runtime_hear_stop_signals(void) {
-    heard = 0;
-    if (!has_wake()) {
-        return 0;
-    }
-    for (int index = 0; index < STOP_SIGNALS; index++) {
-        struct sigaction now;
-        if (is_taken[index] || sigaction(stop_signals[index], NULL, &now) != 0 || !asks_the_program(&now)) {
-            continue;
-        }
-        before[index] = now;
-        now.sa_flags |= SA_SIGINFO;
-        now.sa_sigaction = hear;
-        is_taken[index] = sigaction(stop_signals[index], &now, NULL) == 0;
-    }
-    return 1;
-}
-
 /** Keeps this library loaded, as whoever took a signal after it calls its handler for good. */
 static void stay_loaded(void) {
     Dl_info self;
@@ -218,5 +200,25 @@ void runtime_forget_stop_signals(void) {
             stay_loaded();
         }
     }
+}
+
+/** @implNote Forgets first, as a process forked during a run has its signals and may have set its own handler. */
+int runtime_hear_stop_signals(void) {
+    runtime_forget_stop_signals();
+    heard = 0;
+    if (!has_wake()) {
+        return 0;
+    }
+    for (int index = 0; index < STOP_SIGNALS; index++) {
+        struct sigaction now;
+        if (is_taken[index] || sigaction(stop_signals[index], NULL, &now) != 0 || !asks_the_program(&now)) {
+            continue;
+        }
+        before[index] = now;
+        now.sa_flags |= SA_SIGINFO;
+        now.sa_sigaction = hear;
+        is_taken[index] = sigaction(stop_signals[index], &now, NULL) == 0;
+    }
+    return 1;
 }
 #endif
