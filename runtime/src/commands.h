@@ -68,7 +68,7 @@ typedef struct runtime_command_request {
  * does.
  *
  * @implNote The whole call holds runtime_hosts_lock once, and the changes it records are applied
- * with runtime_changes_apply_held, so a request racing a rename from forebay can lose neither the
+ * with runtime_changes_apply_held, so a request racing a rename from elsewhere can lose neither the
  * entry nor its shim.
  */
 spisor_status runtime_commands_serve(runtime_command_operation operation, const runtime_command_request *request,
