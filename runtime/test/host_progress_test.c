@@ -14,10 +14,19 @@
 #include "directory_listing.h"
 #include "held_port.h"
 
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#endif
+
 #include "atomic.h"
 #include "json_of.h"
 #include "host_fixture.h"
 #include "standard_input.h"
+#include "stop_signals.h"
 #include "config.h"
 #include "front_door_models.h"
 #include "host_run_hooks.h"
@@ -2151,6 +2160,75 @@ static int hears(void (*handler)(int number)) {
     return sigaction(SIGTERM, NULL, &now) == 0 && now.sa_handler == handler;
 }
 
+/** As a program does that closes every file it did not open itself, but for its three streams. */
+static void close_every_pipe(void) {
+    struct stat found;
+    for (int file = 3; file < 256; file++) {
+        if (fstat(file, &found) == 0 && S_ISFIFO(found.st_mode)) {
+            close(file);
+        }
+    }
+}
+
+/** Its numbers then name other files, to which no signal is written. */
+static void a_run_whose_program_closes_its_files_hears_the_request_all_the_same(void) {
+    enum { FILES = 4 };
+    int files[FILES];
+    struct stat written;
+    started_run run = serving_a_program_that_can_be_asked("closes-files");
+    char path[1024];
+    snprintf(path, sizeof path, "%s/reused.txt", portable);
+    close_every_pipe();
+    for (int index = 0; index < FILES; index++) {
+        files[index] = open(path, O_RDWR | O_CREAT | O_APPEND, 0600);
+        CHECK(files[index] >= 0);
+    }
+    clock_t used = clock();
+    runtime_pause_milliseconds(LEAVING);
+    CHECK((double)(clock() - used) * 1000.0 / CLOCKS_PER_SEC < LEAVING / 2);
+    ask_the_program_to_stop();
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    CHECK(fstat(files[0], &written) == 0 && written.st_size == 0);
+    for (int index = 0; index < FILES; index++) {
+        close(files[index]);
+    }
+    release_run(&run);
+    stop_expecting(0, "a serve run whose program closed its files");
+    finish_base();
+}
+
+static volatile long woken;
+
+static void await_one(void *unused) {
+    (void)unused;
+    runtime_await_stop_signal();
+    runtime_atomic_increment(&woken);
+}
+
+/** Without exec, so the child has what the parent waits with. */
+static void a_child_that_hears_for_itself_wakes_no_one_else(void) {
+    runtime_thread waits;
+    int status = 0;
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    CHECK(runtime_hear_stop_signals());
+    woken = 0;
+    CHECK(runtime_thread_start(&waits, await_one, NULL));
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(10);
+        int is_heard = runtime_hear_stop_signals() && raise(SIGTERM) == 0;
+        runtime_await_stop_signal();
+        _exit(is_heard && runtime_stop_signals() == 1 ? 0 : 1);
+    }
+    CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    runtime_pause_milliseconds(100);
+    CHECK(woken == 0 && runtime_stop_signals() == 0);
+    runtime_end_stop_signal_wait();
+    runtime_thread_join(&waits);
+    CHECK(woken == 1);
+    runtime_forget_stop_signals();
+}
+
 static void a_start_that_is_refused_hands_the_signal_back(void) {
     CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
     start_held_host_world("refused-hands-back");
@@ -2284,6 +2362,8 @@ int main(void) {
     a_run_asked_to_stop_that_left_in_time_is_not_ended();
 #if !defined(_WIN32)
     a_run_that_left_hands_the_signal_back();
+    a_run_whose_program_closes_its_files_hears_the_request_all_the_same();
+    a_child_that_hears_for_itself_wakes_no_one_else();
     a_start_that_is_refused_hands_the_signal_back();
     a_signal_the_program_ignores_stays_ignored();
 #endif
