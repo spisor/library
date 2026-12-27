@@ -9,11 +9,15 @@
 #include <windows.h>
 
 #include "allocation.h"
+#include "file_replacement.h"
 #include "memory_error.h"
 #include "wide_path.h"
 
 #define HELD_ATTEMPTS 40
 #define HELD_PAUSE_MILLISECONDS 25
+#define FILE_TIME_SECOND 10000000ULL
+#define LONGEST_REPLACING FILE_TIME_SECOND
+#define FRESH_REPLACEMENT (10 * FILE_TIME_SECOND)
 
 /** The handle as a C stream, which owns it; NULL with *out_of_memory set when memory ran out making it one. */
 static FILE *stream_of(HANDLE handle, int writing, int *out_of_memory) {
@@ -31,20 +35,104 @@ static FILE *stream_of(HANDLE handle, int writing, int *out_of_memory) {
     return file;
 }
 
+static int was_written_lately(FILETIME written) {
+    FILETIME now;
+    GetSystemTimePreciseAsFileTime(&now);
+    ULARGE_INTEGER from = {.LowPart = written.dwLowDateTime, .HighPart = written.dwHighDateTime};
+    ULARGE_INTEGER to = {.LowPart = now.dwLowDateTime, .HighPart = now.dwHighDateTime};
+    return from.QuadPart <= to.QuadPart && to.QuadPart - from.QuadPart < FRESH_REPLACEMENT;
+}
+
+/** Whether a replacement matching pattern was written lately; an older one was left behind by a writer that died. */
+static int has_fresh_replacement(const wchar_t *pattern) {
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW(pattern, &found);
+    int is_fresh = 0;
+    for (int more = search != INVALID_HANDLE_VALUE; more && !is_fresh; more = FindNextFileW(search, &found)) {
+        is_fresh = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && was_written_lately(found.ftLastWriteTime);
+    }
+    if (search != INVALID_HANDLE_VALUE) {
+        FindClose(search);
+    }
+    return is_fresh;
+}
+
+/** Whether a look that failed so may have met a file being replaced: Windows denies the old one on its way out. */
+static int is_failure_of_a_replacing(DWORD error) {
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_ACCESS_DENIED;
+}
+
+/** A wait for a file being replaced: zero before the first look that failed. */
+typedef struct replacing_wait {
+    ULONGLONG since;
+    int is_settled;
+} replacing_wait;
+
+/** Whether the wait has lasted as long as it may, by a clock no change of the time moves and no sleep of the machine. */
+static int is_waited_out(replacing_wait *wait) {
+    ULONGLONG now;
+    QueryUnbiasedInterruptTime(&now);
+    wait->since = wait->since == 0 ? now : wait->since;
+    return now - wait->since >= LONGEST_REPLACING;
+}
+
 /**
- * The handle of the file at path, tried for a second while another program holds it without sharing, as a scanner or a
- * backup does for a moment.
+ * Whether a file has to be looked for again after a look that failed: while a replacement for it stands beside it, and
+ * once more after none does or it was waited out. 0 with the last error telling so when memory ran out.
+ *
+ * @implNote No Windows rename replaces a file in one step for those who look: the name is free for a moment before the
+ * new file takes it, and until then that file stands under the name spisor_temporary_path_for gave it.
  */
-static HANDLE opened_retrying(const wchar_t *path, DWORD access, DWORD disposition, DWORD flags) {
-    HANDLE handle = INVALID_HANDLE_VALUE;
-    for (int attempt = 1; handle == INVALID_HANDLE_VALUE; attempt++) {
-        handle = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, disposition,
-                             FILE_ATTRIBUTE_NORMAL | flags, NULL);
-        if (handle != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION || attempt == HELD_ATTEMPTS) {
-            break;
-        }
+static int is_worth_another_look(const wchar_t *path, replacing_wait *wait) {
+    if (wait->is_settled || !is_failure_of_a_replacing(GetLastError())) {
+        return 0;
+    }
+    size_t length = wcslen(path);
+    wchar_t *pattern = spisor_memory_allocate(length * sizeof(wchar_t) + sizeof SPISOR_REPLACEMENT_SUFFIX_PATTERN);
+    if (pattern == NULL) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
+    }
+    memcpy(pattern, path, length * sizeof(wchar_t));
+    memcpy(pattern + length, SPISOR_REPLACEMENT_SUFFIX_PATTERN, sizeof SPISOR_REPLACEMENT_SUFFIX_PATTERN);
+    wait->is_settled = !has_fresh_replacement(pattern) || is_waited_out(wait);
+    spisor_memory_release(pattern);
+    if (!wait->is_settled) {
         Sleep(HELD_PAUSE_MILLISECONDS);
     }
+    return 1;
+}
+
+unsigned long spisor_windows_attributes(const wchar_t *path) {
+    replacing_wait wait = {0, 0};
+    DWORD attributes = GetFileAttributesW(path);
+    while (attributes == INVALID_FILE_ATTRIBUTES && is_worth_another_look(path, &wait)) {
+        attributes = GetFileAttributesW(path);
+    }
+    return attributes;
+}
+
+static int is_held(int attempt) {
+    if (GetLastError() != ERROR_SHARING_VIOLATION || attempt == HELD_ATTEMPTS) {
+        return 0;
+    }
+    Sleep(HELD_PAUSE_MILLISECONDS);
+    return 1;
+}
+
+/**
+ * The handle of the file at path, tried for a second while another program holds it without sharing, as a scanner or a
+ * backup does for a moment, or while it is being replaced.
+ */
+static HANDLE opened_retrying(const wchar_t *path, DWORD access, DWORD disposition, DWORD flags) {
+    HANDLE handle;
+    replacing_wait wait = {0, 0};
+    int attempt = 0;
+    do {
+        attempt++;
+        handle = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, disposition,
+                             FILE_ATTRIBUTE_NORMAL | flags, NULL);
+    } while (handle == INVALID_HANDLE_VALUE && (is_held(attempt) || is_worth_another_look(path, &wait)));
     return handle;
 }
 

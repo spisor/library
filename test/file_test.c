@@ -412,6 +412,87 @@ static void replaces_a_fresh_executable_held_for_a_moment_after_retrying(void) {
 #endif
 
 #if defined(_WIN32)
+#define REPLACED SPISOR_SCRATCH_PATH "/being-replaced.txt"
+
+/** Writes the replacement of REPLACED under the name a writer gives it, freed. */
+static char *written_replacement(void) {
+    char *replacement = spisor_temporary_path_for(REPLACED);
+    remove(REPLACED);
+    CHECK(replacement != NULL && write_fixture(replacement, CONTENT));
+    return replacement;
+}
+
+static DWORD WINAPI finish_the_replacing_after_a_moment(LPVOID replacement) {
+    int out_of_memory;
+    Sleep(200);
+    int moved = spisor_windows_move_over(replacement, REPLACED, &out_of_memory);
+    spisor_memory_release(replacement);
+    return (DWORD)moved;
+}
+
+/**
+ * Halts a replacing where Windows has taken the old file from the name and not yet given it the new one, and ends it a
+ * moment later.
+ */
+static HANDLE halt_a_replacing(void) {
+    HANDLE thread = CreateThread(NULL, 0, finish_the_replacing_after_a_moment, written_replacement(), 0, NULL);
+    CHECK(thread != NULL);
+    return thread;
+}
+
+static void expect_replaced(HANDLE thread) {
+    DWORD moved = 0;
+    WaitForSingleObject(thread, 5000);
+    CHECK(GetExitCodeThread(thread, &moved) && moved == 1);
+    CloseHandle(thread);
+}
+
+static void a_file_being_replaced_is_not_missing(void) {
+    HANDLE thread = halt_a_replacing();
+    CHECK(spisor_probe_file(REPLACED) == SPISOR_FILE_PRESENT);
+    expect_replaced(thread);
+}
+
+static void a_file_being_replaced_is_read(void) {
+    HANDLE thread = halt_a_replacing();
+    read_back_equals(REPLACED, CONTENT);
+    expect_replaced(thread);
+}
+
+static void age(const char *path, long long seconds) {
+    FILETIME written;
+    ULARGE_INTEGER time;
+    GetSystemTimeAsFileTime(&written);
+    time.LowPart = written.dwLowDateTime;
+    time.HighPart = written.dwHighDateTime;
+    time.QuadPart -= (ULONGLONG)(seconds * 10000000LL);
+    written.dwLowDateTime = time.LowPart;
+    written.dwHighDateTime = time.HighPart;
+    HANDLE file = CreateFileA(path, FILE_WRITE_ATTRIBUTES, 0, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(file != INVALID_HANDLE_VALUE && SetFileTime(file, NULL, NULL, &written));
+    CloseHandle(file);
+}
+
+/** A replacement whose writer died says nothing about the file, nor does one from a time still to come. */
+static void a_file_beside_a_replacement_left_behind_is_missing_at_once(long long seconds) {
+    char *replacement = written_replacement();
+    age(replacement, seconds);
+    ULONGLONG since = GetTickCount64();
+    CHECK(spisor_probe_file(REPLACED) == SPISOR_FILE_MISSING);
+    CHECK(GetTickCount64() - since < 500);
+    remove(replacement);
+    spisor_memory_release(replacement);
+}
+
+static void a_replacing_that_never_ends_is_waited_out(void) {
+    char *replacement = written_replacement();
+    ULONGLONG since = GetTickCount64();
+    CHECK(spisor_probe_file(REPLACED) == SPISOR_FILE_MISSING);
+    CHECK(GetTickCount64() - since >= 900);
+    remove(replacement);
+    spisor_memory_release(replacement);
+}
+
 /** A dot segment under the extended-length prefix is taken literally, so the allocation-free form refuses one. */
 static void reads_a_file_another_program_holds_alone_for_a_moment(void) {
     static const char *const path = SPISOR_SCRATCH_PATH "/held-for-a-moment.txt";
@@ -494,6 +575,11 @@ int main(void) {
     moves_a_program_nobody_may_write_in_onto_its_name();
     replaces_a_fresh_executable_held_for_a_moment_after_retrying();
     reads_a_file_another_program_holds_alone_for_a_moment();
+    a_file_being_replaced_is_not_missing();
+    a_file_being_replaced_is_read();
+    a_file_beside_a_replacement_left_behind_is_missing_at_once(60);
+    a_file_beside_a_replacement_left_behind_is_missing_at_once(-60);
+    a_replacing_that_never_ends_is_waited_out();
     a_long_path_holding_a_dot_segment_is_refused();
     a_temporary_is_never_created_over_an_existing_file();
 #endif
