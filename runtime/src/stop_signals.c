@@ -127,7 +127,7 @@ static void hear(int number, siginfo_t *information, void *context) {
 
 /** @implNote SA_SIGINFO may stand beside SIG_DFL and SIG_IGN as well, so it says nothing of whether there is a handler. */
 static int asks_the_program(const struct sigaction *action) {
-    return (action->sa_flags & SA_SIGINFO) != 0 || (action->sa_handler != SIG_DFL && action->sa_handler != SIG_IGN);
+    return action->sa_handler != SIG_DFL && action->sa_handler != SIG_IGN;
 }
 
 static int is_ours(const struct sigaction *action) {
