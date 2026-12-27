@@ -12,10 +12,9 @@
 #include "cli/own_executable.h"
 #include "paths.h"
 #include "refusal_json.h"
+#include "run_records.h"
 #include "runtime/processes.h"
 #include "path_separator.h"
-
-#define STAMP_MILLISECONDS 5000u
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -67,11 +66,15 @@ static char *final_path(const char *path) {
 
 #endif
 
-static void report(const own_run *run, const char *executable, const char *problem) {
+static void report(const own_run *run, const char *executable, const char *problem, const char *fix) {
     const char *parts[5] = {"spisor cannot keep the ", run->id, " version it runs from a sweep: ", executable, problem};
+    host_say(run->caller, parts, 5, fix);
+}
+
+static void report_elsewhere(const own_run *run, const char *executable, const char *problem) {
     const char *way_out[5] = {"run ", run->id, " from <cache>/bundles/", run->id, "/<version>/, as spisor-boot does"};
     char *fix = spisor_joined_text(way_out, 5);
-    host_say(run->caller, parts, 5, fix);
+    report(run, executable, problem, fix);
     spisor_memory_release(fix);
 }
 
@@ -94,7 +97,7 @@ static char *own_version(const own_run *run) {
             memcpy(version, start, length);
             version[length] = 0;
         } else {
-            report(run, executable, " lies in the bundles folder but in no version of it");
+            report_elsewhere(run, executable, " lies in the bundles folder but in no version of it");
         }
     }
     spisor_memory_release(resolved);
@@ -113,7 +116,7 @@ static char *recorded(const own_run *run, const char *version) {
     argument.host_id = run->id;
     argument.run = version == NULL ? NULL : &ran;
     argument.run_count = version == NULL ? 0 : 1;
-    argument.check_milliseconds = STAMP_MILLISECONDS;
+    argument.check_milliseconds = RUNTIME_DEFAULT_CHECK_MILLISECONDS;
     argument.record = run->record;
     char *copy = NULL;
     if (processes->record_run(processes->context, &argument, &answer, NULL) == SPISOR_OK) {
@@ -126,44 +129,16 @@ static char *recorded(const own_run *run, const char *version) {
     return copy;
 }
 
-static void stamp_until_over(void *argument) {
-    own_run *run = argument;
-    double due = runtime_clock_milliseconds() + STAMP_MILLISECONDS;
-    spisor_mutex_lock(&run->mutex);
-    while (!run->is_over) {
-        double left = due - runtime_clock_milliseconds();
-        if (left > 0) {
-            runtime_condition_wait_for(&run->wake, &run->mutex, left);
-            continue;
-        }
-        spisor_memory_release(recorded(run, run->version));
-        due = runtime_clock_milliseconds() + STAMP_MILLISECONDS;
-    }
-    spisor_mutex_unlock(&run->mutex);
+static void stamp(void *context) {
+    own_run *run = context;
+    spisor_memory_release(recorded(run, run->version));
 }
 
 static void start_stamping(own_run *run) {
-    run->is_over = 0;
-    run->mutex = (spisor_mutex)SPISOR_MUTEX_INIT;
-    runtime_condition_init(&run->wake);
-    run->is_stamped = runtime_thread_start_beside_signals(&run->thread, stamp_until_over, run);
-    if (!run->is_stamped) {
-        runtime_condition_destroy(&run->wake);
-        report(run, run->version, " is recorded, but the system starts no thread that keeps the record up to date");
+    if (!runtime_start_stamping(&run->stamper, stamp, run)) {
+        report(run, run->version, " is recorded, but the system starts no thread that keeps the record up to date",
+               "close some programs, then start it again");
     }
-}
-
-static void end_stamping(own_run *run) {
-    if (!run->is_stamped) {
-        return;
-    }
-    spisor_mutex_lock(&run->mutex);
-    run->is_over = 1;
-    runtime_condition_wake_all(&run->wake);
-    spisor_mutex_unlock(&run->mutex);
-    runtime_thread_join(&run->thread);
-    runtime_condition_destroy(&run->wake);
-    run->is_stamped = 0;
 }
 
 void host_start_own_run(own_run *run, const host_context *context, const host_caller *caller, const char *id) {
@@ -171,13 +146,14 @@ void host_start_own_run(own_run *run, const host_context *context, const host_ca
     run->caller = caller;
     run->id = id;
     run->record = NULL;
-    run->is_stamped = 0;
+    run->stamper.is_started = 0;
     run->version = own_version(run);
     run->record = run->version == NULL ? NULL : recorded(run, run->version);
     if (run->record != NULL) {
         start_stamping(run);
     } else if (run->version != NULL) {
-        report(run, run->version, " could not be recorded as running");
+        report(run, run->version, " could not be recorded as running",
+               "check that the state folder can be written to, then start it again");
     }
 }
 
@@ -198,7 +174,7 @@ int host_is_own_run_current(const own_run *run, cJSON **refusal) {
 }
 
 void host_finish_own_run(own_run *run) {
-    end_stamping(run);
+    runtime_end_stamping(&run->stamper);
     spisor_memory_release(run->version);
     run->version = NULL;
     if (run->record == NULL) {

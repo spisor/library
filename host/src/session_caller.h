@@ -11,10 +11,9 @@
 typedef enum host_wait { HOST_WAIT_OPENING, HOST_WAIT_LEAVING } host_wait;
 
 /**
- * say gets each entry the user is to read, a line and what they can do about it, NULL for nothing, neither with a line end
- * or anything a terminal acts on; asks_to_stop is
- * whether such a wait is to be given up now, asked by each at least every 100 ms, and only reads. Both are called on the
- * thread that opens or closes the session and on that of its watch.
+ * say gets each entry the user is to read, a line and what they can do about it, NULL for nothing, neither with a line
+ * end or anything a terminal acts on; asks_to_stop is whether such a wait is to be given up now, asked by each at least
+ * every 100 ms, and only reads. Both are called on the thread that opens or closes the session and on that of its watch.
  */
 typedef struct host_caller {
     void *context;

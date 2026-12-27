@@ -976,10 +976,11 @@ static int has_front_door_refused(const launch_session *session) {
  * @implNote The front door hears of a layer's end by its connection, a moment before its process is seen to be gone, so
  * only its refusal is worth waiting for that.
  */
-static int can_do_without(const launch_session *session) {
+static int can_do_without(launch_session *session) {
     double until = runtime_clock_milliseconds() + ENDING_MILLISECONDS;
     int can = session->waited_enough || has_any_failed(session);
-    while (!can && has_front_door_refused(session) && runtime_clock_milliseconds() < until) {
+    while (!can && has_front_door_refused(session) && runtime_clock_milliseconds() < until &&
+           !host_is_stopping(session)) {
         runtime_pause_milliseconds(POLL_MILLISECONDS);
         can = has_any_failed(session);
     }
