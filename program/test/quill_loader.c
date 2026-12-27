@@ -17,7 +17,9 @@
 #include "program/program.h"
 #include "runtime/changes.h"
 #include "runtime/hosts.h"
+#include "runtime/pages.h"
 #include "runtime/src/pause.h"
+#include "runtime/test/page_book.h"
 #include "spisor/allocation.h"
 
 #if defined(_WIN32)
@@ -27,9 +29,10 @@
 /**
  * @file
  * quill-loader <word>: `register` as an install starts it; `open` registers what is left, says so in the signals folder
- * and stays until it is released there; `pages` prints whether something draws; `action` runs one of a plugin's; `layers`
- * asks how its layers start; `files` prints where the files lie an entry may name; `signals` prints who takes a signal its
- * own thread holds back. Files in the signals folder tell it what has become of Quill, and where to wait or end.
+ * and stays until it is released there; `pages` prints whether something draws; `plugins` prints the page of its
+ * plugins; `action` runs one of a plugin's; `layers` asks how its layers start; `files` prints where the files lie an entry
+ * may name; `signals` prints who takes a signal its own thread holds back. Files in the signals folder tell it what has
+ * become of Quill, and where to wait or end.
  */
 
 #define OPENED_CODE 5
@@ -254,6 +257,46 @@ static int show_pages(spisor_program *program) {
     return 0;
 }
 
+static spisor_status open_plugins(const spisor_program *program, const runtime_pages_definition *pages, page_book *book,
+                                  runtime_pages_handle **opened) {
+    runtime_pages_open_argument argument = SPISOR_INIT(runtime_pages_open_argument);
+    spisor_refusal why = SPISOR_INIT(spisor_refusal);
+    runtime_variable *variables =
+        spisor_program_variables(spisor_program_environment(program), &argument.environment_count);
+    argument.writer = &book->writer;
+    argument.prefix = "quill/";
+    argument.environment = variables;
+    argument.host_id = own_id;
+    spisor_status status = pages->open(pages->context, &argument, opened, &book->program, &why);
+    if (status != SPISOR_OK) {
+        fprintf(stderr, "%s\n", why.detail == NULL ? "out of memory" : why.detail);
+    }
+    pages->release_refusal(pages->context, &why);
+    spisor_memory_release(variables);
+    return status;
+}
+
+/** Prints the page of the program's plugins, made by the runtime it loaded. */
+static int show_plugins(spisor_program *program) {
+    static page_book book;
+    cJSON *refusal = NULL;
+    const runtime_pages_definition *pages = spisor_program_service(program, "pages.0", 1, &refusal);
+    runtime_pages_handle *opened = NULL;
+    if (pages == NULL) {
+        return refuse(program, refusal);
+    }
+    book_start(&book);
+    spisor_status status = open_plugins(program, pages, &book, &opened);
+    if (status == SPISOR_OK) {
+        book_open(&book, "quill/plugins");
+        fputs(book.sheet, stdout);
+        book_end(&book);
+        pages->close(pages->context, opened);
+    }
+    spisor_program_close(program);
+    return status == SPISOR_OK && check_failures == 0 ? 0 : 1;
+}
+
 #if !defined(_WIN32)
 static volatile sig_atomic_t is_taken;
 
@@ -305,6 +348,9 @@ static int run(int count, char **arguments) {
     }
     if (count > 1 && strcmp(arguments[1], "files") == 0) {
         return show_files(program);
+    }
+    if (count > 1 && strcmp(arguments[1], "plugins") == 0) {
+        return show_plugins(program);
     }
 #if !defined(_WIN32)
     if (count > 1 && strcmp(arguments[1], "signals") == 0) {

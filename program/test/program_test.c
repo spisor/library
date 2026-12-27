@@ -432,6 +432,19 @@ static void the_library_that_draws_is_the_one_the_user_chose(void) {
     finish_world(&world);
 }
 
+static void its_plugins_are_shown_on_a_page_of_the_runtime(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "plugins", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    start_program(&world, &run, "1.0.0", "plugins");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == 0);
+    expect_contains(run.out, "title Plugins", "the page");
+    expect_contains(run.out, QUILL_PLUGIN, "the plugin it requires");
+    program_free(&run);
+    finish_world(&world);
+}
+
 #if !defined(_WIN32)
 /** A signal another thread took would end no wait of the program's, such as the one for a child. */
 static void a_signal_is_left_to_the_program(void) {
@@ -1174,6 +1187,7 @@ int main(int count, char **arguments) {
         CASE(a_library_cut_short_is_refused),
         CASE(one_killed_hard_leaves_nothing_that_counts),
         CASE(the_library_that_draws_is_the_one_the_user_chose),
+        CASE(its_plugins_are_shown_on_a_page_of_the_runtime),
         CASE(it_runs_an_action_of_one_of_its_plugins),
         CASE(an_install_killed_anywhere_is_finished_by_the_command),
         CASE(one_killed_between_two_hosts_is_finished_by_either),
