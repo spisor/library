@@ -16,6 +16,7 @@ endforeach()
 
 target_include_directories(lock_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_include_directories(memory_error_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(lock_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 if(NOT WIN32)
     find_package(Threads REQUIRED)
     target_link_libraries(temporary_name_test PRIVATE Threads::Threads)
