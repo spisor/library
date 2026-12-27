@@ -2,6 +2,7 @@
 #include "allocation_failure.h"
 #include "child_start_fixture.h"
 #include "json_members.h"
+#include "kept_tree.h"
 #include "spisor/json_allocation.h"
 
 /**
@@ -11,6 +12,9 @@
  * in the results folder, including the runs whose child ran and wrote its result before memory ran out. The one file
  * allowed to stay is one memory that stays out left no room to remove, on an OUT_OF_MEMORY answer, which the cache
  * sweep removes a day later.
+ *
+ * Every run of a loop begins with the state folder the loop began with, since the first run makes a folder the next no
+ * longer has to make.
  */
 
 /** What one run answered, printed into fixed storage so printing never moves the allocation count. */
@@ -93,8 +97,11 @@ static void forget_what_was_left(void) {
     spisor_memory_release(store);
 }
 
+/** Fails the allocations of tried from the folders as they are, and leaves what the last, whole run left. */
 static void every_failure_of(const tried_run *tried, allocation_failure_mode mode) {
     const char *action = tried->action;
+    kept_tree before = {NULL, 0};
+    keep_folder(&before, state);
     spisor_memory_fail_at(0);
     forget_what_was_left();
     printed_run clean = run_once(tried);
@@ -104,6 +111,7 @@ static void every_failure_of(const tried_run *tried, allocation_failure_mode mod
     int ran_whole = 0;
     CHECK(clean.status == SPISOR_OK && results_left() == 0);
     for (; check_failures == 0 && !ran_whole; attempt++) {
+        restore_kept_tree(&before);
         forget_what_was_left();
         int64_t baseline = spisor_memory_live_blocks();
         fail_allocation(mode, attempt);
@@ -124,6 +132,7 @@ static void every_failure_of(const tried_run *tried, allocation_failure_mode mod
     printf("run_action %s%s: %llu allocations, failures %llu to %llu checked\n", action,
            allocation_failure_mode_name(mode), (unsigned long long)allocations, (unsigned long long)first,
            (unsigned long long)(attempt - 1));
+    release_kept_tree(&before);
 }
 
 static cJSON *stopped_with(const char *kept) {
@@ -153,6 +162,7 @@ int main(void) {
     static const char SECRETS[] = "{\"endpoint\":\"mine\",\"key\":\"sk-not-a-real-key\"}";
     static const tried_run TRIED[] = {
         {"greet", "{}", 0},
+        {"greet", "{}", 0},
         {"fail", "{}", 0},
         {"noisy", "{}", 0},
         {"take-secret", SECRETS, 0},
@@ -161,15 +171,19 @@ int main(void) {
         {"spoil-place", "{\"name\":\"fail\",\"url\":\"https://a.test\"}", 1},
     };
     spisor_json_use_library_allocator();
+    kept_tree untouched = {NULL, 0};
     tells_only_what_was_kept(RUNTIME_STILL_RUNS, 1, 0);
     tells_only_what_was_kept(RUNTIME_STAYS, 0, 1);
     tells_only_what_was_kept(RUNTIME_STILL_RUNS RUNTIME_KEPT_JOINT RUNTIME_STAYS, 1, 1);
     start_child_world("out-of-memory");
+    keep_folder(&untouched, state);
     for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
+        restore_kept_tree(&untouched);
         for (size_t index = 0; index < sizeof TRIED / sizeof *TRIED; index++) {
             every_failure_of(&TRIED[index], (allocation_failure_mode)mode);
         }
     }
+    release_kept_tree(&untouched);
     finish_base();
     return check_summary("out_of_memory_child_start_test");
 }

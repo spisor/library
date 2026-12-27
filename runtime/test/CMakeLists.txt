@@ -350,13 +350,12 @@ runtime_test(standard_host_test TEST_HOOKS ${runtime_standard_host_test_objects}
 target_link_libraries(standard_host_test PRIVATE weivel_standard runtime_testing_objects)
 set(runtime_awaited_check_test_objects ${runtime_standard_host_test_objects})
 list(TRANSFORM runtime_awaited_check_test_objects REPLACE "runtime_standard_host>$" "runtime_standard_host_test_hooks>")
-runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TEST_HOOKS
+runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TEST_HOOKS IN_PARTS 4
     ${runtime_awaited_check_test_objects})
 target_link_libraries(out_of_memory_host_test PRIVATE weivel_standard runtime_testing_objects)
-add_test(NAME out_of_memory_host_crossing_test COMMAND out_of_memory_host_test crossing)
+spisor_add_failure_parts(out_of_memory_host_crossing_test out_of_memory_host_test 8 crossing)
 add_test(NAME out_of_memory_host_secret_test COMMAND out_of_memory_host_test secret)
-set_tests_properties(out_of_memory_host_test out_of_memory_host_secret_test PROPERTIES TIMEOUT 1800)
-set_tests_properties(out_of_memory_host_crossing_test PROPERTIES TIMEOUT 3000)
+set_tests_properties(out_of_memory_host_secret_test PROPERTIES TIMEOUT 1800)
 runtime_test(session_standing_test TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(session_standing_test PRIVATE weivel_standard runtime_testing_objects)
 runtime_test(session_list_test TEST_HOOKS ${runtime_standard_host_test_objects})
@@ -469,10 +468,9 @@ if(WIN32)
     add_dependencies(out_of_memory_ecosystem_test runtime_launcher)
 endif()
 
-runtime_test_with_allocator(out_of_memory_install_plugins_test spisor_allocator_counting
+runtime_test_with_allocator(out_of_memory_install_plugins_test spisor_allocator_counting IN_PARTS 2
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_install_plugins_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
-set_tests_properties(out_of_memory_install_plugins_test PROPERTIES TIMEOUT 1800)
 if(WIN32)
     add_dependencies(out_of_memory_install_plugins_test runtime_launcher)
 endif()
