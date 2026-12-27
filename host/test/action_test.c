@@ -18,7 +18,6 @@ static void install_action_world(host_world *world, const char *label) {
     cJSON *registration = registration_in(world, LOADER_ID);
     cJSON_DeleteItemFromObjectCaseSensitive(registration, "application");
     cJSON_ReplaceItemInObjectCaseSensitive(registration, "id", cJSON_CreateString(RECORDED_ID));
-    cJSON_ReplaceItemInObjectCaseSensitive(registration, "changes", cJSON_CreateArray());
     cJSON_AddItemToObject(registration, "start", parsed("{\"runtime\": \"javascript\", \"entry\": \"host.js\"}"));
     CHECK(runtime_registry_store(world->base.state, registration) == RUNTIME_REGISTRY_OK);
     cJSON_Delete(registration);
