@@ -11,6 +11,7 @@
 #include "json_members.h"
 #include "known_sizes.h"
 #include "launch_note.h"
+#include "told_note.h"
 #include "session_awaited.h"
 #include "session_entry.h"
 #include "session_look.h"
@@ -253,7 +254,8 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
     int added = environment != NULL && add_session(session, loader, models, environment, warnings) &&
                 hand_address(loader, models, environment);
     tell_warnings(session, warnings);
-    if (!added || !host_add_launch_note(environment, users, session->loader_id, session->told_before)) {
+    if (!added || !host_add_launch_note(environment, users, session->loader_id) ||
+        !host_add_told_lines(environment, session->told_before)) {
         cJSON_Delete(environment);
         environment = NULL;
     }
