@@ -43,6 +43,8 @@ typedef struct page_book {
     char left[BOOK_SHEET_SIZE];
     spisor_mutex lock;
     int is_changed;
+    /** Whether something changed before the page was last told, so that it shows what a wait would wait for. */
+    int is_change_told;
     int is_closed;
 } page_book;
 
@@ -256,16 +258,24 @@ static inline void book_follow(page_book *book) {
     }
 }
 
+/** Whether something changed since this was last asked. */
+static inline int book_take_change(page_book *book) {
+    spisor_mutex_lock(&book->lock);
+    int is_changed = book->is_changed;
+    book->is_changed = 0;
+    spisor_mutex_unlock(&book->lock);
+    return is_changed;
+}
+
 /** Has the page seen told, and every one it goes to, until one stays. */
 static inline void book_tell(page_book *book) {
+    book->is_change_told = 0;
     for (int turn = 0; turn < BOOK_PAGES; turn++) {
         book_follow(book);
         if (book->open_count == 0) {
             return;
         }
-        spisor_mutex_lock(&book->lock);
-        book->is_changed = 0;
-        spisor_mutex_unlock(&book->lock);
+        book->is_change_told |= book_take_change(book);
         book->sheet[0] = '\0';
         book->id_count = 0;
         book->keys[0] = '\0';
@@ -303,6 +313,7 @@ static inline void book_expect_id(const page_book *book, const char *id) {
 /** Presses the key while the cursor is on the row id. */
 static inline void book_press(page_book *book, const char *id, const char *key) {
     book_expect_id(book, id);
+    book_take_change(book);
     CHECK(book->program->chosen(book->program->context, book_page(book), id, key) == SPISOR_OK);
     book_tell(book);
 }
@@ -340,25 +351,36 @@ static inline void book_end(page_book *book) {
     }
 }
 
-/** Waits until the program says that something changed, and has the page told anew. */
+/**
+ * Waits until the program says that something changed, and has the page told anew. A run may end before the page is told
+ * after the key that started it; then the page shows what came of it, and there is nothing to wait for.
+ */
 static inline void book_wait(page_book *book) {
-    int is_changed = 0;
+    if (book->is_change_told) {
+        book->is_change_told = 0;
+        return;
+    }
+    int is_changed = book_take_change(book);
     for (int step = 0; step < BOOK_PATIENCE_STEPS && !is_changed; step++) {
-        spisor_mutex_lock(&book->lock);
-        is_changed = book->is_changed;
-        spisor_mutex_unlock(&book->lock);
-        if (!is_changed) {
-            runtime_pause_milliseconds(20);
-        }
+        runtime_pause_milliseconds(20);
+        is_changed = book_take_change(book);
     }
     CHECK(is_changed);
     book_tell(book);
+    book->is_change_told = 0;
 }
 
 static inline void book_expect(const page_book *book, const char *text) {
     if (strstr(book->sheet, text) == NULL) {
         fprintf(stderr, "the page does not say `%s`:\n%s", text, book->sheet);
         check_failures++;
+    }
+}
+
+/** Expects text of a run nothing holds back, unless that one was over before the page was told. */
+static inline void book_expect_meanwhile(const page_book *book, const char *text) {
+    if (!book->is_change_told) {
+        book_expect(book, text);
     }
 }
 

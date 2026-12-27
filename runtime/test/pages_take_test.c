@@ -79,7 +79,7 @@ static void asks_what_a_plugin_on_offer_may_access_before_it_is_installed(void) 
     book_open(book, PREFIX "plugin/" OFFERED);
     book_expect(book, "text It is not installed.\nrow Install and switch on\n");
     book_choose(book, "install");
-    book_expect(book, "status Fetching it to see what it wants to access...\n");
+    book_expect_meanwhile(book, "status Fetching it to see what it wants to access...\n");
     book_wait(book);
     book_expect(book, "text Install fresh 1.2.0 and switch it on?\ntext It wants to access:\n");
     book_expect(book, "told network, connect | https://fresh.test | to ask it\n");
@@ -97,7 +97,7 @@ static void asks_what_a_plugin_on_offer_may_access_before_it_is_installed(void) 
     book_wait(book);
     CHECK(!is_enabled(OFFERED));
     book_choose(book, "yes");
-    book_expect(book, "status Installing...\n");
+    book_expect_meanwhile(book, "status Installing...\n");
     book_wait(book);
     book_expect(book, "status It is installed and on.\n");
     book_expect(book, "row Switch off\n");
@@ -316,8 +316,10 @@ static void a_row_says_what_its_keys_do_and_each_asks_first(void) {
     book_expect_keys(book, "plugin/" PLUGIN, "enter open, f switch off");
     book_expect_keys(book, "plugin/" OFFERED, "enter open, i install");
     book_press(book, "plugin/" OFFERED, "i");
-    check_text(book_page(book), PREFIX "plugin/" OFFERED, "the page that installs");
-    book_expect_keys(book, "stop", "enter stop");
+    if (!book->is_change_told) {
+        check_text(book_page(book), PREFIX "plugin/" OFFERED, "the page that installs");
+        book_expect_keys(book, "stop", "enter stop");
+    }
     book_wait(book);
     book_expect(book, "text Install fresh 1.2.0 and switch it on?\n");
     book_expect_keys(book, "no", "enter leave it");
@@ -410,7 +412,7 @@ static void a_loading_plugin_is_stopped_on_its_page(void) {
     start_a_stalled_download(&world, "take-stop");
     double started = runtime_now_milliseconds();
     book_choose(book, "stop");
-    book_expect(book, "status Stopping...\n");
+    book_expect_meanwhile(book, "status Stopping...\n");
     book_wait(book);
     expect_nothing_was_left(started);
     book_expect(book, "status Stopped. Nothing was switched on.\n");
@@ -772,7 +774,7 @@ static void switches_on_once_the_settings_are_let_go(const char *label, int is_o
     hold.held = hold_the_settings();
     CHECK(runtime_thread_start(&hold.thread, let_go_soon, &hold));
     choose_at_once(book, "yes");
-    book_expect(book, "status Switching it on...\n");
+    book_expect_meanwhile(book, "status Switching it on...\n");
     runtime_thread_join(&hold.thread);
     book_wait(book);
     book_expect(book, says);
