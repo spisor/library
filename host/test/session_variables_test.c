@@ -345,9 +345,9 @@ static void nothing_shortens_a_conversation_that_needs_it_not(void) {
 static void an_application_is_not_started_without_its_front_doors_address(void) {
     char standard_json[1024];
     snprintf(standard_json, sizeof standard_json, STANDARD, "true");
-    host_context context = {cJSON_CreateObject(), {0}, "no-portable", "no-state", "no-cache"};
+    host_launch_place place = {cJSON_CreateObject(), "no-portable", "no-state", "no-cache"};
     loader_start loader = {cJSON_CreateObject(), cJSON_CreateArray(), cJSON_Parse(standard_json), NULL};
-    launch_session session = {.context = &context, .loader_id = "acme-loader", .published = cJSON_CreateObject(),
+    launch_session session = {.place = &place, .loader_id = "acme-loader", .published = cJSON_CreateObject(),
                               .is_front_missing = 1};
     launch_models models;
     cJSON *refusal = NULL;
@@ -361,7 +361,7 @@ static void an_application_is_not_started_without_its_front_doors_address(void) 
     cJSON_Delete(loader.standard);
     cJSON_Delete(loader.plugins);
     cJSON_Delete(loader.registration);
-    cJSON_Delete(context.environment);
+    cJSON_Delete(place.environment);
 }
 
 int main(void) {

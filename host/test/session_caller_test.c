@@ -42,7 +42,7 @@
 /** Below the ten seconds a layer has to be ready and to leave, so a wait that ends within it was ended by the stop. */
 #define STOPPED_WITHIN_MILLISECONDS 8000.0
 
-static host_context context;
+static host_launch_place place;
 
 /**
  * What the caller heard, `<line>` or `<line>|<fix>`, which waits it wants ended, and who ran the front door when it ended
@@ -92,7 +92,7 @@ static cJSON *front_layer(void) {
 }
 
 static launch_session session_for(const cJSON *layers, const host_caller *caller) {
-    return (launch_session){.context = &context, .loader_id = FRONT, .layers = layers, .caller = caller,
+    return (launch_session){.place = &place, .loader_id = FRONT, .layers = layers, .caller = caller,
                             .is_told_again = 1, .holder = (double)current_process_id()};
 }
 
@@ -335,21 +335,21 @@ int main(int count, char **arguments) {
         runtime_pause_milliseconds((unsigned)strtoul(arguments[2], NULL, 10));
         return 0;
     }
-    memset(&context, 0, sizeof context);
+    memset(&place, 0, sizeof place);
     start_parent("caller");
     laid_out home = lay_loader(&manifest, &install);
     state = places.state;
-    context.state = places.state;
-    context.cache = places.cache;
-    context.portable = places.portable;
-    context.environment = parsed_json("{}");
+    place.state = places.state;
+    place.cache = places.cache;
+    place.portable = places.portable;
+    place.environment = parsed_json("{}");
     every_line_goes_to_the_caller_and_none_to_a_stream();
     a_stop_ends_the_wait_for_a_layer_and_leaves_none();
     a_stop_ends_the_wait_for_another_launch();
     a_layer_that_leaves_keeps_its_time_though_the_opening_is_ended();
     a_stop_ends_the_wait_for_a_layer_that_leaves();
     remove_wire();
-    cJSON_Delete(context.environment);
+    cJSON_Delete(place.environment);
     release(&home);
     spisor_value_release(&manifest);
     ((const runtime_places_definition *)runtime_places_definition_of())->release_answer(NULL, &places);
