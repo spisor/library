@@ -999,7 +999,7 @@ given and a prefix to `open`, and passes every page whose name begins with the p
   right an action could not take back, an install that failed or runs all the same. It is kept in
   `<state>/hosts/<id>/untold/`, a file for each closing (`runtime/src/pages/untold.h`), without a secret and without anything
   the user typed. The first page any program shows of the host tells it, and then it is gone. What went as the user said is not
-  kept, and where that folder cannot be written it is lost.
+  kept, nor anything of a host that was removed meanwhile, and where that folder cannot be written it is lost.
 - **Every yes or no looks alike**, on a program's own pages too: `ask` tells the question, `offer_answers` the two rows, the
   harmless one first, and `read_answer` says what a key on them means. The program keeps its page and says what it likes
   between the two.
