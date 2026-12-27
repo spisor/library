@@ -369,13 +369,25 @@ static int ends_in_line_comment(const char *text, size_t start, size_t end) {
     return 0;
 }
 
+/** Past the last comment that starts between start and end; start without one. */
+static size_t past_comments(const char *text, size_t start, size_t end) {
+    size_t past = start;
+    size_t index = start;
+    while (index < end) {
+        size_t behind = json_span_skip_comment(text, end, index);
+        past = behind > index ? behind : past;
+        index = behind > index ? behind : index + 1;
+    }
+    return past;
+}
+
 /**
  * Takes the blanks before a member with it, with its line break. They stay, and those behind it go, where a comment behind
  * the member then has the line to itself, and where a line comment before it would take in what follows.
  */
 static void take_blanks(const char *text, json_span object, size_t before, size_t *start, size_t *end) {
     json_span interior = interior_of(object);
-    size_t blanks = blanks_before(text, before, *start);
+    size_t blanks = blanks_before(text, past_comments(text, before, *start), *start);
     size_t next = skip_indent(text, interior.end, *end);
     int is_followed = next < object.end && !is_line_break(text[next]);
     int is_comment = json_span_skip_comment(text, interior.end, next) > next;

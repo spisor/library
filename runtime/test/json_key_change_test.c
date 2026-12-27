@@ -209,7 +209,98 @@ static void a_file_that_cannot_be_read_is_refused_by_its_reason(void) {
     expect_refused("a-list", "[1, /* x */]", "the file is not a readable JSON object");
 }
 
+static void expect_a_way_back(const char *label, const char *text) {
+    two_step step;
+    fresh_file(&step, label, text);
+    prepare(&step, "[\"m\",\"n\"]", "1");
+    perform(&step);
+    char *changed = (char *)spisor_read_file_reporting(step.file, &(size_t){0}, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    char *later = changed == NULL ? NULL : spisor_memory_allocate(strlen(changed) + 2);
+    CHECK(later != NULL);
+    if (later != NULL) {
+        strcat(strcpy(later, changed), "\n");
+        write_file(&step, later);
+        reverse(&step, RUNTIME_CHANGE_REVERSED);
+        later[strlen(later) - 1] = '\0';
+        strcat(strcpy(later, text), "\n");
+        file_is(&step, later, label);
+    }
+    spisor_memory_release(later);
+    spisor_memory_release(changed);
+}
+
+static void a_removal_leaves_the_file_as_it_was_before_the_member(void) {
+    expect_a_way_back("blanks-of-a-comment", "{\n  \"a\": 1, // why a  \n  // old \t\n}\n");
+    expect_a_way_back("past-every-double", "{\n  \"a\": 1e999\n}\n");
+}
+
+/** Without the member the lone carriage return behind it would stand in the comment, which readers do not agree on. */
+static void a_change_whose_outcome_does_not_read_is_refused(void) {
+    static const char *const text = "{\"a\": 1, // x\n\"b\": 2\r}";
+    two_step step;
+    runtime_change_note note = {""};
+    fresh_file(&step, "outcome-unread", "{\"a\": 1}");
+    prepare(&step, "[\"b\"]", "2");
+    perform(&step);
+    write_file(&step, text);
+    CHECK(runtime_change_reverse(step.record, 0, &note) == RUNTIME_CHANGE_DRIFTED);
+    CHECK(strstr(note.detail, "b in ") != NULL && strstr(note.detail, "it was left") != NULL);
+    file_is(&step, text, "the file nobody could read without the member");
+    cJSON_Delete(step.change);
+    cJSON_Delete(step.record);
+}
+
+/** A key somebody took out of a file with comments is known to be gone, and is set again beside them. */
+static void a_key_taken_out_of_a_commented_file_is_set_again(void) {
+    two_step step;
+    runtime_change_note note = {""};
+    int out_of_memory = 0;
+    fresh_file(&step, "again-commented", commented);
+    prepare(&step, "[\"b\"]", "2");
+    perform(&step);
+    CHECK(!runtime_change_is_taken_out(step.record, &out_of_memory) && !out_of_memory);
+    write_file(&step, commented);
+    CHECK(runtime_change_is_taken_out(step.record, &out_of_memory) && !out_of_memory);
+    CHECK(runtime_change_set_again(step.record, &note) == RUNTIME_CHANGE_DONE);
+    file_is(&step, "\xEF\xBB\xBF{\n  \"a\": 1, /* one */\n  \"list\": [1, 2,], // NOTE-0123\n  \"b\": 2,\n}\n",
+            "set again");
+    reverse(&step, RUNTIME_CHANGE_REVERSED);
+    file_is(&step, commented, "set again and restored");
+}
+
+static void a_file_nobody_can_read_is_not_set_again(void) {
+    static const char *const text = "{\"a\": 1 /* open }";
+    two_step step;
+    runtime_change_note note = {""};
+    int out_of_memory = 0;
+    fresh_file(&step, "again-unread", original);
+    prepare(&step, "[\"b\"]", "2");
+    perform(&step);
+    write_file(&step, text);
+    CHECK(!runtime_change_is_taken_out(step.record, &out_of_memory) && !out_of_memory);
+    CHECK(runtime_change_set_again(step.record, &note) == RUNTIME_CHANGE_REFUSED);
+    CHECK(strstr(note.detail, "a comment in the file is not closed") != NULL);
+    file_is(&step, text, "the file nobody could read");
+    cJSON_Delete(step.change);
+    cJSON_Delete(step.record);
+}
+
+static void a_value_kept_to_come_back_is_given_back_beside_comments(void) {
+    two_step step;
+    fresh_file(&step, "back-commented", "{\n  \"a\": 1, // one\n  \"b\": 5\n}\n");
+    prepare(&step, "[\"b\"]", "2");
+    perform(&step);
+    write_file(&step, "{\n  \"a\": 1, // mine\n}\n");
+    reverse(&step, RUNTIME_CHANGE_REVERSED);
+    file_is(&step, "{\n  \"a\": 1, // mine\n  \"b\": 5,\n}\n", "the value from before is back");
+}
+
 int main(void) {
+    a_key_taken_out_of_a_commented_file_is_set_again();
+    a_file_nobody_can_read_is_not_set_again();
+    a_value_kept_to_come_back_is_given_back_beside_comments();
+    a_removal_leaves_the_file_as_it_was_before_the_member();
+    a_change_whose_outcome_does_not_read_is_refused();
     a_file_with_every_kind_of_comment_is_edited_and_restored();
     the_record_holds_no_comment_that_stands_beside_the_member();
     a_comment_written_meanwhile_survives_the_reverse();

@@ -5,6 +5,7 @@
 #include "allocation_failure.h"
 #include "check.h"
 #include "json_edit.h"
+#include "json_reread.h"
 #include "naula/json.h"
 #include "spisor/allocation.h"
 #include "spisor/json_allocation.h"
@@ -147,6 +148,8 @@ static void a_removal_keeps_the_comments_beside_the_member(void) {
                    "{\n  // why a\n  /* and */\n  \"b\": 2\n}\n", "the first member");
     expect_removed("{\n  \"a\": 1 // why a\n  , \"b\": 2}", "[\"b\"]", 0, "{\n  \"a\": 1 // why a\n  }",
                    "a line comment never swallows the brace");
+    expect_removed("{\n  \"a\": 1, // why a  \n  \"b\": 2\n}\n", "[\"b\"]", 0, "{\n  \"a\": 1 // why a  \n}\n",
+                   "the blanks a comment ends with are the comment's");
     expect_removed("{\n  \"m\": {\n    // mine\n    \"k\": 1\n  }\n}\n", "[\"m\",\"k\"]", 0,
                    "{\n  \"m\": {\n    // mine\n  }\n}\n", "an object left with a comment is not empty");
 }
@@ -177,7 +180,7 @@ static void what_no_reader_agrees_on_is_refused(void) {
     }
 }
 
-static const char *const fillers[] = {"", " ", "\n  ", " // x, }\n  ", " /* \"y\": { */ ", "/* z\r\n */", "\r\n\t", " // \"\r\n"};
+static const char *const fillers[] = {"", " ", "\n  ", " // x, } \t\n  ", " /* \"y\": { */ ", "/* z\r\n */", "\r\n\t", " // \"\r\n"};
 #define FILLER_COUNT (sizeof fillers / sizeof fillers[0])
 #define GAP_COUNT 5
 
@@ -195,12 +198,19 @@ static void write_layout(const layout *made, char *text) {
              made->has_trailing_comma ? "," : "", made->has_trailing_comma ? gaps[4] : "");
 }
 
-/** Whether the edit made JSON of `expected` with all comments of text; tells the first few that did not. */
+static int is_strict(const char *text) {
+    cJSON *tree = tree_of(text);
+    cJSON_Delete(tree);
+    return tree != NULL;
+}
+
+/** Whether the edit made JSON of `expected` with all comments of text, and strict JSON of strict JSON; tells the first few that did not. */
 static int holds(const char *text, const char *edited, const char *expected, const char *what) {
     static int told = 0;
     plain_text before = plain_of(text);
     plain_text after = plain_of(edited == NULL ? "" : edited);
-    int is_held = edited != NULL && is_tree(after.json, expected) && strcmp(before.comments, after.comments) == 0;
+    int is_held = edited != NULL && is_tree(after.json, expected) && strcmp(before.comments, after.comments) == 0 &&
+                  (!is_strict(text) || is_strict(edited));
     if (!is_held && told++ < 6) {
         fprintf(stderr, "%s: <<%s>> became <<%s>>\n", what, text, edited == NULL ? "(refused)" : edited);
     }
@@ -246,6 +256,34 @@ static void every_comment_at_every_place_survives_every_edit(void) {
     CHECK(unsafe == 0);
 }
 
+static json_reread_answer answer_to(const char *before, const char *key_json, const char *value_json, const char *after) {
+    cJSON *root = tree_of(before);
+    cJSON *key = tree_of(key_json);
+    cJSON *value = value_json == NULL ? NULL : tree_of(value_json);
+    const json_edit_text edited = {(char *)after, strlen(after), {0, 0, 0}};
+    json_reread_answer answer = value == NULL ? json_reread_removal(root, key, 0, &edited)
+                                              : json_reread_set(root, key, value, &edited);
+    cJSON_Delete(root);
+    cJSON_Delete(key);
+    cJSON_Delete(value);
+    return answer;
+}
+
+static void only_an_edit_that_says_what_was_asked_for_passes(void) {
+    static const char *const before = "{\"a\": 1, \"m\": {\"k\": 1}}";
+    CHECK(answer_to(before, "[\"a\"]", "2", "{\"a\": 2, \"m\": {\"k\": 1}} // x") == JSON_REREAD_AS_ASKED);
+    CHECK(answer_to(before, "[\"n\",\"o\"]", "2", "{\"a\": 1, \"m\": {\"k\": 1}, \"n\": {\"o\": 2}}") ==
+          JSON_REREAD_AS_ASKED);
+    CHECK(answer_to(before, "[\"a\"]", "2", "{\"a\": 1, \"m\": {\"k\": 1}}") == JSON_REREAD_DIFFERENT);
+    CHECK(answer_to(before, "[\"a\"]", "2", "{\"a\": 2}") == JSON_REREAD_DIFFERENT);
+    CHECK(answer_to(before, "[\"a\"]", "2", "{\"a\": 2, \"m\": {\"k\": 1}") == JSON_REREAD_DIFFERENT);
+    CHECK(answer_to(before, "[\"m\",\"k\"]", NULL, "{\"a\": 1}") == JSON_REREAD_AS_ASKED);
+    CHECK(answer_to(before, "[\"m\",\"k\"]", NULL, "{\"a\": 1, \"m\": {/* x */}}") == JSON_REREAD_AS_ASKED);
+    CHECK(answer_to(before, "[\"m\",\"k\"]", NULL, before) == JSON_REREAD_DIFFERENT);
+    CHECK(answer_to(before, "[\"m\",\"k\"]", NULL, "{}") == JSON_REREAD_DIFFERENT);
+    CHECK(answer_to(before, "[\"a\"]", NULL, "{} // \"m\": {\"k\": 1}") == JSON_REREAD_DIFFERENT);
+}
+
 static void out_of_memory_is_told_and_leaves_nothing(allocation_failure_mode mode) {
     static const char *const text = "{\n  \"a\": 1, // why a\n  \"b\": 2 // why b\n}\n";
     cJSON *keys[2] = {tree_of("[\"c\"]"), tree_of("[\"b\"]")};
@@ -280,6 +318,7 @@ int main(void) {
     an_object_with_only_comments_takes_a_member();
     what_no_reader_agrees_on_is_refused();
     every_comment_at_every_place_survives_every_edit();
+    only_an_edit_that_says_what_was_asked_for_passes();
     in_every_failure_mode(out_of_memory_is_told_and_leaves_nothing);
     return check_summary("json_comments_test");
 }
