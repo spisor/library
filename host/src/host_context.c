@@ -53,7 +53,7 @@ double host_process_id(void) {
  * and the command may be the very install that mends it.
  */
 static void finish_install(const host_context *context) {
-    cJSON *argument = host_places_argument(context);
+    cJSON *argument = runtime_places_argument(context);
     cJSON *refusal = NULL;
     cJSON *hosts = NULL;
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(argument, "places");

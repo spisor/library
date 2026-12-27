@@ -52,8 +52,8 @@ static char *application_binary(const host_context *context, const cJSON *standa
 
 static void hold_for_application(double pid, void *context) {
     launch_session *session = context;
-    host_hold_for_application(session, pid);
-    host_start_watching(session);
+    runtime_hold_for_application(session, pid);
+    runtime_start_watching(session);
 }
 
 static cJSON *application_arguments(int count, char **arguments) {
@@ -84,11 +84,11 @@ static int run_held(const host_context *context, const char *loader_id, const lo
                               .caller = &host_command_caller,
                               .is_told_again = cli_error_is_terminal()};
     cli_take_stops();
-    int opened = host_open_session(&session, &refusal);
+    int opened = runtime_open_session(&session, &refusal);
     cli_give_stops_back();
     int stopped = cli_stop_code();
     if (opened && stopped != 0) {
-        host_close_session(&session);
+        runtime_close_session(&session);
     }
     if (stopped != 0) {
         cJSON_Delete(refusal);
@@ -104,7 +104,7 @@ static int run_held(const host_context *context, const char *loader_id, const lo
     cli_take_stops();
     host_learn_sizes(&session, loader, &models);
     host_end_launch_models(&models);
-    host_close_session(&session);
+    runtime_close_session(&session);
     cli_give_stops_back();
     cJSON_Delete(environment);
     return code;
@@ -120,7 +120,7 @@ static int launch_recorded(const host_context *context, const char *loader_id, i
     int required = binary != NULL && runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                                     host_text(loader.registration, "home"),
                                                                     loader.registration, &refusal);
-    cJSON *layers = required ? host_loader_layers(context, &host_command_caller, loader_id, loader.registration,
+    cJSON *layers = required ? runtime_layers_to_start(context, &host_command_caller, loader_id, loader.registration,
                                                  loader.plugins, &refusal) : NULL;
     cJSON *passed = layers == NULL ? NULL : application_arguments(count, arguments);
     int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(context, loader_id, &loader, layers, binary,

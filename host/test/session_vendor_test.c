@@ -39,7 +39,7 @@ static void write_plugin(const char *id, const char *capability) {
 
 static void expect_told_with(const char *list_json, const char *enabled, const char *settings_json, int is_mapped,
                              const char *expected, const char *label) {
-    host_launch_place place;
+    runtime_launch_place place;
     loader_start loader;
     cJSON *refusal = NULL;
     memset(&place, 0, sizeof place);
@@ -131,10 +131,10 @@ static void a_window_says_that_the_login_a_model_is_set_to_is_missing(void) {
 static void what_a_plugin_says_cannot_touch_the_terminal(void) {
     launch_session session = {.loader_id = "acme-loader", .told_before = cJSON_CreateArray()};
     const char *parts[2] = {"spisor: it refused, since ", "no\n\x1b[31mkey\xe2\x80\xae"};
-    host_tell(&session, parts, 2);
+    runtime_tell(&session, parts, 2);
     check_text(cJSON_GetStringValue(cJSON_GetArrayItem(session.told_before, 0)),
                "spisor: it refused, since no\\x0a\\x1b[31mkey\\u202e\n", "one line, everything in it visible");
-    host_tell_with_fix(&session, parts, 1, "write\nit");
+    runtime_tell_with_fix(&session, parts, 1, "write\nit");
     check_text(cJSON_GetStringValue(cJSON_GetArrayItem(session.told_before, 1)),
                "spisor: it refused, since \nfix: write\\x0ait\n", "a fix is a line of its own, in the same entry");
     cJSON_Delete(session.told_before);

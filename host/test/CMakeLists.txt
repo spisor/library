@@ -337,7 +337,7 @@ add_test(NAME host_variables_json_test COMMAND variables_json_test)
 
 # The files that time a launch, built with clocks the test sets; the objects they are linked with read the real ones.
 host_executable(sleeping_machine_test sleeping_machine_test sleeping_machine_test.c
-    ${PROJECT_SOURCE_DIR}/host/src/session_hanging.c ${host_test_runtime_objects})
+    ${PROJECT_SOURCE_DIR}/runtime/src/session_hanging.c ${host_test_runtime_objects})
 target_include_directories(sleeping_machine_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 target_compile_definitions(sleeping_machine_test PRIVATE runtime_now_milliseconds=set_wall_milliseconds
     runtime_clock_milliseconds=set_awake_milliseconds)

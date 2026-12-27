@@ -1,5 +1,5 @@
-#ifndef HOST_OPEN_REQUESTS_H
-#define HOST_OPEN_REQUESTS_H
+#ifndef RUNTIME_OPEN_REQUESTS_H
+#define RUNTIME_OPEN_REQUESTS_H
 
 #include "cJSON.h"
 
@@ -15,19 +15,19 @@
  * {<address and port>: true} of everyone connected to where the process pid listens, a client that is done sending but
  * may still read included; NULL when the system does not tell, or with *out_of_memory set.
  */
-cJSON *host_connected_peers(double pid, int *out_of_memory);
+cJSON *runtime_connected_peers(double pid, int *out_of_memory);
 
 /** Adds peer to peers; 0 with *out_of_memory set. */
-int host_add_peer(cJSON *peers, const char *peer, int *out_of_memory);
+int runtime_add_peer(cJSON *peers, const char *peer, int *out_of_memory);
 
 /** Whether anyone is connected to where pid listens, taken to be so when the system does not tell; -1 out of memory. */
-int host_has_open_requests(double pid);
+int runtime_has_open_requests(double pid);
 
 /**
  * The same, but for whoever has been connected for most milliseconds, counted from since at the earliest. *seen keeps
  * when each was first there, on runtime_clock_milliseconds, from one call to the next; NULL to begin with, and the
  * caller's to free. While it is not known who is connected, for want of memory too, that counts as one of them.
  */
-int host_has_young_requests(double pid, cJSON **seen, double since, double most);
+int runtime_has_young_requests(double pid, cJSON **seen, double since, double most);
 
 #endif

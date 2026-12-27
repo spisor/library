@@ -1,5 +1,5 @@
-#ifndef HOST_LOADER_VERSIONS_H
-#define HOST_LOADER_VERSIONS_H
+#ifndef RUNTIME_LOADER_VERSIONS_H
+#define RUNTIME_LOADER_VERSIONS_H
 
 #include "cJSON.h"
 #include "launch_place.h"
@@ -13,7 +13,7 @@
  * @implNote The run record updates.apply writes for this process is removed at once: the references file
  * already keeps the version this start runs, and nothing here stamps a record while it lives.
  */
-int host_switch_loader_version(const host_launch_place *place, const char *id, const cJSON *registration,
+int runtime_switch_loader_version(const runtime_launch_place *place, const char *id, const cJSON *registration,
                                cJSON **plugins, char **version, cJSON **refusal);
 
 #endif

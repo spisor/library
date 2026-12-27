@@ -45,7 +45,7 @@ static int add_peer(cJSON *peers, const void *address, size_t length, DWORD port
         used += (size_t)snprintf(peer + used, sizeof peer - used, "%02x", ((const unsigned char *)address)[index]);
     }
     snprintf(peer + used, sizeof peer - used, ":%lu", (unsigned long)port);
-    return host_add_peer(peers, peer, out_of_memory);
+    return runtime_add_peer(peers, peer, out_of_memory);
 }
 
 static int is_ipv4_listener(const MIB_TCPTABLE_OWNER_PID *table, DWORD pid, DWORD port) {
@@ -90,7 +90,7 @@ static int add_ipv6_peers(cJSON *peers, const MIB_TCP6TABLE_OWNER_PID *table, DW
     return added;
 }
 
-cJSON *host_connected_peers(double pid, int *out_of_memory) {
+cJSON *runtime_connected_peers(double pid, int *out_of_memory) {
     *out_of_memory = 0;
     MIB_TCPTABLE_OWNER_PID *ipv4 = tcp_table(AF_INET, out_of_memory);
     MIB_TCP6TABLE_OWNER_PID *ipv6 = tcp_table(AF_INET6, out_of_memory);

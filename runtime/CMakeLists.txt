@@ -236,6 +236,27 @@ target_include_directories(runtime_processes PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_processes PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_processes)
 
+set(runtime_layers_sources src/launch_note.c src/launch_place.c src/launch_session.c src/loader_layers.c src/loader_versions.c
+    src/open_requests.c src/session_caller.c src/session_ending.c src/session_forming.c src/session_hanging.c
+    src/session_joining.c src/session_look.c src/session_repair.c)
+if(WIN32)
+    list(APPEND runtime_layers_sources src/open_requests_windows.c)
+    set(runtime_layers_libraries Iphlpapi)
+else()
+    list(APPEND runtime_layers_sources src/open_requests_posix.c)
+endif()
+add_library(runtime_layers OBJECT ${runtime_layers_sources})
+add_library(runtime_ready_timeout OBJECT src/ready_timeout.c)
+add_library(runtime_ready_timeout_test_hook OBJECT src/ready_timeout.c)
+target_compile_definitions(runtime_ready_timeout_test_hook PRIVATE RUNTIME_READY_TIMEOUT_TEST_HOOK)
+set_target_properties(runtime_ready_timeout_test_hook PROPERTIES SPISOR_TEST_ONLY TRUE)
+foreach(target runtime_layers runtime_ready_timeout runtime_ready_timeout_test_hook)
+    target_link_libraries(${target} PUBLIC runtime_objects)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    spisor_strict_warnings(${target})
+endforeach()
+
 set(runtime_hosts_sources src/application_home.c src/application_provenance.c
     src/hosts_register.c src/hosts_remove.c src/lists.c src/loader_installed.c
     src/overtaken_commands.c
@@ -376,6 +397,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(runtime_shipped_object_libraries runtime_objects runtime_change_reversal runtime_commands runtime_path_entry runtime_secret_store
     runtime_fetch runtime_identity runtime_install_by_id runtime_marketplace_build
     runtime_marketplace_reading runtime_catalog runtime_catalog_refresh runtime_cache runtime_updates runtime_processes
+    runtime_layers runtime_ready_timeout
     runtime_hosts runtime_hosts_definition runtime_processes_definition runtime_ui runtime_pages runtime_install runtime_text runtime_standard
     runtime_standard_host)
 set(runtime_shipped_objects "")
@@ -430,7 +452,8 @@ function(runtime_shared_library target)
     target_compile_definitions(${target} PRIVATE RUNTIME_BUILDING)
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(${target} PRIVATE spisor_library spisor_allocator ${runtime_secret_store_libraries}
-        ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries} ${runtime_random_libraries})
+        ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries} ${runtime_random_libraries}
+        ${runtime_layers_libraries})
     runtime_link_naula(${target} ${naula_hooks})
     set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -475,4 +498,4 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 endif()
 
 set_property(GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES ${runtime_secret_store_libraries}
-    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
+    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries} ${runtime_layers_libraries})

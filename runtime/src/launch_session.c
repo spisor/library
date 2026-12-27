@@ -48,7 +48,7 @@ static void release_layers(const launch_session *session, const cJSON *layers, d
     const cJSON *layer;
     cJSON_ArrayForEach(layer, layers) {
         cJSON *refusal = NULL;
-        cJSON_Delete(runtime_processes_release(session->place->state, host_layer_identity(layer), holder, &refusal));
+        cJSON_Delete(runtime_processes_release(session->place->state, runtime_layer_identity(layer), holder, &refusal));
         cJSON_Delete(refusal);
     }
 }
@@ -59,15 +59,15 @@ static void release_for(const launch_session *session, double holder) {
 }
 
 static void say_what_is_missing(launch_session *session) {
-    runtime_session_place place = host_session_place(session);
+    runtime_session_place place = runtime_place_of_session(session);
     int out_of_memory = 0;
     cJSON *wire = place.front_door == NULL ? NULL : runtime_session_wire(&place, &out_of_memory);
-    host_say_what_is_away(session, wire);
-    host_say_what_is_paused(session, wire);
+    runtime_say_what_is_away(session, wire);
+    runtime_say_what_is_paused(session, wire);
     cJSON_Delete(wire);
 }
 
-int host_open_session(launch_session *session, cJSON **refusal) {
+int runtime_open_session(launch_session *session, cJSON **refusal) {
     *refusal = NULL;
     session->lock = (spisor_mutex)SPISOR_MUTEX_INIT;
     runtime_condition_init(&session->woken);
@@ -81,11 +81,11 @@ int host_open_session(launch_session *session, cJSON **refusal) {
     session->told_before = cJSON_CreateArray();
     int is_ready = session->pids != NULL && session->started != NULL && session->met != NULL && session->unheld != NULL &&
                    session->left_out != NULL && session->said != NULL;
-    session->published = is_ready ? host_launch_layers(session, refusal) : NULL;
+    session->published = is_ready ? runtime_launch_layers(session, refusal) : NULL;
     if (session->published == NULL) {
         if (is_ready) {
             release_for(session, session->holder);
-            host_end_unready(session);
+            runtime_end_unready(session);
         }
         free_session(session);
         return 0;
@@ -95,21 +95,21 @@ int host_open_session(launch_session *session, cJSON **refusal) {
 }
 
 /** @implNote A layer that ended since is not started by the hold, which would start it outside the session. */
-void host_hold_for_application(launch_session *session, double application) {
+void runtime_hold_for_application(launch_session *session, double application) {
     cJSON *refusal = NULL;
     session->told = cJSON_CreateArray();
     session->application = application;
-    if (!host_join_layers(session, application, &refusal)) {
+    if (!runtime_join_layers(session, application, &refusal)) {
         const char *parts[2] = {"spisor could not hold the layers of the loader for the application: ",
                                 refusal == NULL ? "out of memory" : runtime_json_text(refusal, "message")};
-        host_tell_with_fix(session, parts, 2, HOLD_FIX);
+        runtime_tell_with_fix(session, parts, 2, HOLD_FIX);
     }
     cJSON_Delete(refusal);
 }
 
 /** Waits until the next look is due or the session is closed; whether it is closed. */
 static int is_closed_while_waiting(launch_session *session) {
-    double until = runtime_clock_milliseconds() + host_watch_milliseconds(session);
+    double until = runtime_clock_milliseconds() + runtime_watch_milliseconds(session);
     spisor_mutex_lock(&session->lock);
     while (!session->stopping && runtime_clock_milliseconds() < until) {
         runtime_condition_wait_for(&session->woken, &session->lock, until - runtime_clock_milliseconds());
@@ -122,11 +122,11 @@ static int is_closed_while_waiting(launch_session *session) {
 static void watch(void *argument) {
     launch_session *session = argument;
     while (!is_closed_while_waiting(session)) {
-        host_watch_session(session);
+        runtime_watch_session(session);
     }
 }
 
-void host_start_watching(launch_session *session) {
+void runtime_start_watching(launch_session *session) {
     session->watching = session->watched && runtime_thread_start_beside_signals(&session->watcher, watch, session);
 }
 
@@ -141,16 +141,16 @@ static void end_watching(launch_session *session) {
     }
 }
 
-void host_close_session(launch_session *session) {
+void runtime_close_session(launch_session *session) {
     end_watching(session);
-    host_tell_again(session);
+    runtime_tell_again(session);
     if (session->application != 0) {
         release_for(session, session->application);
     }
     release_for(session, session->holder);
     if (session->gave_up) {
-        host_forget_as_open(session);
+        runtime_forget_as_open(session);
     }
-    host_end_unready(session);
+    runtime_end_unready(session);
     free_session(session);
 }

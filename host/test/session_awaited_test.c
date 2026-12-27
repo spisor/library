@@ -32,7 +32,7 @@ static void write_plugin(const char *id, const char *capability) {
 }
 
 static void expect_awaited(const cJSON *wire, const char *expected, int has_ready, const char *label) {
-    host_launch_place place;
+    runtime_launch_place place;
     memset(&place, 0, sizeof place);
     place.cache = CACHE;
     cJSON *layers = cJSON_Parse("[{\"language\": \"front\", \"plugins\": {\"door\": true, \"near\": true}}, "

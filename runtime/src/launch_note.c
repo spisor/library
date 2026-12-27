@@ -13,8 +13,8 @@ static const char *value_in(const cJSON *environment, const char *name) {
     return spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
 }
 
-cJSON *host_launch_note_in(const cJSON *environment) {
-    const char *text = value_in(environment, HOST_LAUNCH_NOTE);
+cJSON *runtime_launch_note_in(const cJSON *environment) {
+    const char *text = value_in(environment, RUNTIME_LAUNCH_NOTE);
     return text == NULL ? NULL : cJSON_Parse(text);
 }
 
@@ -28,13 +28,13 @@ static int still_holds(const cJSON *variable, const cJSON *set) {
     return 0;
 }
 
-cJSON *host_users_environment(const cJSON *environment) {
-    cJSON *note = host_launch_note_in(environment);
+cJSON *runtime_users_environment(const cJSON *environment) {
+    cJSON *note = runtime_launch_note_in(environment);
     const cJSON *set = member(note, "set");
     cJSON *users = cJSON_CreateObject();
     const cJSON *variable;
     cJSON_ArrayForEach(variable, environment) {
-        int is_note = spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, variable->string, HOST_LAUNCH_NOTE);
+        int is_note = spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, variable->string, RUNTIME_LAUNCH_NOTE);
         if (!is_note && !still_holds(variable, set) &&
             cJSON_AddStringToObject(users, variable->string, variable->valuestring) == NULL) {
             cJSON_Delete(users);
@@ -61,13 +61,13 @@ static cJSON *set_since(const cJSON *environment, const cJSON *before) {
     return set;
 }
 
-int host_add_launch_note(cJSON *environment, const cJSON *before, const char *loader_id) {
+int runtime_add_launch_note(cJSON *environment, const cJSON *before, const char *loader_id) {
     cJSON *set = set_since(environment, before);
     cJSON *note = cJSON_CreateObject();
     int has_set = set != NULL && cJSON_AddItemToObject(note, "set", set);
     int is_whole = has_set && cJSON_AddStringToObject(note, "loader", loader_id) != NULL;
     char *text = is_whole ? cJSON_PrintUnformatted(note) : NULL;
-    int added = text != NULL && cJSON_AddStringToObject(environment, HOST_LAUNCH_NOTE, text) != NULL;
+    int added = text != NULL && cJSON_AddStringToObject(environment, RUNTIME_LAUNCH_NOTE, text) != NULL;
     cJSON_free(text);
     cJSON_Delete(note);
     if (!has_set) {

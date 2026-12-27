@@ -29,7 +29,7 @@ static int keep_applied(const char *id, cJSON *applied, cJSON **plugins, char **
  * @implNote running names the registered version, which a start runs when its references record none, as
  * after they were removed; a scheduled version installed intact still wins.
  */
-int host_switch_loader_version(const host_launch_place *place, const char *id, const cJSON *registration,
+int runtime_switch_loader_version(const runtime_launch_place *place, const char *id, const cJSON *registration,
                                cJSON **plugins, char **version, cJSON **refusal) {
     *plugins = NULL;
     *version = NULL;

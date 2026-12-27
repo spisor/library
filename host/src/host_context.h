@@ -6,7 +6,7 @@
 #include "launch_place.h"
 
 /** What every command reads first: this process's environment and the places the runtime resolves from it. */
-typedef host_launch_place host_context;
+typedef runtime_launch_place host_context;
 
 /**
  * Reads the environment and resolves the places; 1, or 0 with *refusal set (NULL when memory ran out).

@@ -26,7 +26,7 @@ typedef struct launch_models {
 
 /**
  * The environment the application of the session's loader starts with once its front door is ready: the user's own
- * (host_users_environment), with its own login kept, the models of the front door's map handed, the tiers that map
+ * (runtime_users_environment), with its own login kept, the models of the front door's map handed, the tiers that map
  * leaves out (host_add_unmapped_tiers), the session's variables (host_add_session_variables) and the launch's note
  * (launch_note.h), each fault told to the user. Fills *models, ended with host_end_launch_models; NULL with *refusal
  * set as runtime_front_door_models refuses, or as host_front_door_variables does, or when the front door asks for a secret there is none of, or with it NULL when memory runs out.
