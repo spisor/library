@@ -459,7 +459,7 @@ static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_r
                                 "pass the milliseconds since the Unix epoch the program's clock reads");
     }
     check->now = now;
-    check->started = HAS_THREAD_FOR_CHECKS && runtime_thread_start_beside_signals(&check->thread, check_beside, run);
+    check->started = HAS_THREAD_FOR_CHECKS && runtime_thread_start(&check->thread, check_beside, run);
     if (!check->started) {
         log_skipped_check(run, now);
     }
