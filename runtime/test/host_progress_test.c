@@ -2185,6 +2185,39 @@ static void a_signal_that_finds_half_a_pipe_ends_no_program(void) {
     runtime_forget_stop_signals();
 }
 
+/** The end of the only pipe there is that is opened for access. */
+static int end_of_the_pipe(int access) {
+    struct stat found;
+    for (int file = 3; file < 256; file++) {
+        if (fstat(file, &found) == 0 && S_ISFIFO(found.st_mode) && (fcntl(file, F_GETFL) & O_ACCMODE) == access) {
+            return file;
+        }
+    }
+    return -1;
+}
+
+/** The copies wake the wait for the old pipe once another one, which holds a byte, has its place. */
+static void a_wait_reads_nothing_of_a_file_that_took_the_place_of_the_pipe(void) {
+    runtime_thread waits;
+    int other[2];
+    char kept = 0;
+    close_every_pipe(1);
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    CHECK(runtime_hear_stop_signals());
+    int place = end_of_the_pipe(O_RDONLY);
+    int wakes = end_of_the_pipe(O_WRONLY);
+    int reads = dup(place);
+    CHECK(place >= 0 && wakes >= 0 && reads >= 0);
+    CHECK(pipe(other) == 0 && write(other[1], "k", 1) == 1);
+    CHECK(runtime_thread_start(&waits, await_one, NULL));
+    runtime_pause_milliseconds(200);
+    CHECK(dup2(other[0], place) == place && write(wakes, "", 1) == 1);
+    runtime_thread_join(&waits);
+    CHECK(fcntl(other[0], F_SETFL, O_NONBLOCK) == 0 && read(other[0], &kept, 1) == 1 && kept == 'k');
+    runtime_forget_stop_signals();
+    close_every_pipe(1);
+}
+
 static void hear_and_stay(int number) {
     CHECK(signal(number, hear_and_stay) != SIG_ERR);
 }
@@ -2417,6 +2450,7 @@ int main(void) {
 #if !defined(_WIN32)
     a_run_that_left_hands_the_signal_back();
     a_wait_ends_though_a_child_keeps_the_pipe();
+    a_wait_reads_nothing_of_a_file_that_took_the_place_of_the_pipe();
     a_run_whose_program_closes_its_files_hears_the_request_all_the_same();
     a_handler_for_one_signal_is_heard_in_the_next_run_too(hear_nothing);
     a_handler_for_one_signal_is_heard_in_the_next_run_too(hear_and_stay);
