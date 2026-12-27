@@ -4,8 +4,10 @@
 #include "change_kinds.h"
 #include "changes.h"
 #include "hosts_lock.h"
+#include "json_members.h"
 #include "json_service.h"
 #include "registry.h"
+#include "spisor/file.h"
 
 #ifdef SPISOR_CHANGES_TEST_HOOKS
 #include "change_reversal_hooks.h"
@@ -131,7 +133,7 @@ static int store(const reversal_session *session, cJSON **refusal) {
  * @implNote It is stored pending first, so a stop after the disk was changed leaves a record the next call settles by
  * the disk, and not one that says what is no longer there.
  */
-static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal) {
+static int reverse_with_lock(reversal_session *session, cJSON *entry, cJSON **refusal) {
     int failed = 0;
     runtime_change_note note = {""};
     if (!runtime_changes_note_reversing(entry)) {
@@ -160,6 +162,34 @@ static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal)
     }
     session->reversed++;
     return 1;
+}
+
+/**
+ * Takes the lock file entry names, which the other writers of its file take, in *guard, NULL for one that names none or
+ * whose lock file is gone.
+ *
+ * @implNote A caller that holds the registry lock takes back its own changes, and holds the lock file from making them.
+ */
+static spisor_status lock_file_of(const reversal_session *session, const cJSON *entry, spisor_lock **guard) {
+    const char *lock = session->lock_held ? NULL : runtime_json_text(entry, "lock");
+    spisor_file_presence presence = lock == NULL ? SPISOR_FILE_MISSING : spisor_probe_file(lock);
+    *guard = NULL;
+    if (presence == SPISOR_FILE_OUT_OF_MEMORY) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    return presence == SPISOR_FILE_MISSING ? SPISOR_OK : spisor_lock_file(lock, guard);
+}
+
+static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal) {
+    spisor_lock *guard;
+    spisor_status locked = lock_file_of(session, entry, &guard);
+    if (locked != SPISOR_OK) {
+        return locked == SPISOR_OUT_OF_MEMORY ? out_of_memory(refusal)
+                                              : refuse_stuck(entry, "its lock file could not be taken", refusal);
+    }
+    int is_going_on = reverse_with_lock(session, entry, refusal);
+    spisor_unlock(guard);
+    return is_going_on;
 }
 
 static int refuse_unreadable(const char *host, cJSON **refusal) {

@@ -303,6 +303,7 @@ runtime_test(install_plugins_test TEST_HOOKS ${runtime_ui_test_objects})
 if(WIN32)
     add_dependencies(install_plugins_test runtime_launcher)
 endif()
+runtime_test(own_settings_test TEST_HOOKS ${runtime_ui_test_objects})
 runtime_test_with_allocator(out_of_memory_ui_session_test spisor_allocator_counting TEST_HOOKS
     ${runtime_ui_test_objects})
 target_link_libraries(out_of_memory_ui_session_test PRIVATE runtime_testing_objects)
@@ -467,6 +468,11 @@ set_tests_properties(out_of_memory_ecosystem_test out_of_memory_native_host_test
 if(WIN32)
     add_dependencies(out_of_memory_ecosystem_test runtime_launcher)
 endif()
+
+runtime_test_with_allocator(out_of_memory_own_settings_test spisor_allocator_counting
+    ${runtime_install_test_objects})
+target_include_directories(out_of_memory_own_settings_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_tests_properties(out_of_memory_own_settings_test PROPERTIES TIMEOUT 1800)
 
 runtime_test_with_allocator(out_of_memory_install_plugins_test spisor_allocator_counting IN_PARTS 2
     ${runtime_install_test_objects})

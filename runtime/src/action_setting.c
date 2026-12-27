@@ -89,7 +89,7 @@ static cJSON *read_list(const setting_place *place, cJSON **refusal) {
 }
 
 static int write_list(setting_place *place, const cJSON *list, const runtime_lock_wait *wait, cJSON **refusal) {
-    const runtime_config_terms terms = {NULL, wait, 0};
+    const runtime_config_terms terms = {NULL, wait};
     spisor_refusal given = SPISOR_INIT(spisor_refusal);
     cJSON *previous = NULL;
     int secret = 0;

@@ -19,6 +19,7 @@
 #include "required_plugins.h"
 #include "install_support.h"
 #include "json_service.h"
+#include "own_settings.h"
 #include "platform_key.h"
 #include "plugin_choices.h"
 #include "json_members.h"
@@ -221,21 +222,17 @@ static cJSON *not_yet_enabled(const plugins_install *install) {
 }
 
 /**
- * Enables every plugin installed now in one write to the host's application layer, whose lock is held; 0 only when memory
- * runs out.
+ * Enables every plugin installed now in the host's application layer, held as own; 0 only when memory runs out.
  *
  * @implNote The application layer is the host's own: the portable layer is read by every host, so enabling a row's
  * plugin there would enable it for every loader.
  */
-static int enable_installed(plugins_install *install) {
-    runtime_install_settings settings = {runtime_json_text(install->layers.registration, "home"),
-                                         install->run.portable, install->run.state};
-    const runtime_config_terms terms = {NULL, NULL, 1};
+static int enable_installed(plugins_install *install, runtime_held_settings *own) {
     cJSON *enabling = not_yet_enabled(install);
     cJSON *refusal = NULL;
     int done = enabling != NULL;
     if (done && cJSON_GetArraySize(enabling) > 0) {
-        if (!runtime_install_enable_plugins(&settings, enabling, "application", &terms, &refusal)) {
+        if (!runtime_enable_in_held_settings(own, enabling, &refusal)) {
             done = report_each_refused(install, enabling, refusal);
         } else {
             cJSON *enabled = cJSON_GetObjectItemCaseSensitive(install->run.report, "enabled");
@@ -304,7 +301,7 @@ static cJSON *stored_plugins(const plugins_install *install) {
 }
 
 /** References what was stored for the host, has the hosts run with the Node found, and enables the plugins. */
-static int settle(plugins_install *install) {
+static int settle(plugins_install *install, runtime_held_settings *own) {
     runtime_install_run *run = &install->run;
     const cJSON *found = cJSON_GetObjectItemCaseSensitive(run->report, "javascript");
     cJSON *refusal = NULL;
@@ -316,21 +313,22 @@ static int settle(plugins_install *install) {
               (runtime_install_reference_versions_in_lock(run->state, install->host_id, plugins, &refusal) ||
                (refusal != NULL && runtime_install_report_refusal(run->report, install->host_id, refusal)));
     cJSON_Delete(plugins);
-    return settled && enable_installed(install);
+    return settled && enable_installed(install, own);
 }
 
 /** What nobody else may change from the last look at what was agreed to until the plugins are on. */
 typedef struct switch_locks {
     spisor_lock *registry;
-    spisor_lock *settings;
+    runtime_held_settings own;
 } switch_locks;
 
 /** Takes both locks, waiting no longer than for one; 0 with *refusal set, or with it NULL when memory runs out. */
 static int take_locks(const plugins_install *install, switch_locks *locks, cJSON **refusal) {
     const runtime_lock_wait wait = runtime_wait_for_locks(install->run.stop);
+    const runtime_own_settings own = {install->run.state, install->host_id,
+                                      runtime_json_text(install->layers.registration, "home")};
     return runtime_hosts_lock_within(install->run.state, &wait, &locks->registry, refusal) &&
-           runtime_lock_settings(runtime_json_text(install->layers.registration, "home"), install->run.portable,
-                                 RUNTIME_SETTINGS_LAYER_APPLICATION, &wait, &locks->settings, refusal);
+           runtime_hold_own_settings(&own, &wait, &locks->own, refusal);
 }
 
 /**
@@ -341,13 +339,13 @@ static int take_locks(const plugins_install *install, switch_locks *locks, cJSON
  * happened during the last download and the wait.
  */
 static int put_in_use(plugins_install *install, cJSON **refusal) {
-    switch_locks locks = {NULL, NULL};
+    switch_locks locks = {0};
     int done = take_locks(install, &locks, refusal) && is_as_agreed_now(install, refusal) && goes_on(install, refusal);
     if (done) {
         runtime_switch outcome = runtime_extend_set(&install->run);
-        done = outcome == RUNTIME_SWITCHED ? settle(install) : outcome == RUNTIME_STAYED;
+        done = outcome == RUNTIME_SWITCHED ? settle(install, &locks.own) : outcome == RUNTIME_STAYED;
     }
-    spisor_unlock(locks.settings);
+    runtime_let_go_of_own_settings(&locks.own, refusal);
     spisor_unlock(locks.registry);
     return done;
 }

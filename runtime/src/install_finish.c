@@ -68,7 +68,7 @@ static int enable_plugins(finishing *finish) {
     const cJSON *enabling = kept(finish, "enable");
     cJSON *refusal = NULL;
     if (cJSON_GetArraySize(enabling) > 0 &&
-        !runtime_install_enable_plugins(&finish->settings, enabling, "portable", NULL, &refusal)) {
+        !runtime_install_enable_plugins(&finish->settings, enabling, "portable", &refusal)) {
         return refuse(finish, enabling->child->valuestring, refusal);
     }
     int reported = part_done(finish);

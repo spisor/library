@@ -54,7 +54,7 @@ int runtime_pages_switch_over(const runtime_pages_run_place *place, const runtim
                               const runtime_lock_wait *wait, cJSON **refusal) {
     switch_agreement agreement = {place, switching};
     const runtime_lock_condition condition = {is_what_would_run, &agreement};
-    const runtime_config_terms terms = {switching->agreed == NULL ? NULL : &condition, wait, 0};
+    const runtime_config_terms terms = {switching->agreed == NULL ? NULL : &condition, wait};
     cJSON *choices = choice_of(switching->plugin, switching->is_on);
     int is_switched = choices != NULL &&
                       runtime_merge_ecosystem_setting(switching->home, runtime_json_text(place->places, "portable"),

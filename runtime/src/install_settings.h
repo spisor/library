@@ -2,7 +2,6 @@
 #define RUNTIME_INSTALL_SETTINGS_H
 
 #include "cJSON.h"
-#include "config.h"
 
 /** The ecosystem settings one install reads and writes: the host's own home and the portable place. */
 typedef struct runtime_install_settings {
@@ -23,16 +22,12 @@ cJSON *runtime_install_settings_values(const runtime_install_settings *settings,
 int runtime_install_settings_set(const runtime_install_settings *settings, const char *key, cJSON *value,
                                  const char *layer, cJSON **refusal);
 
-/** Writes plugins.<id>.enabled as true into layer ("application" or "portable"); 1 on success, else as above. */
-int runtime_install_enable_plugin(const runtime_install_settings *settings, const char *id, const char *layer,
-                                  cJSON **refusal);
-
 /**
  * Writes plugins.<id>.enabled as true for every id of ids, an array of strings, into layer ("application" or
- * "portable") in one write, so a reader sees all of them or none, on terms, NULL for none; 1 on success, else as above.
+ * "portable") in one write, so a reader sees all of them or none; 1 on success, else as above.
  */
 int runtime_install_enable_plugins(const runtime_install_settings *settings, const cJSON *ids, const char *layer,
-                                   const runtime_config_terms *terms, cJSON **refusal);
+                                   cJSON **refusal);
 
 /**
  * Puts sources first in catalog.sources, in their order, before every other one listed, since an earlier source wins an

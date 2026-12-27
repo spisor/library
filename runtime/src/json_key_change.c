@@ -60,6 +60,7 @@ static int is_string_list(const cJSON *key) {
 const char *runtime_json_key_defect(const cJSON *change) {
     const char *file = runtime_json_text(change, "file");
     const cJSON *create = cJSON_GetObjectItemCaseSensitive(change, "create");
+    const cJSON *lock = cJSON_GetObjectItemCaseSensitive(change, "lock");
     if (file == NULL || !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, file)) {
         return "a json-key change needs an absolute file";
     }
@@ -68,6 +69,10 @@ const char *runtime_json_key_defect(const cJSON *change) {
     }
     if (create != NULL && !cJSON_IsBool(create)) {
         return "a json-key change's create is not a boolean";
+    }
+    if (lock != NULL &&
+        (!cJSON_IsString(lock) || !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, lock->valuestring))) {
+        return "a json-key change's lock is not an absolute file";
     }
     return value_of(change) != NULL ? NULL : "a json-key change needs a value";
 }
@@ -267,7 +272,10 @@ static runtime_change_step describe_edit(const cJSON *change, cJSON *root, const
                : runtime_change_out_of_memory(note);
 }
 
-static const char *const recorded_members[] = {"file", "key", "value"};
+static cJSON *record_for(const cJSON *change) {
+    static const char *const MEMBERS[] = {"file", "key", "value", "lock"};
+    return runtime_change_record_with(change, MEMBERS, cJSON_HasObjectItem(change, "lock") ? 4 : 3);
+}
 
 static int asks_to_create(const cJSON *change) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "create"));
@@ -278,7 +286,7 @@ static runtime_change_step record_created(const cJSON *change, cJSON **record, r
     if (!json_edit_new_document(key_of(change), value_of(change), &created)) {
         return runtime_change_out_of_memory(note);
     }
-    *record = runtime_change_record_with(change, recorded_members, 3);
+    *record = record_for(change);
     int complete = *record != NULL && set_number(*record, "createdFrom", 0) &&
                    cJSON_AddTrueToObject(*record, "created") != NULL &&
                    set_digest(*record, "after", created.bytes, created.length);
@@ -293,7 +301,7 @@ static runtime_change_step record_created(const cJSON *change, cJSON **record, r
 
 static runtime_change_step record_edit(const cJSON *change, cJSON *root, const file_bytes *before, cJSON **record,
                                        runtime_change_note *note) {
-    *record = runtime_change_record_with(change, recorded_members, 3);
+    *record = record_for(change);
     if (*record == NULL) {
         return runtime_change_out_of_memory(note);
     }

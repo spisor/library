@@ -1069,7 +1069,7 @@ static const cJSON *own_value_before(const cJSON *registration, const cJSON *cha
 /** Has record, of a call that names what it replaced, say so when that is no value of the host's; 0 out of memory. */
 static int note_replaced(const apply_session *session, cJSON *record) {
     const cJSON *previous = cJSON_GetObjectItemCaseSensitive(record, "previous");
-    int is_named = session->journal != NULL && previous != NULL &&
+    int is_named = session->journal != NULL && !session->journal->is_asked_for && previous != NULL &&
                    !cJSON_Compare(previous, own_value_before(session->registration, session->change), 1);
     return !is_named || cJSON_AddTrueToObject(record, UNTOLD) != NULL;
 }

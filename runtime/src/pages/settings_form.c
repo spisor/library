@@ -221,7 +221,7 @@ static int tell(runtime_pages_settings *settings, const char *note) {
 /** Writes field's value, with what there is to tell of it, freed, in *note. */
 static spisor_status write_field(runtime_pages_settings *settings, const runtime_pages_field *field,
                                  const runtime_lock_wait *wait, char **note, spisor_refusal *refusal) {
-    const runtime_config_terms terms = {NULL, wait, 0};
+    const runtime_config_terms terms = {NULL, wait};
     runtime_config_request request = request_for(settings, field->key);
     cJSON *value = NULL;
     cJSON *previous = NULL;

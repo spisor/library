@@ -48,15 +48,13 @@ char *runtime_ecosystem_settings_file_holding(const char *home, const char *port
 
 /**
  * On what terms a set writes a settings file: if `condition` holds right before the write, waiting for its locks, a secret's
- * too, as long as `wait` says, both NULL for none. `is_locked` 1 says that the caller holds the layer's lock,
- * runtime_lock_settings.
+ * too, as long as `wait` says, both NULL for none.
  *
  * @implNote `condition` is asked under the lock, so that waiting for it is over by the time its answer counts.
  */
 typedef struct runtime_config_terms {
     const runtime_lock_condition *condition;
     const runtime_lock_wait *wait;
-    int is_locked;
 } runtime_config_terms;
 
 /**
@@ -199,13 +197,5 @@ int runtime_set_ecosystem_setting(const char *home, const char *portable, const 
  */
 int runtime_merge_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
                                     uint32_t layer, const runtime_config_terms *terms, cJSON **refusal);
-
-/**
- * Takes the lock of the ecosystem's settings in layer, waiting as wait says, for writes that go together with other
- * changes, in *guard: 1, or 0 with *refusal set as above, naming who holds it once the wait is over. Released with
- * spisor_unlock. A caller that needs the registry lock too takes that one first.
- */
-int runtime_lock_settings(const char *home, const char *portable, uint32_t layer, const runtime_lock_wait *wait,
-                          spisor_lock **guard, cJSON **refusal);
 
 #endif
