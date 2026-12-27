@@ -2445,7 +2445,6 @@ int main(void) {
     a_run_asked_to_stop_that_left_in_time_is_not_ended();
 #if !defined(_WIN32)
     a_run_that_left_hands_the_signal_back();
-    a_signal_that_finds_half_a_pipe_ends_no_program();
     a_wait_ends_though_a_child_keeps_the_pipe();
     a_run_whose_program_closes_its_files_hears_the_request_all_the_same();
     a_handler_for_one_signal_is_heard_in_the_next_run_too(hear_nothing);
@@ -2454,6 +2453,7 @@ int main(void) {
     a_run_takes_no_signal_of_the_programs();
     a_start_that_is_refused_hands_the_signal_back();
     a_signal_the_program_ignores_stays_ignored();
+    a_signal_that_finds_half_a_pipe_ends_no_program();
 #endif
     a_run_a_new_holder_takes_back_goes_on();
     a_run_inside_an_application_never_ends_it();
