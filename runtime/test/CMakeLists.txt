@@ -477,7 +477,7 @@ if(WIN32)
     add_dependencies(out_of_memory_install_plugins_test runtime_launcher)
 endif()
 
-runtime_test_with_allocator(out_of_memory_install_operations_test spisor_allocator_counting TEST_HOOKS IN_PARTS
+runtime_test_with_allocator(out_of_memory_install_operations_test spisor_allocator_counting TEST_HOOKS IN_PARTS 12
     ${known_process_sources}
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_install_operations_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -485,7 +485,6 @@ target_compile_definitions(out_of_memory_install_operations_test PRIVATE
     RUNTIME_NODE_PROBE_PATH="$<TARGET_FILE:node_probe>"
     RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
 add_dependencies(out_of_memory_install_operations_test node_probe background_fixture)
-spisor_add_failure_parts(out_of_memory_install_operations_test out_of_memory_install_operations_test 12)
 if(WIN32)
     add_dependencies(out_of_memory_install_operations_test runtime_launcher)
 endif()

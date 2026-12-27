@@ -289,20 +289,28 @@ static void out_of_memory_is_told_and_leaves_nothing(allocation_failure_mode mod
     cJSON *keys[2] = {tree_of("[\"c\"]"), tree_of("[\"b\"]")};
     cJSON *value = tree_of("{\"d\":4}");
     for (int is_removal = 0; is_removal < 2; is_removal++) {
-        json_edit_outcome outcome = JSON_EDIT_OUT_OF_MEMORY;
-        uint64_t attempt = 0;
-        while (outcome == JSON_EDIT_OUT_OF_MEMORY && ++attempt < 1000) {
+        json_edit_outcome outcome;
+        uint64_t allocations = 0;
+        int ran_whole = 0;
+        for (uint64_t attempt = 0; !ran_whole; attempt++) {
             json_edit_text edited = {NULL, 0, {0, 0, 0}};
             int64_t live = spisor_memory_live_blocks();
             fail_allocation(mode, attempt);
             outcome = is_removal ? json_edit_remove(text, strlen(text), keys[1], 0, &edited)
                                  : json_edit_set(text, strlen(text), keys[0], value, &edited);
+            if (attempt == 0) {
+                allocations = spisor_memory_attempts();
+            } else {
+                ran_whole = ends_failure_loop(is_removal ? "a removal" : "a set", attempt, allocations,
+                                              spisor_memory_failed());
+            }
+            CHECK(outcome == (attempt == 0 || ran_whole ? JSON_EDIT_DONE : JSON_EDIT_OUT_OF_MEMORY));
             fail_allocation(mode, 0);
             CHECK((outcome == JSON_EDIT_DONE) == (edited.bytes != NULL));
             spisor_memory_release(edited.bytes);
             CHECK(spisor_memory_live_blocks() == live);
         }
-        CHECK(outcome == JSON_EDIT_DONE && attempt > 1);
+        CHECK(allocations > 0);
     }
     cJSON_Delete(keys[0]);
     cJSON_Delete(keys[1]);
