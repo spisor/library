@@ -13,6 +13,7 @@
 #include "sha256_file.h"
 #include "record_head.h"
 #include "session_list.h"
+#include "thread.h"
 #include "spisor/lock.h"
 
 #include <math.h>
@@ -989,9 +990,9 @@ static void a_later_launch_ends_a_front_door_that_hung_alone(const char *label, 
 static void have_started_long_ago(const host_world *world) {
     static const char file[] = "processes/" LOADER_ID ".json";
     cJSON *record = json_in(world->base.state, file);
-    cJSON *time = cJSON_GetObjectItemCaseSensitive(record, "aliveAt");
+    cJSON *time = cJSON_GetObjectItemCaseSensitive(record, "aliveAwake");
     CHECK(time != NULL && cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(record, "checkMilliseconds")));
-    (void)cJSON_SetNumberValue(time, runtime_now_milliseconds() - UNHEARD_START_MILLISECONDS);
+    (void)cJSON_SetNumberValue(time, runtime_clock_milliseconds() - UNHEARD_START_MILLISECONDS);
     char *text = cJSON_PrintUnformatted(record);
     write_in(world->base.state, file, text);
     cJSON_free(text);
@@ -3443,8 +3444,8 @@ static void give_id_on(const host_world *world, const char *identity, long pid) 
     char *folder = runtime_joined(world->base.state, "processes");
     CHECK(spisor_make_directories(folder) == SPISOR_OK);
     snprintf(name, sizeof name, "processes/%s.json", identity);
-    snprintf(text, sizeof text, "{\"pid\":%ld,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"holders\":[],\"holderStarts\":[]}\n", pid,
-             runtime_now_milliseconds());
+    snprintf(text, sizeof text, "{\"pid\":%ld,\"aliveAwake\":%.0f,\"checkMilliseconds\":5000,\"holders\":[],\"holderStarts\":[]}\n", pid,
+             floor(runtime_clock_milliseconds()));
     write_in(world->base.state, name, text);
     spisor_memory_release(folder);
 }

@@ -46,10 +46,8 @@ static double known_for(const launch_session *session, const char *trouble, cons
     return isnan(met) ? 0 : now - met;
 }
 
-/** @implNote Where the clock was set back the process starts in a time to come, so its time counts from then on. */
-static double starting_for(const launch_session *session, const runtime_layer_look *look) {
-    double age = runtime_now_milliseconds() - look->since;
-    return age >= 0 ? age : known_for(session, "no age", look);
+static double starting_for(const runtime_layer_look *look) {
+    return runtime_clock_milliseconds() - look->since;
 }
 
 int host_outlives_end(const launch_session *session, const runtime_layer_look *look) {
@@ -57,16 +55,16 @@ int host_outlives_end(const launch_session *session, const runtime_layer_look *l
            known_for(session, "no end", look) < LONGEST_ENDING_MILLISECONDS;
 }
 
-int host_is_late(const launch_session *session, const runtime_layer_look *look) {
-    return look->life == LAYER_STARTING && starting_for(session, look) > lateness_milliseconds(0);
+int host_is_late(const runtime_layer_look *look) {
+    return look->life == LAYER_STARTING && starting_for(look) > lateness_milliseconds(0);
 }
 
-int host_is_overdue(const launch_session *session, const runtime_layer_look *look) {
-    return look->life == LAYER_STARTING && starting_for(session, look) > WAITS_BEFORE_OVERDUE * lateness_milliseconds(0);
+int host_is_overdue(const runtime_layer_look *look) {
+    return look->life == LAYER_STARTING && starting_for(look) > WAITS_BEFORE_OVERDUE * lateness_milliseconds(0);
 }
 
-int host_is_stuck(const launch_session *session, const runtime_layer_look *look) {
-    return look->life == LAYER_STARTING && starting_for(session, look) > lateness_milliseconds(1);
+int host_is_stuck(const runtime_layer_look *look) {
+    return look->life == LAYER_STARTING && starting_for(look) > lateness_milliseconds(1);
 }
 
 void host_describe_lateness(int is_stuck, char *text, size_t capacity) {

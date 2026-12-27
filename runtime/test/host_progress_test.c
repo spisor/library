@@ -4,6 +4,8 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <math.h>
+
 #include "held_port.h"
 
 #include "json_of.h"
@@ -20,6 +22,7 @@
 
 #include "child_process.h"
 #include "links.h"
+#include "thread.h"
 
 #include "spisor/json_allocation.h"
 
@@ -1547,11 +1550,12 @@ static child_process start_sleeper(void) {
 
 /** Records `pid` as the loader's host, stamped alive at `alive_at`, held by `holders`, a JSON array of one at most. */
 static void record_the_host(long pid, int64_t alive_at, const char *holders) {
-    char record[200];
+    char record[256];
     char *path = processes_file(".json");
+    double awake = floor(runtime_clock_milliseconds()) - (double)(NOW - alive_at);
     snprintf(record, sizeof record,
-             "{\"pid\":%ld,\"aliveAt\":%lld,\"checkMilliseconds\":%lld,\"holders\":%s,\"holderStarts\":%s}\n", pid,
-             (long long)alive_at, (long long)TURN, holders, strcmp(holders, "[]") == 0 ? "[]" : "[0]");
+             "{\"pid\":%ld,\"aliveAt\":%lld,\"aliveAwake\":%.0f,\"checkMilliseconds\":%lld,\"holders\":%s,\"holderStarts\":%s}\n", pid,
+             (long long)alive_at, awake, (long long)TURN, holders, strcmp(holders, "[]") == 0 ? "[]" : "[0]");
     write_file(path, record);
     spisor_memory_release(path);
 }

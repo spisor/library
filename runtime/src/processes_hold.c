@@ -33,7 +33,7 @@ static runtime_detached_start start_of(const runtime_processes_hold_request *req
 static int is_host_running(const char *state, const char *host_id, const runtime_holders_record *record) {
     int out_of_memory = 0;
     cJSON *published = runtime_read_ready_record(state, host_id, &out_of_memory);
-    int running = out_of_memory ? -1 : runtime_is_host_running(record, published, runtime_now_milliseconds());
+    int running = out_of_memory ? -1 : runtime_is_host_running(record, published);
     cJSON_Delete(published);
     return running;
 }
@@ -62,7 +62,7 @@ static spisor_status record_started(const char *path, runtime_holders_draft *dra
                                     const runtime_detached_host *host) {
     (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, "pid"), host->pid);
     (void)cJSON_SetBoolValue(cJSON_GetObjectItemCaseSensitive(answer, "outsideJob"), host->outside_job);
-    if (!runtime_print_started_host(draft, host->pid, host->started, floor(runtime_now_milliseconds()))) {
+    if (!runtime_print_started_host(draft, host->pid, host->started)) {
         return SPISOR_REFUSED;
     }
     return runtime_write_holders_draft(path, draft);

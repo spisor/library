@@ -17,7 +17,8 @@
 
 /**
  * A layer as it runs now: its process, NaN when none does, and the ready record that process wrote, NULL for none; when
- * that started, as what started it noted, and since, when it last said that it runs, or was started, NaN for unknown;
+ * that started, as what started it noted, and since, when it last said that it runs, or was started, on
+ * runtime_clock_milliseconds, NaN for unknown;
  * and named, the process last started for it, whether or not it said lately that it runs, which started and since are of;
  * is_newer, whether a newer version runs it, of which only the heads of its records are understood (record_head.h).
  */

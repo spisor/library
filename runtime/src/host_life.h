@@ -14,15 +14,17 @@
 typedef enum runtime_host_life { HOST_GONE, HOST_HEARD, HOST_STARTING, HOST_SILENT } runtime_host_life;
 
 /**
- * The life at now of the process holders names, published being the ready record beside them, NULL for none.
+ * The life of the process holders names, published being the ready record beside them, NULL for none.
  *
  * @implNote Everyone who has to know whether a host runs asks here, so that none starts a second beside one that another
  * takes for running. A host has its first turn, which stamps, only once it is ready: until then its stamp is as old as
- * its start, so it counts as starting by when that was, and publishing that it is ready counts as a stamp.
+ * its start, so it counts as starting by when that was, and publishing that it is ready counts as a stamp. Every age is
+ * of the time the machine was awake, as nothing runs that could stamp while it sleeps. That time starts anew with the
+ * machine, so an age counts only for the very process, told by its start from one that has its id after a restart.
  */
-runtime_host_life runtime_life_of_host(const runtime_holders_record *holders, const cJSON *published, double now);
+runtime_host_life runtime_life_of_host(const runtime_holders_record *holders, const cJSON *published);
 
-/** Whether the process holders names runs at now, starting or heard of, so that it is to be joined and not replaced. */
-int runtime_is_host_running(const runtime_holders_record *holders, const cJSON *published, double now);
+/** Whether the process holders names runs, starting or heard of, so that it is to be joined and not replaced. */
+int runtime_is_host_running(const runtime_holders_record *holders, const cJSON *published);
 
 #endif

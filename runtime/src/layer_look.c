@@ -28,7 +28,7 @@ static runtime_layer_life life_without_stamp(const cJSON *record) {
 
 static void take_proof_of_record(runtime_layer_look *look) {
     look->started = runtime_number_or_nan(look->record, "started");
-    look->since = runtime_number_or_nan(look->record, "publishedAt");
+    look->since = runtime_number_or_nan(look->record, "publishedAwake");
 }
 
 /** Has look be of a process that runs and had no record of its own when it was read. */

@@ -32,9 +32,10 @@ typedef struct runtime_processes_publication {
 
 /**
  * processes' ready: publishes the publication by writing state/processes/<host_id>.ready.json whole, as {pid, started,
- * publishedAt, environment, asksEntry?} for a ready host, {pid, started, publishedAt, refused, fix, waits?, stays?} for
- * a refused one and {pid, started, publishedAt, planned: true} for a planned one, started what runtime_process_start answers of
- * pid, absent where it answers nothing, and publishedAt the time it was written in milliseconds, with session and
+ * publishedAt, publishedAwake, environment, asksEntry?} for a ready host, with refused, fix, waits? and stays? instead of
+ * the last two for a refused one and with planned: true for a planned one, started what runtime_process_start answers of
+ * pid, absent where it answers nothing, publishedAt the time it was written in milliseconds and publishedAwake the same
+ * on runtime_clock_milliseconds, by which its age is told, with session and
  * warnings when the publication carries them. A host publishes on every start, so a launch can tell a host that has
  * nothing to publish from one that has not finished starting. 1 when written; 0 with *refusal set when it could not be,
  * or NULL when memory ran out.

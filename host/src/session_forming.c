@@ -207,7 +207,7 @@ static int find_replaced(const launch_session *session, const cJSON *layer, doub
         int crosses = wire != NULL || member(look.record, "session") != NULL;
         int apart = crosses && !runtime_is_look_whole(&look, language_of(layer), wire);
         int is_outdated = look.life != LAYER_NEWER && joined == session->outdated;
-        *pid = joined == 0 ? (host_is_stuck(session, &look) ? look.pid : 0) : apart || is_outdated ? joined : 0;
+        *pid = joined == 0 ? (host_is_stuck(&look) ? look.pid : 0) : apart || is_outdated ? joined : 0;
         runtime_end_look(&look);
     }
     cJSON_Delete(wire);
@@ -282,7 +282,7 @@ static cJSON *lateness_refusal(const launch_session *session, const cJSON *layer
 
 static int is_late(const launch_session *session, const cJSON *layer) {
     runtime_layer_look look;
-    int late = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && host_is_late(session, &look);
+    int late = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && host_is_late(&look);
     runtime_end_look(&look);
     return late;
 }
@@ -1006,7 +1006,7 @@ static int is_returning(const launch_session *session, const cJSON *wire, const 
                       (isnan(runtime_repair_time(wire, language, "until")) ||
                        runtime_is_repair_kept(wire, language, runtime_clock_milliseconds()));
     int returning = is_repaired && runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) &&
-                    !host_is_late(session, &look);
+                    !host_is_late(&look);
     if (is_repaired) {
         runtime_end_look(&look);
     }

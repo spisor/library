@@ -169,7 +169,7 @@ static int is_replaced(const runtime_processes_prune_request *request, const run
         return 0;
     }
     cJSON *published = runtime_read_ready_record(request->state, request->host_id, &out_of_memory);
-    int replaced = out_of_memory ? -1 : runtime_is_host_running(record, published, *request->now);
+    int replaced = out_of_memory ? -1 : runtime_is_host_running(record, published);
     cJSON_Delete(published);
     return replaced;
 }
@@ -188,7 +188,7 @@ static cJSON *prune_step(const void *context, const char *path, runtime_holders_
     } else {
         record->process_start = record->pid == request->self ? record->process_start : NAN;
         record->pid = request->self;
-        record->alive_at = floor(now);
+        runtime_stamp_holders(record, now);
         record->check_milliseconds =
             request->check_milliseconds == 0 ? RUNTIME_DEFAULT_CHECK_MILLISECONDS : request->check_milliseconds;
     }
@@ -198,7 +198,7 @@ static cJSON *prune_step(const void *context, const char *path, runtime_holders_
 static cJSON *say_running_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
     const double *self = context;
     if (record->pid == *self) {
-        record->alive_at = floor(runtime_now_milliseconds());
+        runtime_stamp_holders(record, runtime_now_milliseconds());
         return runtime_processes_write_answered(path, record, cJSON_CreateObject(), refusal);
     }
     return cJSON_CreateObject();

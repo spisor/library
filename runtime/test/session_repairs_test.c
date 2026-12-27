@@ -278,7 +278,7 @@ static int is_to_look_on(int recorded, int unrecorded, double milliseconds) {
 }
 
 /** Without its start it could not be ended, and without its time it would be taken for as old as the window. */
-static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(double alive_at) {
+static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(double alive_awake) {
     static const char state[] = RUNTIME_SCRATCH_PATH "/first-record";
     char holders[512];
     double own = (double)current_process_id();
@@ -290,8 +290,8 @@ static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(doubl
     start_empty_directory(state);
     start_empty_directory(RUNTIME_SCRATCH_PATH "/first-record/processes");
     snprintf(holders, sizeof holders,
-             "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%.0f],\"started\":%.17g}", own,
-             alive_at, own, runtime_process_start(own));
+             "{\"pid\":%.0f,\"aliveAwake\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%.0f],\"started\":%.17g}", own,
+             floor(alive_awake), own, runtime_process_start(own));
     CHECK(spisor_replace_file(RUNTIME_SCRATCH_PATH "/first-record/processes/layer.json", (const uint8_t *)holders,
                               strlen(holders)) == SPISOR_OK);
     CHECK(runtime_thread_start(&thread, plan_and_withdraw, &writer));
@@ -299,7 +299,7 @@ static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(doubl
     while (is_to_look_on(recorded, unrecorded, runtime_clock_milliseconds() - since)) {
         runtime_layer_look look;
         CHECK(runtime_look_at_layer(state, "layer", &look));
-        unknown += look.life != LAYER_STARTING || look.started != runtime_process_start(own) || !(look.since >= floor(alive_at));
+        unknown += look.life != LAYER_STARTING || look.started != runtime_process_start(own) || !(look.since >= floor(alive_awake));
         recorded += look.record != NULL;
         unrecorded += look.record == NULL;
         runtime_end_look(&look);
@@ -322,7 +322,7 @@ static void start_unheard_layer(const char *state, const char *holders_path) {
     snprintf(folder, sizeof folder, "%s/processes", state);
     start_empty_directory(state);
     start_empty_directory(folder);
-    snprintf(holders, sizeof holders, "{\"pid\":%.0f,\"aliveAt\":1,\"holders\":[%.0f],\"started\":%.17g}", own, own,
+    snprintf(holders, sizeof holders, "{\"pid\":%.0f,\"aliveAwake\":1,\"holders\":[%.0f],\"started\":%.17g}", own, own,
              runtime_process_start(own));
     CHECK(spisor_replace_file(holders_path, (const uint8_t *)holders, strlen(holders)) == SPISOR_OK);
 }
@@ -331,14 +331,14 @@ static void start_unheard_layer(const char *state, const char *holders_path) {
 static void start_left_layer(const char *state, double started, const char *pid) {
     char text[256];
     start_unheard_layer(state, UNREAD_FOLDER "/processes/layer.json");
-    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAt\":1}",
+    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAwake\":1}",
              (double)current_process_id(), started);
     CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.ready.json", (const uint8_t *)text, strlen(text)) == SPISOR_OK);
     if (pid == NULL) {
         CHECK(runtime_remove_file_entry(UNREAD_FOLDER "/processes/layer.json") == RUNTIME_ENTRY_DONE);
         return;
     }
-    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%s,\"aliveAt\":1,\"holders\":[]}", pid);
+    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%s,\"aliveAwake\":1,\"holders\":[]}", pid);
     CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.json", (const uint8_t *)text, strlen(text)) == SPISOR_OK);
 }
 
@@ -373,14 +373,14 @@ static void a_layer_nobody_names_is_leaving(void) {
 static void a_layer_that_just_said_it_is_ready_runs(void) {
     static const char state[] = UNREAD_FOLDER;
     double own = (double)current_process_id();
-    double now = floor(runtime_now_milliseconds());
+    double now = floor(runtime_clock_milliseconds());
     const double published[3] = {now, now - 3 * RUNTIME_DEFAULT_CHECK_MILLISECONDS - 1, now + 3600000};
     const runtime_layer_life expected[3] = {LAYER_READY, LAYER_SILENT, LAYER_SILENT};
     for (int index = 0; index < 3; index++) {
         char text[256];
         runtime_layer_look look;
         start_unheard_layer(state, UNREAD_FOLDER "/processes/layer.json");
-        snprintf(text, sizeof text, "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAt\":%.0f}", own,
+        snprintf(text, sizeof text, "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAwake\":%.0f}", own,
                  runtime_process_start(own), published[index]);
         CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.ready.json", (const uint8_t *)text, strlen(text)) == SPISOR_OK);
         CHECK(runtime_look_at_layer(state, "layer", &look));
@@ -452,7 +452,7 @@ int main(void) {
     a_layer_that_wrote_no_record_yet_belongs_while_it_runs();
     what_an_ended_run_left_goes_with_its_endpoint();
     a_window_is_noted_only_with_its_start();
-    a_layer_is_known_by_its_start_while_it_writes_its_first_record(runtime_now_milliseconds());
+    a_layer_is_known_by_its_start_while_it_writes_its_first_record(runtime_clock_milliseconds());
     a_layer_is_known_by_its_start_while_it_writes_its_first_record(1);
     a_layer_that_just_said_it_is_ready_runs();
     a_layer_whose_record_cannot_be_read_is_known_by_its_start();

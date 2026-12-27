@@ -78,7 +78,7 @@ static int judge_layer(const launch_session *session, const cJSON *layer, const 
         found->broken = found->broken || look.life == LAYER_NONE || look.life == LAYER_ENDED;
     }
     found->broken =
-        found->broken || (looked && layer != front_of(session) && host_is_late(session, &look));
+        found->broken || (looked && layer != front_of(session) && host_is_late(&look));
     runtime_end_look(&look);
     return looked;
 }
@@ -415,7 +415,7 @@ static int hold_too(launch_session *session, const cJSON *layer, const runtime_l
 /** Whether nothing comes of the start look found: it ended, is stuck by itself, or waits for one that is gone. */
 static int is_over(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
     return look->life != LAYER_STARTING || host_waits_in_vain(session, wire, layer, look) ||
-           (host_is_stuck(session, look) && !host_waits_for_another(session, wire, layer, look));
+           (host_is_stuck(look) && !host_waits_for_another(session, wire, layer, look));
 }
 
 /** Notes the end of the layer last seen as look, or that it waits for its settings; 0 as host_note_beside_front. */
@@ -504,7 +504,7 @@ static int note_late_layers(const launch_session *session, cJSON *wire) {
     for (const cJSON *layer = front_of(session)->next; noted && layer != NULL; layer = layer->next) {
         runtime_layer_look look;
         noted = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
-        if (noted && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE && host_is_late(session, &look)) {
+        if (noted && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE && host_is_late(&look)) {
             noted = host_note_late(session, wire, layer, &look);
             late = 1;
         }

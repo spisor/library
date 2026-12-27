@@ -402,7 +402,8 @@ Claude Code and Node's server), so a turn that asks more often than that lets no
 That a layer is there is only said once the front door that serves reached it. When the front door could not be started
 again for it, the old one goes on, the window says when that is tried again, and after four failures that the layer
 stays out until every window is closed. The same goes for one that a front door did not reach and goes on without.
-Only one that is still not ready after 60 seconds is taken to be stuck: it is ended, which counts as one end, and
+A window opened while one still starts shares that one and starts no other, and time the machine slept counts for
+none of this. Only one that is still not ready after 60 seconds is taken to be stuck: it is ended, which counts as one end, and
 started again. A window waits as long for a layer another window is starting again after its first end; it opens without
 one that pauses between ends, is on trial or was given up. The front door has 10 seconds for each layer, and a launch
 refused for it names the folder of the plugins' logs. A layer that is stuck cannot notice that nobody holds it, so a
@@ -567,8 +568,8 @@ ready when every plugin activated, and otherwise a refusal naming the first that
 is planned, a SERVE run that is not in-process publishes that it is planned, and any run whose plan imports waits in its
 start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
 layer's refusal or its end is the run's own refusal, naming both layers, and the wait ends once nobody holds the run,
-as when its launch gave up. Each record is `{pid, started, publishedAt}`, `started` telling the process from a later one
-of its id, with `environment`, `refused` and `fix`, or
+as when its launch gave up. Each record is `{pid, started, publishedAt, publishedAwake}`, `started` telling the process from a later one
+of its id and `publishedAwake` its age on a clock that stands still while the machine sleeps, with `environment`, `refused` and `fix`, or
 `planned: true`, `waits` beside a refusal, and `session` and `warnings` for a layer that crosses; processes' `await_ready` waits past a
 planned record, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
 door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
@@ -588,7 +589,7 @@ SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only thro
 it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions
 `cache.locate` could not run as damaged, every hour in the layer holding the front door alone, the first tick taking
 both, and answers the earlier due time as its next tick. A prune that finds no holder alive or another live process
-recorded as the loader's host, or six failed turns in a row, ends the run; a recorded host whose process is dead counts
+recorded as the loader's host and running, or six failed turns in a row, ends the run; a recorded host whose process is dead counts
 as none, so a host that crashed or ended never ends the next one. Each failed turn, a refused check and each version a
 check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
 `stop` ends the scopes, removes the run record and answers the exit code: 0 for a SERVE run that ends on a stop request

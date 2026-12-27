@@ -121,9 +121,10 @@ static void write_record(const char *pid, const char *alive_at, const char *chec
     for (const char *comma = strchr(holders, ','); comma != NULL; comma = strchr(comma + 1, ',')) {
         strcat(starts, ",0");
     }
+    double awake = floor(runtime_clock_milliseconds() - ceil(runtime_now_milliseconds() - strtod(alive_at, NULL)));
     snprintf(text, sizeof text,
-             "{\"pid\":%s,\"aliveAt\":%s,\"checkMilliseconds\":%s,\"holders\":%s,\"holderStarts\":[%s]}\n", pid,
-             alive_at, check, holders, strcmp(holders, "[]") == 0 ? "" : starts);
+             "{\"pid\":%s,\"aliveAt\":%s,\"aliveAwake\":%.0f,\"checkMilliseconds\":%s,\"holders\":%s,\"holderStarts\":[%s]}\n",
+             pid, alive_at, awake, check, holders, strcmp(holders, "[]") == 0 ? "" : starts);
     write_text("processes/" HOST ".json", text);
 }
 
@@ -246,17 +247,17 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     runtime_holders_record none = read_record();
     CHECK(isnan(none.pid) && isnan(none.alive_at) && isnan(none.check_milliseconds) && none.count == 0);
     double holders[2] = {7, 9};
-    runtime_holders_record record = {41, 1000, 200, holders, 2, NAN, NULL};
+    runtime_holders_record record = {41, 1000, 200, holders, 2, NAN, NULL, 500};
     char *path = joined(state, "processes/" HOST ".json");
     CHECK(spisor_make_directories(state) == SPISOR_OK);
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
     spisor_memory_release(path);
     runtime_holders_record back = read_record();
-    CHECK(back.pid == 41 && back.alive_at == 1000 && back.check_milliseconds == 200 && holders_are(&back, holders, 2));
+    CHECK(back.pid == 41 && back.alive_at == 1000 && back.alive_awake == 500 && back.check_milliseconds == 200 && holders_are(&back, holders, 2));
     runtime_free_holders(&back);
     char *text = read_text("processes/" HOST ".json");
     check_text(text,
-               "{\"format\":1,\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9],\"holderStarts\":[0,0]}\n",
+               "{\"format\":1,\"pid\":41,\"aliveAt\":1000,\"aliveAwake\":500,\"checkMilliseconds\":200,\"holders\":[7,9],\"holderStarts\":[0,0]}\n",
                "holders file");
     spisor_memory_release(text);
     finish_case();
@@ -270,7 +271,7 @@ static void it_removes_the_file_once_it_records_neither_a_process_nor_a_holder(v
     CHECK(runtime_write_holders(path, &only_pid) == SPISOR_OK);
     char *text = read_text("processes/" HOST ".json");
     check_text(text,
-               "{\"format\":1,\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[],\"holderStarts\":[]}\n",
+               "{\"format\":1,\"pid\":41,\"aliveAt\":null,\"aliveAwake\":null,\"checkMilliseconds\":null,\"holders\":[],\"holderStarts\":[]}\n",
                "pid only");
     spisor_memory_release(text);
     runtime_holders_record none = runtime_no_holders();
@@ -1400,22 +1401,27 @@ static double joined_pid(double holder) {
     return pid;
 }
 
-/** Records a sleeper as the host, started and stamped that long ago and with no turn since. */
+/**
+ * Records a sleeper as the host, started and stamped that long ago, not counting that the machine slept
+ * for years since, and with no turn since.
+ */
 static child_process start_long_starting(double ago) {
     char text[256];
     child_process running = start_sleeper();
     snprintf(text, sizeof text,
-             "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"aliveAt\":%.0f,\"checkMilliseconds\":null,\"holders\":[],"
+             "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"aliveAt\":1,\"aliveAwake\":%.0f,\"checkMilliseconds\":null,\"holders\":[],"
              "\"holderStarts\":[]}\n",
-             (double)running.pid, runtime_process_start((double)running.pid), floor(runtime_now_milliseconds() - ago));
+             (double)running.pid, runtime_process_start((double)running.pid), floor(runtime_clock_milliseconds() - ago));
     write_text("processes/" HOST ".json", text);
     return running;
 }
 
-static void publish_as(double pid, double ago, const char *planned) {
+/** The ready record of pid, published at wall and that long ago of the time the machine was awake. */
+static void publish_as(double pid, double ago, double wall, const char *planned) {
     char text[256];
-    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAt\":%.0f%s}\n", pid,
-             runtime_process_start(pid), floor(runtime_now_milliseconds() - ago), planned);
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAt\":%.0f,\"publishedAwake\":%.0f%s}\n", pid,
+             runtime_process_start(pid), wall, floor(runtime_clock_milliseconds() - ago), planned);
     write_text("processes/" HOST ".ready.json", text);
 }
 
@@ -1443,8 +1449,61 @@ static void a_host_that_starts_for_long_is_no_second_time_started(void) {
     fresh_state("long-starting");
     child_process running = start_long_starting(LONG_UNHEARD);
     expect_taken_for_running(&running, "one without a record");
-    publish_as((double)running.pid, LONG_UNHEARD, ",\"planned\":true");
+    publish_as((double)running.pid, LONG_UNHEARD, 1, ",\"planned\":true");
     expect_taken_for_running(&running, "one that planned its run");
+    end_long_starting(&running);
+}
+
+/** Records running as the host with that start, its stamp told by the members named and that long ago. */
+static void write_stamped(const child_process *running, double started, const char *members, double ago) {
+    char text[256];
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,%s%.0f,\"checkMilliseconds\":5000,\"holders\":[],"
+             "\"holderStarts\":[]}\n",
+             (double)running->pid, started, members, floor(runtime_clock_milliseconds() - ago));
+    write_text("processes/" HOST ".json", text);
+}
+
+/** Records a sleeper as the host that had its last turn a second ago, when the wall clock was that far ahead of now. */
+static child_process start_stamped(double wall_ahead) {
+    char members[64];
+    child_process running = start_sleeper();
+    snprintf(members, sizeof members, "\"aliveAt\":%.0f,\"aliveAwake\":", runtime_now_milliseconds() + wall_ahead);
+    write_stamped(&running, runtime_process_start((double)running.pid), members, 1000);
+    return running;
+}
+
+/** Until the machine woke nothing could stamp, so a stamp from before its sleep is as good as it was then. */
+static void a_host_that_slept_with_the_machine_is_no_second_time_started(void) {
+    fresh_state("slept");
+    child_process running = start_stamped(-DAY_MILLISECONDS);
+    expect_taken_for_running(&running, "one that slept with the machine");
+    end_long_starting(&running);
+}
+
+/** Its stamps are of a time to come then, on the wall clock, which says nothing of whether it runs. */
+static void a_host_runs_on_as_the_wall_clock_is_set_back(void) {
+    static const double set_back[] = {200, 60000};
+    for (int index = 0; index < 2; index++) {
+        fresh_state("set-back");
+        child_process running = start_stamped(set_back[index]);
+        expect_taken_for_running(&running, "one stamped before the clock was set back");
+        end_long_starting(&running);
+        fresh_state("ready-set-back");
+        running = start_long_starting(LONG_UNHEARD);
+        publish_as((double)running.pid, 0, runtime_now_milliseconds() + set_back[index], "");
+        expect_taken_for_running(&running, "one that became ready before the clock was set back");
+        end_long_starting(&running);
+    }
+}
+
+/** An id is given again after the machine started anew, and its clock then passes the time of the stamp once more. */
+static void a_stamp_from_before_the_machine_started_anew_is_of_no_other_process(void) {
+    fresh_state("started-anew");
+    child_process running = start_sleeper();
+    write_stamped(&running, runtime_process_start((double)running.pid) - 1, "\"aliveAt\":1,\"aliveAwake\":", 1000);
+    publish_as((double)running.pid, 1000, 1, "");
+    CHECK(joined_pid(self_pid()) == 0);
     end_long_starting(&running);
 }
 
@@ -1460,7 +1519,7 @@ static void a_host_that_hangs_in_its_start_is_started_again(void) {
 static void a_host_that_just_said_it_is_ready_is_no_second_time_started(void) {
     fresh_state("just-ready");
     child_process running = start_long_starting(LONG_UNHEARD);
-    publish_as((double)running.pid, 0, "");
+    publish_as((double)running.pid, 0, 1, "");
     expect_taken_for_running(&running, "one that just became ready");
     end_long_starting(&running);
 }
@@ -1470,13 +1529,13 @@ static void a_ready_record_counts_only_for_its_process_and_its_time(void) {
     for (int index = 0; index < 2; index++) {
         fresh_state("not-ready-lately");
         child_process running = start_long_starting(LONG_UNHEARD);
-        publish_as((double)running.pid, agos[index], "");
+        publish_as((double)running.pid, agos[index], 1, "");
         CHECK(joined_pid(self_pid()) == 0);
         end_long_starting(&running);
     }
     fresh_state("ready-by-another");
     child_process running = start_long_starting(RUNTIME_LONGEST_START_MILLISECONDS + 1000);
-    publish_as(self_pid(), 0, "");
+    publish_as(self_pid(), 0, 1, "");
     CHECK(joined_pid(self_pid()) == 0);
     end_long_starting(&running);
 }
@@ -1587,6 +1646,9 @@ int main(void) {
     it_starts_a_new_process_when_the_recorded_one_is_dead();
     it_starts_a_fresh_host_when_the_recorded_pid_is_alive_but_its_stamp_is_stale();
     a_host_that_starts_for_long_is_no_second_time_started();
+    a_host_that_slept_with_the_machine_is_no_second_time_started();
+    a_host_runs_on_as_the_wall_clock_is_set_back();
+    a_stamp_from_before_the_machine_started_anew_is_of_no_other_process();
     a_host_that_hangs_in_its_start_is_started_again();
     a_host_that_just_said_it_is_ready_is_no_second_time_started();
     a_ready_record_counts_only_for_its_process_and_its_time();

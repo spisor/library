@@ -17,6 +17,7 @@
 #include "kept_file.h"
 #include "record_head.h"
 #include "session_layers.h"
+#include "thread.h"
 #include "node_json_file.h"
 #include "pause.h"
 #include "prepared_undo.h"
@@ -75,6 +76,7 @@ static cJSON *record_of(const runtime_processes_publication *publication) {
     cJSON *record = cJSON_CreateObject();
     int built = record != NULL && runtime_add_record_head(record, publication->pid, own_start(publication->pid)) &&
                 cJSON_AddNumberToObject(record, "publishedAt", runtime_now_milliseconds()) != NULL &&
+                cJSON_AddNumberToObject(record, "publishedAwake", floor(runtime_clock_milliseconds())) != NULL &&
                 (!publication->planned || cJSON_AddTrueToObject(record, "planned") != NULL) &&
                 (!publication->waits || cJSON_AddTrueToObject(record, "waits") != NULL) &&
                 (publication->waits != RUNTIME_WAITS_FOR_PLUGINS || cJSON_AddTrueToObject(record, "stays") != NULL) &&

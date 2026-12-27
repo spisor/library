@@ -34,8 +34,11 @@ void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mute
     SleepConditionVariableSRW(&condition->condition, (PSRWLOCK)&mutex->state, wait, 0);
 }
 
+/** @implNote GetTickCount64 goes on while the machine sleeps. */
 double runtime_clock_milliseconds(void) {
-    return (double)GetTickCount64();
+    ULONGLONG awake = 0;
+    QueryUnbiasedInterruptTime(&awake);
+    return (double)awake / 10000.0;
 }
 
 static DWORD WINAPI run_thread(LPVOID started) {
@@ -108,9 +111,14 @@ void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mute
 #endif
 }
 
+/** @implNote CLOCK_MONOTONIC stands still while the machine sleeps on Linux alone. */
 double runtime_clock_milliseconds(void) {
     struct timespec now;
+#if defined(__APPLE__)
+    clock_gettime(CLOCK_UPTIME_RAW, &now);
+#else
     clock_gettime(CLOCK_MONOTONIC, &now);
+#endif
     return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
 }
 

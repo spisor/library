@@ -85,10 +85,10 @@ cJSON *runtime_read_ready_record(const char *state, const char *identity, int *o
 static double running_pid(const cJSON *holders, const cJSON *record) {
     runtime_holders_record named = runtime_no_holders();
     named.pid = runtime_number_or_nan(holders, "pid");
-    named.alive_at = runtime_number_or_nan(holders, "aliveAt");
+    named.alive_awake = runtime_number_or_nan(holders, "aliveAwake");
     named.check_milliseconds = runtime_number_or_nan(holders, "checkMilliseconds");
     named.process_start = runtime_number_or_nan(holders, "started");
-    return runtime_is_host_running(&named, record, runtime_now_milliseconds()) ? named.pid : NAN;
+    return runtime_is_host_running(&named, record) ? named.pid : NAN;
 }
 
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer) {
@@ -99,7 +99,7 @@ int runtime_read_session_layer(const char *state, const char *identity, runtime_
     layer->pid = is_held_newer ? runtime_number_or_nan(holders, "pid") : running_pid(holders, layer->record);
     layer->named = runtime_number_or_nan(holders, "pid");
     layer->started = runtime_number_or_nan(holders, "started");
-    layer->since = runtime_number_or_nan(holders, "aliveAt");
+    layer->since = runtime_number_or_nan(holders, "aliveAwake");
     layer->is_newer = is_held_newer || runtime_is_newer_running(layer->record);
     cJSON_Delete(holders);
     if (layer->record != NULL && (isnan(layer->pid) || runtime_number_or_nan(layer->record, "pid") != layer->pid)) {
