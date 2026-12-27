@@ -19,13 +19,12 @@
 #include "hosts_lock.h"
 #include "json_service.h"
 #include "kept_file.h"
+#include "lock_wait.h"
 #include "paths.h"
-#include "pause.h"
 #include "record_head.h"
 #include "registry.h"
 #include "run_records.h"
 #include "session_entry.h"
-#include "thread.h"
 #include "spisor/file.h"
 #include "spisor/lock.h"
 #include "cJSON.h"
@@ -34,10 +33,6 @@
 #define STATE_FIX                                                                                    \
     "close whatever holds the host's files open, check that SPISOR_STATE names a writable folder, " \
     "then remove it again"
-
-/** Longer than a launch takes whose layers all start as they should. */
-#define LAUNCH_WAIT_MILLISECONDS 10000.0
-#define LAUNCH_POLL_MILLISECONDS 10
 
 typedef struct removal {
     const char *state;
@@ -186,16 +181,6 @@ static int may_remove(const removal *request, cJSON **refusal) {
     return !has_newer_references(request, refusal);
 }
 
-static spisor_status await_launch_lock(const char *path, spisor_lock **lock) {
-    double deadline = runtime_clock_milliseconds() + LAUNCH_WAIT_MILLISECONDS;
-    spisor_status status = spisor_try_lock_file(path, lock);
-    while (status == SPISOR_NONE && runtime_clock_milliseconds() < deadline) {
-        runtime_pause_milliseconds(LAUNCH_POLL_MILLISECONDS);
-        status = spisor_try_lock_file(path, lock);
-    }
-    return status;
-}
-
 /** Keeps every launch of the host waiting until the lock is given back; NULL with *refusal set, or out of memory. */
 static spisor_lock *hold_launches(const removal *request, cJSON **refusal) {
     char *problem = NULL;
@@ -203,7 +188,7 @@ static spisor_lock *hold_launches(const removal *request, cJSON **refusal) {
     char *path = runtime_holders_path(request->state, request->id, RUNTIME_LAUNCH_LOCK_EXTENSION, &problem);
     spisor_lock *lock = NULL;
     spisor_status status = folder == NULL || path == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
-    status = status == SPISOR_OK ? await_launch_lock(path, &lock) : status;
+    status = status == SPISOR_OK ? runtime_await_lock(path, &lock) : status;
     if (status == SPISOR_NONE || status == SPISOR_REFUSED) {
         const char *busy[3] = {"a launch of ", request->id, " is still starting its layers"};
         const char *unusable[2] = {"the launch lock could not be taken at ", path};

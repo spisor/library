@@ -10,6 +10,7 @@
 #include "directory_tree.h"
 #include "file_stream.h"
 #include "json_key_change.h"
+#include "lock_wait.h"
 #include "path_entry.h"
 #include "paths.h"
 #include "spisor/file.h"
@@ -352,8 +353,8 @@ static runtime_change_step prepare_file(const cJSON *change, cJSON **record, run
     if (asked.bytes == NULL) {
         return unread_source(&asked, change, note, "the file to copy cannot be read");
     }
-    static const char *const members[] = {"path"};
-    *record = runtime_change_record_with(change, members, 1);
+    static const char *const members[] = {"path", RUNTIME_CHANGE_IS_LOCK};
+    *record = runtime_change_record_with(change, members, runtime_change_is_lock_file(change) ? 2 : 1);
     if (*record != NULL && !set_written(*record, change, &asked)) {
         cJSON_Delete(*record);
         *record = NULL;
@@ -560,10 +561,50 @@ static int is_deletable(const cJSON *record, runtime_change_reversal *reversal, 
     return 0;
 }
 
+int runtime_change_is_lock_file(const cJSON *change) {
+    return is_kind(change, "file") && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, RUNTIME_CHANGE_IS_LOCK));
+}
+
+/** Whether a file, and no link to one, stands where record made a lock file; -1 when memory runs out. */
+static int is_lock_file_there(const cJSON *record) {
+    const char *path = runtime_json_text(record, "path");
+    int out_of_memory = 0;
+    int is_linked = spisor_is_link(path, &out_of_memory);
+    runtime_entry_kind found = runtime_probe_entry(path);
+    return out_of_memory || found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? -1
+                                                                       : !is_linked && found == RUNTIME_ENTRY_OTHER;
+}
+
+static runtime_change_reversal reverse_lock_file(const char *path, runtime_change_note *note) {
+    spisor_prepared_path prepared;
+    spisor_status status = spisor_prepare_path(path, &prepared);
+    if (status == SPISOR_OUT_OF_MEMORY) {
+        return reversal_out_of_memory(note);
+    }
+    spisor_lock_removal removal = status == SPISOR_OK ? runtime_remove_lock_file(&prepared) : SPISOR_LOCK_NOT_REMOVED;
+    if (status == SPISOR_OK) {
+        spisor_release_prepared_path(&prepared);
+    }
+    if (removal == SPISOR_LOCK_NOT_EMPTY) {
+        write_note(note, "you changed this file since the host wrote it, so it was left: %s", path);
+        return RUNTIME_CHANGE_DRIFTED;
+    }
+    if (removal != SPISOR_LOCK_REMOVED) {
+        write_note(note, removal == SPISOR_LOCK_HELD ? "another program still holds the lock %s"
+                                                     : "the lock file the host created could not be deleted: %s", path);
+        return RUNTIME_CHANGE_NOT_REVERSED;
+    }
+    return RUNTIME_CHANGE_REVERSED;
+}
+
 /** @implNote A file the user changed is their text by then, so removing the host leaves it and says so. */
 static runtime_change_reversal reverse_file(const cJSON *record, runtime_change_note *note) {
     const char *path = runtime_json_text(record, "path");
     runtime_change_reversal reversal = RUNTIME_CHANGE_REVERSED;
+    int is_lock = runtime_change_is_lock_file(record) ? is_lock_file_there(record) : 0;
+    if (is_lock != 0) {
+        return is_lock < 0 ? reversal_out_of_memory(note) : reverse_lock_file(path, note);
+    }
     if (!is_deletable(record, &reversal, note)) {
         return reversal;
     }
@@ -914,6 +955,10 @@ static int is_empty_file(const char *path, int *out_of_memory) {
 static runtime_entry_outcome remove_emptied_profile(const cJSON *record, const char *path) {
     int out_of_memory = 0;
     if (!is_holder_flag(record, "created") || !is_empty_file(path, &out_of_memory)) {
+        return out_of_memory ? RUNTIME_ENTRY_OUT_OF_MEMORY : RUNTIME_ENTRY_DONE;
+    }
+    int is_linked = spisor_is_link(path, &out_of_memory);
+    if (is_linked || out_of_memory) {
         return out_of_memory ? RUNTIME_ENTRY_OUT_OF_MEMORY : RUNTIME_ENTRY_DONE;
     }
     return runtime_remove_file_entry(path);

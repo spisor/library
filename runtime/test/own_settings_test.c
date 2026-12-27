@@ -1,8 +1,12 @@
 #include "install_fixture.h"
 
+#include "change_reversal_hooks.h"
+#include "changes.h"
 #include "runtime/config.h"
+#include "directory_tree.h"
 #include "hosts.h"
 #include "install_plugins.h"
+#include "links.h"
 #include "pause.h"
 #include "spisor/allocation.h"
 #include "spisor/lock.h"
@@ -72,6 +76,14 @@ static void install_extra(const install_base *base) {
     cJSON_Delete(places);
 }
 
+static cJSON *removal_refusal(const install_base *base) {
+    cJSON *refusal = NULL;
+    cJSON *removed = runtime_hosts_remove(base->state, base->cache, LOADER, NULL, NULL, &refusal);
+    CHECK(removed == NULL && refusal != NULL);
+    cJSON_Delete(removed);
+    return refusal;
+}
+
 /** Removes the loader; what it left because the user changed it, as {sequence, kind, detail}. */
 static cJSON *remove_loader(const install_base *base) {
     cJSON *refusal = NULL;
@@ -86,6 +98,14 @@ static cJSON *remove_loader(const install_base *base) {
 static void expect_removed_leaving_nothing_named(const install_base *base) {
     cJSON *drifted = remove_loader(base);
     expect_json(drifted, "[]", "what the removal names");
+    cJSON_Delete(drifted);
+}
+
+/** The user's file keeps the folder it is in, which is named, and nothing else is. */
+static void expect_removed_naming_the_folder(const install_base *base) {
+    cJSON *drifted = remove_loader(base);
+    CHECK(cJSON_GetArraySize(drifted) == 1);
+    CHECK(check_text(runtime_json_text(cJSON_GetArrayItem(drifted, 0), "kind"), "directory", "what is named"));
     cJSON_Delete(drifted);
 }
 
@@ -185,6 +205,43 @@ static void a_setting_the_user_changed_stays_and_is_named(void) {
     finish_install_base(&base);
 }
 
+static void a_value_the_user_put_in_the_place_of_ours_stays(const char *label, const char *theirs) {
+    install_base base;
+    prepare_world(&base, label);
+    make_folder(&base, HOME);
+    install_loader(&base);
+    write_in(base.user, SETTINGS, theirs);
+    expect_removed_naming_the_folder(&base);
+    cJSON *settings = json_in(base.user, SETTINGS);
+    expect_json(settings, theirs, "the settings the user wrote");
+    cJSON_Delete(settings);
+    CHECK(!exists_in(base.user, LOCK));
+    finish_install_base(&base);
+}
+
+/** The user keeps the settings in a folder of their own and links to them, as a manager of dotfiles does. */
+static void a_link_to_the_settings_stays_and_ours_goes_from_behind_it(void) {
+    install_base base;
+    prepare_world(&base, "linked");
+    make_folder(&base, HOME);
+    make_folder(&base, "dotfiles");
+    install_loader(&base);
+    char *settings = runtime_joined(base.user, SETTINGS);
+    char *kept = runtime_joined(base.user, "dotfiles/settings.json");
+    CHECK(rename(settings, kept) == 0);
+    if (create_link_or_skip(settings, kept)) {
+        expect_removed_naming_the_folder(&base);
+        CHECK(is_link(settings));
+        cJSON *left = json_in(base.user, "dotfiles/settings.json");
+        expect_json(left, "{}", "what the link leads to");
+        cJSON_Delete(left);
+        CHECK(remove(settings) == 0);
+    }
+    spisor_memory_release(kept);
+    spisor_memory_release(settings);
+    finish_install_base(&base);
+}
+
 static void what_the_user_enabled_before_the_install_stays(void) {
     install_base base;
     prepare_world(&base, "enabled-before");
@@ -246,6 +303,26 @@ static void a_plugin_the_user_turned_off_after_an_install_is_enabled_by_the_next
     finish_install_base(&base);
 }
 
+/** Drops the records of the settings, as a removal that stopped after them leaves the registration. */
+static void let_the_settings_go(const install_base *base) {
+    char *settings = runtime_joined(base->user, SETTINGS);
+    CHECK(remove(settings) == 0);
+    spisor_memory_release(settings);
+    cJSON *registration = json_in(base->state, "hosts/" LOADER ".json");
+    cJSON *change = cJSON_GetObjectItemCaseSensitive(registration, "changes")->child;
+    while (change != NULL) {
+        cJSON *next = change->next;
+        if (strcmp(runtime_json_text(change, "kind"), "json-key") == 0) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(cJSON_GetObjectItemCaseSensitive(registration, "changes"), change));
+        }
+        change = next;
+    }
+    char *text = cJSON_PrintUnformatted(registration);
+    write_in(base->state, "hosts/" LOADER ".json", text);
+    cJSON_free(text);
+    cJSON_Delete(registration);
+}
+
 /** A writer of the settings that read them, holds their lock and has yet to write. */
 typedef struct settings_writer {
     const install_base *base;
@@ -278,6 +355,105 @@ static void a_removal_waits_for_a_writer_of_the_settings(void) {
     finish_install_base(&base);
 }
 
+static void release_late(void *argument) {
+    settings_writer *writer = argument;
+    runtime_pause_milliseconds(20000);
+    spisor_unlock(writer->lock);
+}
+
+static void hold_a_while(void *argument) {
+    settings_writer *writer = argument;
+    runtime_pause_milliseconds(500);
+    char *lock = runtime_joined(writer->base->user, LOCK);
+    CHECK(runtime_probe_entry(lock) == RUNTIME_ENTRY_OTHER);
+    spisor_memory_release(lock);
+    spisor_unlock(writer->lock);
+}
+
+/** The user took the setting out, so the lock file is all the removal finds of the installs there. */
+static void the_lock_file_is_not_deleted_while_another_holds_it(void) {
+    install_base base;
+    prepare_world(&base, "held");
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    let_the_settings_go(&base);
+    settings_writer writer = {&base, NULL};
+    runtime_thread thread;
+    char *lock = runtime_joined(base.user, LOCK);
+    CHECK(spisor_lock_file(lock, &writer.lock) == SPISOR_OK);
+    CHECK(runtime_thread_start(&thread, hold_a_while, &writer));
+    cJSON_Delete(remove_loader(&base));
+    runtime_thread_join(&thread);
+    expect_as_before(&base, before);
+    spisor_memory_release(lock);
+    finish_install_base(&base);
+}
+
+static void a_removal_is_refused_when_the_settings_stay_locked(void) {
+    install_base base;
+    prepare_world(&base, "locked");
+    make_folder(&base, HOME);
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    settings_writer writer = {&base, NULL};
+    runtime_thread thread;
+    char *lock = runtime_joined(base.user, LOCK);
+    CHECK(spisor_lock_file(lock, &writer.lock) == SPISOR_OK);
+    CHECK(runtime_thread_start(&thread, release_late, &writer));
+    cJSON *refusal = removal_refusal(&base);
+    const char *message = runtime_json_text(refusal, "message");
+    CHECK(message != NULL && strstr(message, ".settings.lock") != NULL);
+    CHECK(check_text(runtime_json_text(refusal, "fix"),
+                     "end the program that is writing these settings, then try again", "what to do"));
+    cJSON_Delete(refusal);
+    runtime_thread_join(&thread);
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    spisor_memory_release(lock);
+    finish_install_base(&base);
+}
+
+static void an_install_that_crashed_before_enabling_leaves_nothing(int is_repeated) {
+    install_base base;
+    prepare_world(&base, is_repeated ? "crashed-repeated" : "crashed");
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    let_the_settings_go(&base);
+    if (is_repeated) {
+        install_loader(&base);
+        expect_enabled(&base, "wanted");
+    }
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    finish_install_base(&base);
+}
+
+/** Stops the taking back after count changes; 1 when that was before the last one. */
+static int stop_after(const install_base *base, long count) {
+    cJSON *refusal = NULL;
+    runtime_changes_allow_reversals(count);
+    cJSON *answer = runtime_changes_reverse(base->state, LOADER, &refusal);
+    runtime_changes_allow_reversals(-1);
+    CHECK(answer != NULL && refusal == NULL);
+    cJSON_Delete(answer);
+    return exists_in(base->user, "homes");
+}
+
+static void a_removal_stopped_anywhere_is_finished_by_the_next(void) {
+    int is_stopped = 1;
+    for (long count = 1; is_stopped; count++) {
+        install_base base;
+        prepare_world(&base, "stopped");
+        char *before = tree_snapshot(base.user, NULL);
+        install_loader(&base);
+        is_stopped = stop_after(&base, count);
+        CHECK(count > 1 || is_stopped);
+        expect_removed_leaving_nothing_named(&base);
+        expect_as_before(&base, before);
+        finish_install_base(&base);
+    }
+}
+
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
@@ -286,11 +462,19 @@ int main(void) {
     nothing_of_the_users_is_removed();
     what_the_user_put_there_after_the_install_stays();
     a_setting_the_user_changed_stays_and_is_named();
+    a_value_the_user_put_in_the_place_of_ours_stays("parent-false", "{\"plugins\": {\"wanted\": false}}");
+    a_value_the_user_put_in_the_place_of_ours_stays("parent-null", "{\"plugins\": null}");
+    a_link_to_the_settings_stays_and_ours_goes_from_behind_it();
     what_the_user_enabled_before_the_install_stays();
     a_plugin_whose_setting_the_user_took_out_is_enabled_again_by_the_next_install();
     a_plugin_the_user_turned_off_and_then_installed_is_off_again_after_the_removal();
     a_plugin_the_user_turned_off_after_an_install_is_enabled_by_the_next_one();
     a_removal_waits_for_a_writer_of_the_settings();
+    the_lock_file_is_not_deleted_while_another_holds_it();
+    a_removal_is_refused_when_the_settings_stay_locked();
+    an_install_that_crashed_before_enabling_leaves_nothing(0);
+    an_install_that_crashed_before_enabling_leaves_nothing(1);
+    a_removal_stopped_anywhere_is_finished_by_the_next();
     expect_user_path_unchanged(&guard);
-    return check_summary("own_settings_test");
+    return summary_with_links("own_settings_test");
 }

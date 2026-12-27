@@ -4,11 +4,13 @@
 
 #include "allocation.h"
 #include "changes.h"
+#include "change_kinds.h"
 #include "changes_settle.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "lock_wait.h"
 #include "registry.h"
 #include "spisor/lock.h"
 
@@ -94,6 +96,7 @@ static int add_lock_file(cJSON *changes, const char *lock) {
     }
     cJSON *change = change_of_kind("file", "path", lock);
     int is_added = change != NULL && cJSON_AddStringToObject(change, "content", "") != NULL &&
+                   cJSON_AddTrueToObject(change, RUNTIME_CHANGE_IS_LOCK) != NULL &&
                    cJSON_AddItemToArray(changes, change);
     if (!is_added) {
         cJSON_Delete(change);
@@ -190,7 +193,11 @@ static int let_go_of_every_changed(const runtime_own_settings *settings, const c
 static int enable_locked(const runtime_own_settings *settings, const char *lock, const cJSON *changes,
                          cJSON **refusal) {
     spisor_lock *guard = NULL;
-    spisor_status locked = spisor_lock_file(lock, &guard);
+    spisor_status locked = runtime_await_lock(lock, &guard);
+    if (locked == SPISOR_NONE) {
+        *refusal = runtime_lock_held_refusal(lock);
+        return 0;
+    }
     if (locked != SPISOR_OK) {
         *refusal = locked == SPISOR_OUT_OF_MEMORY
                        ? NULL

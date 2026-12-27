@@ -898,6 +898,26 @@ static void a_link_left_where_a_file_was_is_removed_never_followed(void) {
     spisor_memory_release(kept);
 }
 
+static void a_link_to_a_profile_the_host_created_stays_without_the_line(void) {
+    scratch place;
+    fresh_scratch(&place, "linked-profile");
+    register_host(&place, "alpha");
+    char profile[1400];
+    char kept[1400];
+    in_home(&place, ".zprofile", profile, sizeof profile);
+    in_home(&place, "kept-profile", kept, sizeof kept);
+    cJSON *change = profile_line_change(&place, ".zprofile", path_line);
+    cJSON_AddTrueToObject(change, "create");
+    CHECK(applied_sequence(&place, "alpha", change) == 1);
+    CHECK(rename(profile, kept) == 0);
+    if (!create_link_or_skip(profile, kept)) {
+        return;
+    }
+    CHECK(reverse_counts(&place, "alpha", 1, 0));
+    CHECK(is_link(profile));
+    home_file_is(&place, "kept-profile", "");
+}
+
 static void an_appended_line_is_crlf_only_when_every_line_of_the_profile_is(void) {
     scratch place;
     fresh_scratch(&place, "line-endings");
@@ -1120,6 +1140,7 @@ int main(void) {
     the_c_entry_point_records_like_the_json_one();
     a_refused_change_says_what_to_do();
     a_link_left_where_a_file_was_is_removed_never_followed();
+    a_link_to_a_profile_the_host_created_stays_without_the_line();
     an_appended_line_is_crlf_only_when_every_line_of_the_profile_is();
     return summary_with_links("changes_test");
 }
