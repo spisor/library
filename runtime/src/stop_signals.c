@@ -61,6 +61,7 @@ void runtime_forget_stop_signals(void) {
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -76,6 +77,9 @@ static int is_taken[STOP_SIGNALS];
 /** How often a thread looks for a signal once it can be woken by none. */
 #define LOOK_MILLISECONDS 100
 
+/** How long a thread waits for the pipe before it looks, since the program may close it without ending the wait. */
+#define WAKE_MILLISECONDS 1000
+
 /** @implNote Never closed, as a handler that still runs once the signals are forgotten writes to it. */
 static int wake[2] = {-1, -1};
 static struct stat opened[2];
@@ -88,9 +92,14 @@ static int is_wake(int end) {
            now.st_dev == opened[end].st_dev && now.st_ino == opened[end].st_ino;
 }
 
+/** @implNote Both ends, as a write to a pipe nobody reads any more ends the process (SIGPIPE). */
+static int is_wake_whole(void) {
+    return is_wake(0) && is_wake(1);
+}
+
 /** @implNote A process forked from the one that made the pipe makes its own, as the two would wake each other. */
 static int has_wake(void) {
-    if (owner == getpid() && is_wake(0) && is_wake(1)) {
+    if (owner == getpid() && is_wake_whole()) {
         return 1;
     }
     int ends[2];
@@ -113,23 +122,22 @@ static int has_wake(void) {
 /** @implNote Runs in a signal handler. A full pipe wakes the thread as well, so what the write answers is of no use. */
 void runtime_end_stop_signal_wait(void) {
     int error = errno;
-    if (is_wake(1)) {
+    if (is_wake_whole()) {
         ssize_t written = write(wake[1], "", 1);
         (void)written;
     }
     errno = error;
 }
 
-/** @implNote A read that is waiting as the program closes the pipe ends with nothing read. */
+/**
+ * @implNote A wait for the pipe ends as the program closes it, but not while a child the program forked keeps a copy of
+ * its end, so none lasts for ever.
+ */
 void runtime_await_stop_signal(void) {
     char woken[64];
-    ssize_t count = -1;
-    if (is_wake(0) && is_wake(1)) {
-        do {
-            count = read(wake[0], woken, sizeof woken);
-        } while (count < 0 && errno == EINTR);
-    }
-    if (count <= 0) {
+    struct pollfd wakes = {wake[0], POLLIN, 0};
+    int is_whole = is_wake_whole();
+    if (!is_whole || (poll(&wakes, 1, WAKE_MILLISECONDS) > 0 && read(wake[0], woken, sizeof woken) <= 0)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
 }
@@ -186,7 +194,16 @@ static void stay_loaded(void) {
     }
 }
 
-/** @implNote A handler meant for one signal alone (SA_RESETHAND) is gone after that one, and this one with it. */
+/**
+ * 1 when now, which stands where hear stood, cannot call it: no handler, or the one that hear itself calls.
+ *
+ * @implNote A handler meant for one signal alone (SA_RESETHAND) is gone after that one, and hear with it, unless it
+ * sets itself again.
+ */
+static int has_let_go(const struct sigaction *now, const struct sigaction *previous) {
+    return !asks_the_program(now) || now->sa_handler == previous->sa_handler;
+}
+
 void runtime_forget_stop_signals(void) {
     for (int index = 0; index < STOP_SIGNALS; index++) {
         struct sigaction now;
@@ -195,10 +212,10 @@ void runtime_forget_stop_signals(void) {
         }
         if (is_ours(&now)) {
             is_taken[index] = sigaction(stop_signals[index], &before[index], NULL) != 0;
-        } else if (asks_the_program(&now)) {
-            stay_loaded();
-        } else {
+        } else if (has_let_go(&now, &before[index])) {
             is_taken[index] = 0;
+        } else {
+            stay_loaded();
         }
     }
 }

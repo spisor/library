@@ -2160,14 +2160,79 @@ static int hears(void (*handler)(int number)) {
     return sigaction(SIGTERM, NULL, &now) == 0 && now.sa_handler == handler;
 }
 
+static volatile long woken;
+
+static void await_one(void *unused) {
+    (void)unused;
+    runtime_await_stop_signal();
+    runtime_atomic_increment(&woken);
+}
+
 /** As a program does that closes every file it did not open itself, but for its three streams. */
-static void close_every_pipe(void) {
+static void close_every_pipe(int closes_what_writes) {
     struct stat found;
     for (int file = 3; file < 256; file++) {
-        if (fstat(file, &found) == 0 && S_ISFIFO(found.st_mode)) {
+        int is_pipe = fstat(file, &found) == 0 && S_ISFIFO(found.st_mode);
+        if (is_pipe && (closes_what_writes || (fcntl(file, F_GETFL) & O_ACCMODE) == O_RDONLY)) {
             close(file);
         }
     }
+}
+
+/** A write to a pipe nobody reads would end this process. */
+static void a_signal_that_finds_half_a_pipe_ends_no_program(void) {
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    CHECK(runtime_hear_stop_signals());
+    close_every_pipe(0);
+    CHECK(raise(SIGTERM) == 0);
+    runtime_await_stop_signal();
+    CHECK(runtime_stop_signals() == 1);
+    runtime_forget_stop_signals();
+}
+
+static void hear_and_stay(int number) {
+    CHECK(signal(number, hear_and_stay) != SIG_ERR);
+}
+
+/** Whether the program sets it again before the next run or it sets itself again. */
+static void a_handler_for_one_signal_is_heard_in_the_next_run_too(void (*handler)(int number)) {
+    struct sigaction once;
+    memset(&once, 0, sizeof once);
+    once.sa_handler = handler;
+    once.sa_flags = (int)SA_RESETHAND;
+    for (int run = 0; run < 2; run++) {
+        CHECK(sigaction(SIGTERM, &once, NULL) == 0);
+        CHECK(runtime_hear_stop_signals());
+        CHECK(raise(SIGTERM) == 0);
+        CHECK(runtime_stop_signals() == 1);
+        runtime_forget_stop_signals();
+    }
+}
+
+/** The child holds the pipe's ends on, so closing them here ends no wait for it. */
+static void a_wait_ends_though_a_child_keeps_the_pipe(void) {
+    runtime_thread waits;
+    int status = 0;
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    CHECK(runtime_hear_stop_signals());
+    woken = 0;
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(60);
+        for (;;) {
+            pause();
+        }
+    }
+    CHECK(child > 0 && runtime_thread_start(&waits, await_one, NULL));
+    runtime_pause_milliseconds(100);
+    close_every_pipe(1);
+    for (int waited = 0; woken == 0 && waited < ENDED_ALLOWANCE; waited += 10) {
+        runtime_pause_milliseconds(10);
+    }
+    CHECK(woken == 1);
+    CHECK(kill(child, SIGKILL) == 0 && waitpid(child, &status, 0) == child);
+    runtime_thread_join(&waits);
+    runtime_forget_stop_signals();
 }
 
 /** Its numbers then name other files, to which no signal is written. */
@@ -2178,7 +2243,7 @@ static void a_run_whose_program_closes_its_files_hears_the_request_all_the_same(
     started_run run = serving_a_program_that_can_be_asked("closes-files");
     char path[sizeof portable + sizeof "/reused.txt"];
     snprintf(path, sizeof path, "%s/reused.txt", portable);
-    close_every_pipe();
+    close_every_pipe(1);
     for (int index = 0; index < FILES; index++) {
         files[index] = open(path, O_RDWR | O_CREAT | O_APPEND, 0600);
         CHECK(files[index] >= 0);
@@ -2195,14 +2260,6 @@ static void a_run_whose_program_closes_its_files_hears_the_request_all_the_same(
     release_run(&run);
     stop_expecting(0, "a serve run whose program closed its files");
     finish_base();
-}
-
-static volatile long woken;
-
-static void await_one(void *unused) {
-    (void)unused;
-    runtime_await_stop_signal();
-    runtime_atomic_increment(&woken);
 }
 
 /** Without exec, so the child has what the parent waits with. */
@@ -2363,9 +2420,13 @@ int main(void) {
 #if !defined(_WIN32)
     a_run_that_left_hands_the_signal_back();
     a_run_whose_program_closes_its_files_hears_the_request_all_the_same();
+    a_handler_for_one_signal_is_heard_in_the_next_run_too(hear_nothing);
+    a_handler_for_one_signal_is_heard_in_the_next_run_too(hear_and_stay);
     a_child_that_hears_for_itself_wakes_no_one_else();
+    a_wait_ends_though_a_child_keeps_the_pipe();
     a_start_that_is_refused_hands_the_signal_back();
     a_signal_the_program_ignores_stays_ignored();
+    a_signal_that_finds_half_a_pipe_ends_no_program();
 #endif
     a_run_a_new_holder_takes_back_goes_on();
     a_run_inside_an_application_never_ends_it();
