@@ -1,0 +1,1 @@
+ctest --test-dir build --output-on-failure -C Debug -j 2 -R '^(joined_text_test|running_process_test|said_lines_test|environment_test|cli_child_test|cli_quiet_run_test|program_test_.*|host_child_test|host_launch_test.*|host_session_.*)$'
