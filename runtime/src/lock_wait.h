@@ -40,4 +40,16 @@ spisor_status runtime_take_lock(const char *path, const runtime_lock_wait *wait,
 /** The refusal after SPISOR_NONE, `what` ("the settings folder") being what the lock at path is for; NULL out of memory. */
 cJSON *runtime_held_lock_refusal(const char *path, const char *what);
 
+/**
+ * What has to hold for a write, asked once the lock is held and before anything is written, since what was so when the
+ * call began may have been replaced while it waited. 0 with *refusal set, or with it NULL when memory runs out.
+ */
+typedef struct runtime_lock_condition {
+    int (*is_met)(const void *context, cJSON **refusal);
+    const void *context;
+} runtime_lock_condition;
+
+/** Whether condition is met; always with NULL. *refusal is NULL unless it says why not. */
+int runtime_is_condition_met(const runtime_lock_condition *condition, cJSON **refusal);
+
 #endif

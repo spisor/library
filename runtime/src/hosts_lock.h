@@ -32,16 +32,4 @@ spisor_status runtime_hosts_lock_path(const char *state, char **path);
 /** runtime_hosts_lock for as long as wait says: 1, or 0 with *refusal naming who holds it, or with it NULL out of memory. */
 int runtime_hosts_lock_within(const char *state, const runtime_lock_wait *wait, spisor_lock **guard, cJSON **refusal);
 
-/**
- * What has to hold for a write, asked once the lock is held and before anything is written, since what was so when the
- * call began may have been replaced while it waited. 0 with *refusal set, or with it NULL when memory runs out.
- */
-typedef struct runtime_lock_condition {
-    int (*is_met)(const void *context, cJSON **refusal);
-    const void *context;
-} runtime_lock_condition;
-
-/** Whether condition is met; always with NULL. *refusal is NULL unless it says why not. */
-int runtime_is_condition_met(const runtime_lock_condition *condition, cJSON **refusal);
-
 #endif
