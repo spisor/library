@@ -131,16 +131,13 @@ void runtime_end_stop_signal_wait(void) {
 
 /**
  * @implNote A wait for the pipe ends as the program closes it, but not while a child the program forked keeps a copy of
- * its end, so none lasts for ever. Another file may have taken the pipe's place by then, and what that holds is not
- * ours to read.
+ * its end, so none lasts for ever.
  */
 void runtime_await_stop_signal(void) {
     char woken[64];
     struct pollfd wakes = {wake[0], POLLIN, 0};
-    if (is_wake_whole() && poll(&wakes, 1, WAKE_MILLISECONDS) == 0) {
-        return;
-    }
-    if ((wakes.revents & POLLIN) == 0 || !is_wake(0) || read(wake[0], woken, sizeof woken) <= 0) {
+    int is_whole = is_wake_whole();
+    if (!is_whole || (poll(&wakes, 1, WAKE_MILLISECONDS) > 0 && read(wake[0], woken, sizeof woken) <= 0)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
 }
