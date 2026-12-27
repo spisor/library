@@ -462,14 +462,36 @@ static int has_usable_result(const host_request *request, const cJSON *places, c
     return 0;
 }
 
+#if defined(RUNTIME_HOST_RUN_TEST_HOOKS)
+#include "host_run_hooks.h"
+
+static void (*call_meanwhile)(void);
+
+void runtime_host_run_starts_with(void (*meanwhile)(void)) {
+    call_meanwhile = meanwhile;
+}
+
+static void start_meanwhile(void) {
+    if (call_meanwhile != NULL) {
+        call_meanwhile();
+    }
+}
+#define START_MEANWHILE() start_meanwhile()
+#else
+#define START_MEANWHILE() ((void)0)
+#endif
+
 runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t argument_count,
                                          const cJSON *environment, cJSON **refusal) {
     host_request request;
     cJSON *places = NULL;
     cJSON *hint = NULL;
     runtime_host_run *run = NULL;
+    int will_leave = 0;
     *refusal = NULL;
     if (read_request(arguments, argument_count, &request, refusal)) {
+        will_leave = runtime_run_will_leave(request.mode, request.in_process);
+        START_MEANWHILE();
         places = runtime_places_of_environment(environment, refusal);
     }
     if (places != NULL && !has_usable_result(&request, places, refusal)) {
@@ -481,8 +503,10 @@ runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t ar
         publish_unhinted_refusal(&request, places, *refusal);
     }
     run = hint == NULL ? NULL : run_of(&request, environment, hint, refusal);
-    if (run != NULL) {
+    if (will_leave && run != NULL) {
         runtime_run_may_leave(run);
+    } else if (will_leave) {
+        runtime_run_did_not_start();
     }
     spisor_memory_release(request.layer_id);
     cJSON_Delete(request.input);
