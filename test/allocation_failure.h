@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "allocation.h"
@@ -30,6 +31,47 @@ static inline void fail_allocation(allocation_failure_mode mode, uint64_t attemp
 
 static inline const char *allocation_failure_mode_name(allocation_failure_mode mode) {
     return mode == FAIL_EVERY_LATER_ALLOCATION ? " sticky" : "";
+}
+
+/**
+ * Which allocations a failure loop fails: from first on each step-th, up to last, or with 0 until a run ends before the
+ * allocation came that was to fail (!spisor_memory_failed()), whatever that run answered.
+ */
+typedef struct failure_points {
+    uint64_t first;
+    uint64_t step;
+    uint64_t last;
+} failure_points;
+
+static inline uint64_t failure_part_number(const char *text) {
+    char *end = NULL;
+    uint64_t number = strtoull(text, &end, 10);
+    return text[0] >= '0' && text[0] <= '9' && *end == '\0' ? number : 0;
+}
+
+/**
+ * The points a test is to fail: with `part <k> <n>` as its last arguments, which *count is then without, each n-th from the
+ * k-th on, else every one. The n parts together fail each one, however many there are, and take about equally long.
+ * Ends the test as failed when there is no such part.
+ */
+static inline failure_points failure_points_named(int *count, char **arguments) {
+    failure_points points = {1, 1, 0};
+    int at = 1;
+    while (at < *count && strcmp(arguments[at], "part") != 0) {
+        at++;
+    }
+    if (at >= *count) {
+        return points;
+    }
+    int is_whole = at == *count - 3;
+    points.first = is_whole ? failure_part_number(arguments[at + 1]) : 0;
+    points.step = is_whole ? failure_part_number(arguments[at + 2]) : 0;
+    if (points.first == 0 || points.first > points.step) {
+        fprintf(stderr, "part <k> <n> needs k from 1 to n\n");
+        exit(EXIT_FAILURE);
+    }
+    *count = at;
+    return points;
 }
 
 static inline void in_every_failure_mode(void (*failure_loop)(allocation_failure_mode mode)) {

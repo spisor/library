@@ -85,6 +85,7 @@ option(SPISOR_PROGRAM "Build spisor_program, the frame of a native host, for the
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     enable_testing()
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_timeouts.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/failure_parts.cmake)
     spisor_refuse_unbounded_tests("${CMAKE_CURRENT_SOURCE_DIR}")
     spisor_add_weivel()
     set(SPISOR_WEIVEL_TYPESCRIPT_DIR "${CMAKE_SOURCE_DIR}/siblings/typescript" CACHE PATH
