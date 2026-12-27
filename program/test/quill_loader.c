@@ -167,9 +167,9 @@ static int answer_install(spisor_program *program) {
         spisor_program_refuse(program, refused);
         return refuse(program, refused);
     }
-    spisor_program_say(program, "Quill\x1b[2J was looked for");
+    spisor_program_say(program, "Quill\x1b[2J was looked for", "say where Quill is");
     if (is_signalled("register.tells")) {
-        spisor_program_say(program, spisor_program_variable(spisor_program_environment(program), "SPISOR_STATE"));
+        spisor_program_say(program, spisor_program_variable(spisor_program_environment(program), "SPISOR_STATE"), NULL);
     }
     int is_done = is_signalled("quill.missing")
                       ? spisor_program_report_missing(program, "no Quill was found", "install Quill", &refusal)
@@ -187,7 +187,7 @@ static int stay_open(spisor_program *program) {
     if (hosts == NULL || !register_quill(program, 1, &refusal)) {
         return refuse(program, refusal);
     }
-    spisor_program_say(program, "Quill is open");
+    spisor_program_say(program, "Quill is open", NULL);
     give_signal("open.opened");
     wait_for("open.release");
     spisor_program_say_again(program);

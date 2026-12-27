@@ -164,15 +164,12 @@ static int settle_entry(spisor_program *program, const spisor_program_registrati
 
 /** Adds what was said meanwhile, for an install that shows no more of this program than its answer. */
 static int add_said(spisor_program *program, cJSON *answer) {
-    cJSON *lines = program_said_lines(&program->said);
-    int is_silent = lines != NULL && lines->child == NULL;
-    cJSON *said = lines == NULL || is_silent ? NULL : cJSON_AddArrayToObject(answer, "said");
-    int added = said != NULL || is_silent;
-    const cJSON *line;
-    cJSON_ArrayForEach(line, lines) {
-        added = added && add_row(said, "message", line->valuestring, "message", NULL, NULL);
+    cJSON *said = program_said_entries(&program->said);
+    int is_silent = said != NULL && said->child == NULL;
+    int added = is_silent || (said != NULL && cJSON_AddItemToObject(answer, "said", said));
+    if (is_silent || !added) {
+        cJSON_Delete(said);
     }
-    cJSON_Delete(lines);
     return added;
 }
 
@@ -238,7 +235,7 @@ int spisor_program_register(spisor_program *program, const spisor_program_regist
 static int say_parts(spisor_program *program, const char *const *parts, size_t count) {
     char *line = spisor_joined_text(parts, count);
     if (line != NULL) {
-        spisor_program_say(program, line);
+        spisor_program_say(program, line, NULL);
     }
     spisor_memory_release(line);
     return line != NULL;

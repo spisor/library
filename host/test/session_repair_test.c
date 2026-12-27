@@ -2939,7 +2939,7 @@ static void write_again(const char *path, const char *text) {
 
 /**
  * Half written settings, as somebody saves them with a mistake, start no layer. That is no end of it: the window says
- * once which file it is, and the layer serves soon after the file is whole.
+ * once which file it is, and the layer serves soon after the file is whole, which the window says too.
  */
 static void a_layer_waits_until_the_settings_can_be_read(const char *label, const char *identity, int is_of_loader) {
     host_world world;
@@ -2967,6 +2967,7 @@ static void a_layer_waits_until_the_settings_can_be_read(const char *label, cons
         spisor_memory_release(ready);
         spisor_memory_release(told);
     }
+    CHECK(awaits_told(&only, "the settings are read again", REPAIR_MILLISECONDS));
     spisor_memory_release(whole);
     spisor_memory_release(path);
     close_window(&world, &only);

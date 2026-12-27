@@ -68,19 +68,20 @@ const char *spisor_program_state(const spisor_program *program);
 const char *spisor_program_cache(const spisor_program *program);
 
 /**
- * Writes text as a line to standard error, with whatever could command a terminal made visible, and keeps it. A line that
- * equals the one before is only counted, and how often is written ahead of the next line, or at the end. Any thread may
- * call it.
+ * Writes text to standard error as a line, and fix, what the user can do about it, as another, NULL for nothing, with
+ * whatever could command a terminal made visible, and keeps the two as one entry. An entry that equals the one before is
+ * counted, and written with its count beside it each time that doubled, so who reads along sees that it grew and a warning
+ * a second makes 17 lines a day. One that comes back after another is written as new. Any thread may call it.
  *
- * @implNote A program that runs for days keeps the last 64 lines, or it would grow for as long as something warns. One an
+ * @implNote A program that runs for days keeps the last 64 entries, or it would grow for as long as something warns. One an
  * install has register itself keeps each, since the install reports them all.
  */
-void spisor_program_say(spisor_program *program, const char *text);
+void spisor_program_say(spisor_program *program, const char *text, const char *fix);
 
 /**
- * Writes the lines said so far again, each once with how often it was said, for a program whose application drew over
- * them. Of more than 64 the last 64, after a line with how many are left out; a refusal is never one of these lines, so
- * none is lost by it.
+ * Writes the entries said so far again, each once with how often it was said beside its text, for a program whose
+ * application drew over them. Of more than 64 the last 64, after a line with how many are left out; a refusal is never one
+ * of them, so none is lost by it.
  */
 void spisor_program_say_again(spisor_program *program);
 
