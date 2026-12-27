@@ -56,7 +56,10 @@ static wchar_t *prefixed(const wchar_t *full) {
 }
 
 wchar_t *spisor_wide_path(const char *path) {
-    wchar_t *wide = utf16_of(path);
+    return spisor_reachable_path(utf16_of(path));
+}
+
+wchar_t *spisor_reachable_path(wchar_t *wide) {
     if (wide == NULL || has_device_prefix(wide)) {
         return wide;
     }
