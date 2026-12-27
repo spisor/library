@@ -9,6 +9,7 @@
 
 #include "directory_tree.h"
 #include "json_edit.h"
+#include "json_reread.h"
 #include "json_with_comments.h"
 #include "paths.h"
 #include "spisor/file.h"
@@ -75,19 +76,9 @@ static cJSON *child_object(cJSON *object, const cJSON *segment) {
     return cJSON_GetObjectItemCaseSensitive(object, segment->valuestring);
 }
 
-/** The object reached by walking the first depth segments of key, or NULL when one is missing or no object. */
-static cJSON *object_at(cJSON *root, const cJSON *key, int depth) {
-    cJSON *node = root;
-    for (int index = 0; node != NULL && index < depth; index++) {
-        node = child_object(node, cJSON_GetArrayItem(key, index));
-        node = cJSON_IsObject(node) ? node : NULL;
-    }
-    return node;
-}
-
 static cJSON *value_at(cJSON *root, const cJSON *key) {
     int last = cJSON_GetArraySize(key) - 1;
-    cJSON *parent = object_at(root, key, last);
+    cJSON *parent = runtime_json_object_at(root, key, last);
     return parent == NULL ? NULL : child_object(parent, cJSON_GetArrayItem(key, last));
 }
 
@@ -251,6 +242,12 @@ static runtime_change_step describe_edit(const cJSON *change, cJSON *root, const
     }
     if (outcome != JSON_EDIT_DONE) {
         return refuse(note, unreadable_object, path);
+    }
+    json_reread_answer reread = json_reread_set(root, key_of(change), value_of(change), edited);
+    if (reread != JSON_REREAD_AS_ASKED) {
+        return reread == JSON_REREAD_OUT_OF_MEMORY
+                   ? runtime_change_out_of_memory(note)
+                   : refuse(note, "the file with the key set would not read as asked; it was left unchanged", path);
     }
     return set_what_was_there(record, root, change, missing_from) && set_inverse(record, before, edited)
                ? RUNTIME_CHANGE_DONE
@@ -517,20 +514,35 @@ static runtime_change_reversal write_undone(const cJSON *record, const file_byte
     return write_back(record, edited, note);
 }
 
+static runtime_change_reversal write_undone_when_it_reads(const cJSON *record, const file_bytes *current,
+                                                          json_reread_answer reread, const json_edit_text *edited,
+                                                          runtime_change_note *note) {
+    switch (reread) {
+        case JSON_REREAD_AS_ASKED:
+            return write_undone(record, current, edited, note);
+        case JSON_REREAD_OUT_OF_MEMORY:
+            return reversal_out_of_memory(note);
+        default:
+            return drifted_key(record, "cannot be undone without harm to the rest of the file", note);
+    }
+}
+
 /** Undoes only the change's own member in the bytes as they now are: the value put back, or the member removed. */
-static runtime_change_reversal undo_member(const cJSON *record, const file_bytes *current, runtime_change_note *note) {
+static runtime_change_reversal undo_member(const cJSON *record, const cJSON *root, const file_bytes *current,
+                                           runtime_change_note *note) {
+    const cJSON *previous = cJSON_GetObjectItemCaseSensitive(record, "previous");
     json_edit_text edited = {NULL, 0, {0, 0, 0}};
     json_edit_outcome outcome =
-        cJSON_GetObjectItemCaseSensitive(record, "previous") != NULL
+        previous != NULL
             ? restore_previous(record, current, &edited)
             : json_edit_remove(current->bytes, current->length, key_of(record), created_from(record), &edited);
-    runtime_change_reversal reversal;
-    if (outcome == JSON_EDIT_OUT_OF_MEMORY) {
-        write_note(note, "memory ran out");
-        reversal = RUNTIME_CHANGE_REVERSAL_OUT_OF_MEMORY;
-    } else {
-        reversal = outcome == JSON_EDIT_DONE ? write_undone(record, current, &edited, note) : not_reversed(record, note);
+    if (outcome != JSON_EDIT_DONE) {
+        return outcome == JSON_EDIT_OUT_OF_MEMORY ? reversal_out_of_memory(note) : not_reversed(record, note);
     }
+    json_reread_answer reread = previous != NULL
+                                    ? json_reread_set(root, key_of(record), previous, &edited)
+                                    : json_reread_removal(root, key_of(record), created_from(record), &edited);
+    runtime_change_reversal reversal = write_undone_when_it_reads(record, current, reread, &edited, note);
     spisor_memory_release(edited.bytes);
     return reversal;
 }
@@ -550,9 +562,9 @@ static runtime_change_reversal reverse_drifted_file(const cJSON *record, const f
     const cJSON *previous = cJSON_GetObjectItemCaseSensitive(record, "previous");
     runtime_change_reversal reversal;
     if (now != NULL && cJSON_Compare(now, value_of(record), 1)) {
-        reversal = undo_member(record, current, note);
+        reversal = undo_member(record, root, current, note);
     } else if (now == NULL && previous == NULL) {
-        reversal = undo_member(record, current, note);
+        reversal = undo_member(record, root, current, note);
     } else if (now != NULL && previous != NULL && cJSON_Compare(now, previous, 1)) {
         reversal = RUNTIME_CHANGE_REVERSED;
     } else {
