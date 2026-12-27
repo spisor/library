@@ -1109,14 +1109,13 @@ static spisor_status ask_condition(const runtime_lock_condition *condition, spis
 static spisor_status store_after_previous(const runtime_config_request *request, const config_targets *targets,
                                           settings_layer layer, int in_store, cJSON **previous,
                                           spisor_refusal *refusal) {
-    const runtime_config_terms free_terms = {NULL, NULL, 0};
+    const runtime_config_terms free_terms = {NULL, NULL};
     const runtime_config_terms *terms = request->terms == NULL ? &free_terms : request->terms;
     spisor_lock *guard = NULL;
     layer_files none;
     memset(&none, 0, sizeof none);
-    spisor_status status = terms->is_locked ? SPISOR_OK
-                                            : lock_layer(chosen_layer(layer, in_store, targets, &none).target,
-                                                         terms->wait, &guard, refusal);
+    spisor_status status =
+        lock_layer(chosen_layer(layer, in_store, targets, &none).target, terms->wait, &guard, refusal);
     if (status == SPISOR_OK) {
         status = ask_condition(terms->condition, refusal);
     }
@@ -1540,25 +1539,4 @@ int runtime_merge_ecosystem_setting(const char *home, const char *portable, cons
     request.merges = 1;
     request.terms = terms;
     return set_ecosystem_setting(&request, key, value, layer, refusal);
-}
-
-int runtime_lock_settings(const char *home, const char *portable, uint32_t layer, const runtime_lock_wait *wait,
-                          spisor_lock **guard, cJSON **refusal) {
-    runtime_config_request request = runtime_config_request_of(home, portable);
-    spisor_refusal refused = SPISOR_INIT(spisor_refusal);
-    config_targets targets;
-    layer_files none;
-    memset(&none, 0, sizeof none);
-    *guard = NULL;
-    request.layer = layer;
-    spisor_status status = check_places(&request, &refused);
-    if (status == SPISOR_OK) {
-        status = locate_or_refuse(&request, &targets, &refused);
-    }
-    if (status == SPISOR_OK) {
-        status = lock_layer(chosen_layer(layer_of(&request), 0, &targets, &none).target, wait, guard, &refused);
-        free_targets(&targets);
-    }
-    *refusal = refusal_json(status, &refused);
-    return status == SPISOR_OK;
 }
