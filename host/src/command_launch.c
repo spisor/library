@@ -61,7 +61,7 @@ static void hold_for_application(double pid, void *context) {
 
 static void stamp_run(void *context) {
     launch_watch *watched = context;
-    host_stamp_own_run(watched->run);
+    host_stamp_own_run_when_due(watched->run);
 }
 
 static cJSON *application_arguments(int count, char **arguments) {
@@ -80,7 +80,7 @@ static int run_application(launch_session *session, own_run *run, const char *bi
     cJSON *refusal = NULL;
     launch_watch watched = {session, run};
     cli_child_watch watch = {hold_for_application, run->record != NULL ? stamp_run : NULL,
-                              HOST_OWN_RUN_INTERVAL_MILLISECONDS, &watched};
+                              HOST_OWN_RUN_LOOK_MILLISECONDS, &watched};
     int exit_code = 1;
     int ran = host_run_application(binary, arguments, environment, &watch, &exit_code, &refusal);
     return ran ? exit_code : cli_refuse_printably(refusal);
