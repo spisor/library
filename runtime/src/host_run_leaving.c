@@ -200,16 +200,17 @@ void runtime_run_did_not_start(void) {
     runtime_forget_stop_signals();
 }
 
+/** @implNote Its threads live as long as the run, and a signal one of them took would end no wait of the program's own. */
 void runtime_run_may_leave(runtime_host_run *run) {
     runtime_leaving_time *leaving = &run->leaving;
     leaving->lock = (spisor_mutex)SPISOR_MUTEX_INIT;
     runtime_condition_init(&leaving->changed);
-    if (!runtime_thread_start(&leaving->clears, clear_once_time_is_up, run)) {
+    if (!runtime_thread_start_beside_signals(&leaving->clears, clear_once_time_is_up, run)) {
         runtime_forget_stop_signals();
         runtime_condition_destroy(&leaving->changed);
         return;
     }
-    leaving->is_running = runtime_thread_start(&leaving->thread, end_once_time_is_up, run);
+    leaving->is_running = runtime_thread_start_beside_signals(&leaving->thread, end_once_time_is_up, run);
     if (!leaving->is_running) {
         runtime_forget_stop_signals();
         tell_that_it_is_over(leaving);
