@@ -48,7 +48,7 @@ static void release_layers(const launch_session *session, const cJSON *layers, d
     const cJSON *layer;
     cJSON_ArrayForEach(layer, layers) {
         cJSON *refusal = NULL;
-        cJSON_Delete(runtime_processes_release(session->context->state, host_layer_identity(layer), holder, &refusal));
+        cJSON_Delete(runtime_processes_release(session->place->state, host_layer_identity(layer), holder, &refusal));
         cJSON_Delete(refusal);
     }
 }

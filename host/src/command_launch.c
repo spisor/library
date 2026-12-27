@@ -79,7 +79,7 @@ static int run_application(launch_session *session, const char *binary, const cJ
 static int run_held(const host_context *context, const char *loader_id, const loader_start *loader,
                     const cJSON *layers, const char *binary, const cJSON *arguments) {
     cJSON *refusal = NULL;
-    launch_session session = {.context = context, .loader_id = loader_id, .layers = layers,
+    launch_session session = {.place = context, .loader_id = loader_id, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id(),
                               .caller = &host_command_caller,
                               .is_told_again = cli_error_is_terminal()};
@@ -120,7 +120,8 @@ static int launch_recorded(const host_context *context, const char *loader_id, i
     int required = binary != NULL && runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                                     host_text(loader.registration, "home"),
                                                                     loader.registration, &refusal);
-    cJSON *layers = required ? host_loader_layers(context, &host_command_caller, loader_id, &loader, &refusal) : NULL;
+    cJSON *layers = required ? host_loader_layers(context, &host_command_caller, loader_id, loader.registration,
+                                                 loader.plugins, &refusal) : NULL;
     cJSON *passed = layers == NULL ? NULL : application_arguments(count, arguments);
     int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(context, loader_id, &loader, layers, binary,
                                                                           passed);

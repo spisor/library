@@ -1,6 +1,5 @@
 #include "session_caller.h"
 
-#include "host_output.h"
 #include "json_members.h"
 #include "spisor/allocation.h"
 #include "visible_text.h"
@@ -20,11 +19,12 @@ void host_say(const host_caller *caller, const char *const *parts, size_t count,
     spisor_memory_release(text);
 }
 
-void host_say_refusal(const host_caller *caller, const char *const *parts, size_t count, const cJSON *refusal) {
+void host_say_refusal(const host_launch_place *place, const host_caller *caller, const char *const *parts, size_t count,
+                      const cJSON *refusal) {
     const char *message = runtime_json_text(refusal, "message");
     const char *fix = runtime_json_text(refusal, "fix");
     char *before = spisor_joined_text(parts, count);
-    char *shown = fix == NULL ? NULL : host_shown_fix(fix);
+    char *shown = fix == NULL ? NULL : host_runnable_fix(place, fix);
     const char *line[2] = {before == NULL ? "spisor: " : before, message == NULL ? "out of memory" : message};
     host_say(caller, line, 2, shown == NULL ? "close other programs, then try again" : shown);
     spisor_memory_release(shown);

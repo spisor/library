@@ -2,7 +2,7 @@
 #define HOST_LOADER_VERSIONS_H
 
 #include "cJSON.h"
-#include "host_context.h"
+#include "launch_place.h"
 
 /**
  * Switches loader id and its plugins to the versions its references schedule, once those are installed, keeping the ones
@@ -13,7 +13,7 @@
  * @implNote The run record updates.apply writes for this process is removed at once: the references file
  * already keeps the version this start runs, and nothing here stamps a record while it lives.
  */
-int host_switch_loader_version(const host_context *context, const char *id, const cJSON *registration,
+int host_switch_loader_version(const host_launch_place *place, const char *id, const cJSON *registration,
                                cJSON **plugins, char **version, cJSON **refusal);
 
 #endif
