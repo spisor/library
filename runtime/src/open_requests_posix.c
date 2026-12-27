@@ -103,7 +103,7 @@ static int add_peers_at(cJSON *peers, const char *path, const open_sockets *sock
     tcp_line open;
     int added = connections != NULL;
     while (added && find_line(connections, sockets, port, &open)) {
-        added = host_add_peer(peers, open.peer, out_of_memory);
+        added = runtime_add_peer(peers, open.peer, out_of_memory);
     }
     if (connections != NULL) {
         fclose(connections);
@@ -128,7 +128,7 @@ static int add_peers_in(cJSON *peers, double pid, const char *name, const open_s
 }
 
 /** @implNote A system without IPv6 has no table of it. */
-cJSON *host_connected_peers(double pid, int *out_of_memory) {
+cJSON *runtime_connected_peers(double pid, int *out_of_memory) {
     open_sockets sockets = {NULL, 0};
     cJSON *peers = cJSON_CreateObject();
     *out_of_memory = peers == NULL;
@@ -185,10 +185,10 @@ static int add_peer(cJSON *peers, const struct in_sockinfo *socket, int *out_of_
         used += (size_t)snprintf(peer + used, sizeof peer - used, "%02x", address[index]);
     }
     snprintf(peer + used, sizeof peer - used, ":%d", socket->insi_fport);
-    return host_add_peer(peers, peer, out_of_memory);
+    return runtime_add_peer(peers, peer, out_of_memory);
 }
 
-cJSON *host_connected_peers(double pid, int *out_of_memory) {
+cJSON *runtime_connected_peers(double pid, int *out_of_memory) {
     int size = proc_pidinfo((int)pid, PROC_PIDLISTFDS, 0, NULL, 0);
     struct proc_fdinfo *descriptors = size <= 0 ? NULL : spisor_memory_allocate((size_t)size);
     int filled = descriptors == NULL ? 0 : proc_pidinfo((int)pid, PROC_PIDLISTFDS, 0, descriptors, size);
@@ -213,7 +213,7 @@ cJSON *host_connected_peers(double pid, int *out_of_memory) {
 
 #else
 
-cJSON *host_connected_peers(double pid, int *out_of_memory) {
+cJSON *runtime_connected_peers(double pid, int *out_of_memory) {
     (void)pid;
     *out_of_memory = 0;
     return NULL;

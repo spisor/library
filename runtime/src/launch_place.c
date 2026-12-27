@@ -4,7 +4,7 @@
 #include "spisor/allocation.h"
 #include "text_copy.h"
 
-cJSON *host_places_argument(const host_launch_place *place) {
+cJSON *runtime_places_argument(const runtime_launch_place *place) {
     cJSON *argument = cJSON_CreateObject();
     cJSON *places = argument == NULL ? NULL : cJSON_AddObjectToObject(argument, "places");
     if (places == NULL || cJSON_AddStringToObject(places, "portable", place->portable) == NULL ||
@@ -17,7 +17,7 @@ cJSON *host_places_argument(const host_launch_place *place) {
 }
 
 /** text with the spisor-host of the install named in it, or missing where it has none; freed, NULL out of memory. */
-static char *with_program(const host_launch_place *place, const char *text, const char *missing) {
+static char *with_program(const runtime_launch_place *place, const char *text, const char *missing) {
     int out_of_memory = 0;
     if (!runtime_names_host(text)) {
         return spisor_copy_text(text);
@@ -28,10 +28,10 @@ static char *with_program(const host_launch_place *place, const char *text, cons
     return named;
 }
 
-char *host_runnable_fix(const host_launch_place *place, const char *fix) {
+char *runtime_runnable_fix(const runtime_launch_place *place, const char *fix) {
     return with_program(place, fix, RUNTIME_RELEASE_FIX);
 }
 
-char *host_runnable_text(const host_launch_place *place, const char *text) {
+char *runtime_runnable_text(const runtime_launch_place *place, const char *text) {
     return with_program(place, text, text);
 }

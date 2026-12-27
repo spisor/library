@@ -12,7 +12,7 @@
  */
 typedef struct own_run {
     const host_context *context;
-    const host_caller *caller;
+    const runtime_caller *caller;
     const char *id;
     char *version;
     char *record;
@@ -28,7 +28,7 @@ typedef struct own_run {
  * the second drops it from the references, so only this record keeps it. The sweep counts one dead that was not
  * stamped for three intervals, which any wait of the program may take, so no wait has to think of it.
  */
-void host_start_own_run(own_run *run, const host_context *context, const host_caller *caller, const char *id);
+void host_start_own_run(own_run *run, const host_context *context, const runtime_caller *caller, const char *id);
 
 /** Whether the version run records is still the one installed; 0 with *refusal saying to start again, or NULL. */
 int host_is_own_run_current(const own_run *run, cJSON **refusal);

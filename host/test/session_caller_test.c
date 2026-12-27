@@ -42,7 +42,7 @@
 /** Below the ten seconds a layer has to be ready and to leave, so a wait that ends within it was ended by the stop. */
 #define STOPPED_WITHIN_MILLISECONDS 8000.0
 
-static host_launch_place place;
+static runtime_launch_place place;
 
 /**
  * What the caller heard, `<line>` or `<line>|<fix>`, which waits it wants ended, and who ran the front door when it ended
@@ -62,7 +62,7 @@ static void hear(void *heard, const char *line, const char *fix) {
     spisor_memory_release(entry);
 }
 
-static int answer_stop(void *asked, host_wait wait) {
+static int answer_stop(void *asked, runtime_wait wait) {
     listener *told = asked;
     told->is_asked[wait] = 1;
     return told->ends[wait];
@@ -73,12 +73,12 @@ static double front_door_process(void);
 static void stop_opening(void *argument) {
     runtime_pause_milliseconds(STOP_AFTER_MILLISECONDS);
     ((listener *)argument)->front_door = front_door_process();
-    ((listener *)argument)->ends[HOST_WAIT_OPENING] = 1;
+    ((listener *)argument)->ends[RUNTIME_WAIT_OPENING] = 1;
 }
 
 static void stop_leaving(void *argument) {
     runtime_pause_milliseconds(STOP_AFTER_MILLISECONDS);
-    ((listener *)argument)->ends[HOST_WAIT_LEAVING] = 1;
+    ((listener *)argument)->ends[RUNTIME_WAIT_LEAVING] = 1;
 }
 
 /** A front door that is this program again, only standing there, so one that is started is never ready. */
@@ -91,7 +91,7 @@ static cJSON *front_layer(void) {
     return layers;
 }
 
-static launch_session session_for(const cJSON *layers, const host_caller *caller) {
+static launch_session session_for(const cJSON *layers, const runtime_caller *caller) {
     return (launch_session){.place = &place, .loader_id = FRONT, .layers = layers, .caller = caller,
                             .is_told_again = 1, .holder = (double)current_process_id()};
 }
@@ -160,7 +160,7 @@ static void end_standing(child_process *child) {
 static double opened_for(launch_session *session, int *opened) {
     double since = runtime_clock_milliseconds();
     cJSON *refusal = NULL;
-    *opened = host_open_session(session, &refusal);
+    *opened = runtime_open_session(session, &refusal);
     if (refusal != NULL) {
         fprintf(stderr, "refused: %s\n", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message")));
     }
@@ -170,7 +170,7 @@ static double opened_for(launch_session *session, int *opened) {
 
 /** Opens a session while another thread ends the opening after a moment; how long that took. */
 static double opened_until_stopped(listener *told, const char *label) {
-    host_caller caller = {told, hear, answer_stop};
+    runtime_caller caller = {told, hear, answer_stop};
     cJSON *layers = front_layer();
     launch_session session = session_for(layers, &caller);
     runtime_thread thread;
@@ -178,12 +178,12 @@ static double opened_until_stopped(listener *told, const char *label) {
     CHECK(runtime_thread_start(&thread, stop_opening, told));
     double lasted = opened_for(&session, &opened);
     runtime_thread_join(&thread);
-    if (opened || !told->is_asked[HOST_WAIT_OPENING] || lasted < STOP_AFTER_MILLISECONDS / 2) {
+    if (opened || !told->is_asked[RUNTIME_WAIT_OPENING] || lasted < STOP_AFTER_MILLISECONDS / 2) {
         fprintf(stderr, "%s: opened %d after %g ms\n", label, opened, lasted);
         check_failures++;
     }
     if (opened) {
-        host_close_session(&session);
+        runtime_close_session(&session);
     }
     cJSON_Delete(layers);
     return lasted;
@@ -216,7 +216,7 @@ static void a_layer_that_leaves_keeps_its_time_though_the_opening_is_ended(void)
     lay_serving(&child);
     lay_leaving();
     double lasted = opened_until_stopped(&told, "a layer that leaves");
-    CHECK(lasted > 1000 && lasted < STOPPED_WITHIN_MILLISECONDS && told.is_asked[HOST_WAIT_LEAVING]);
+    CHECK(lasted > 1000 && lasted < STOPPED_WITHIN_MILLISECONDS && told.is_asked[RUNTIME_WAIT_LEAVING]);
     CHECK(!runtime_process_is_alive((double)child.pid));
     end_standing(&child);
     cJSON_Delete(told.lines);
@@ -224,7 +224,7 @@ static void a_layer_that_leaves_keeps_its_time_though_the_opening_is_ended(void)
 
 static void a_stop_ends_the_wait_for_a_layer_that_leaves(void) {
     listener told = {.lines = cJSON_CreateArray()};
-    host_caller caller = {&told, hear, answer_stop};
+    runtime_caller caller = {&told, hear, answer_stop};
     cJSON *layers = front_layer();
     launch_session session = session_for(layers, &caller);
     child_process child = start_standing(STANDS_LONG);
@@ -237,11 +237,11 @@ static void a_stop_ends_the_wait_for_a_layer_that_leaves(void) {
         lay_leaving();
         CHECK(runtime_thread_start(&thread, stop_leaving, &told));
         double since = runtime_clock_milliseconds();
-        host_close_session(&session);
+        runtime_close_session(&session);
         double lasted = runtime_clock_milliseconds() - since;
         runtime_thread_join(&thread);
         CHECK(lasted > STOP_AFTER_MILLISECONDS / 2 && lasted < STOPPED_WITHIN_MILLISECONDS);
-        CHECK(told.is_asked[HOST_WAIT_LEAVING]);
+        CHECK(told.is_asked[RUNTIME_WAIT_LEAVING]);
         CHECK(runtime_process_is_alive((double)child.pid));
     }
     end_standing(&child);
@@ -287,7 +287,7 @@ static const char *line_of(const listener *told, int index) {
 
 static void every_line_goes_to_the_caller_and_none_to_a_stream(void) {
     listener told = {.lines = cJSON_CreateArray()};
-    host_caller caller = {&told, hear, answer_stop};
+    runtime_caller caller = {&told, hear, answer_stop};
     cJSON *layers = front_layer();
     cJSON *warnings = parsed_json("[\"the key is old\\u001b[31m\"]");
     cJSON *record = parsed_json("{\"imports\": [], \"required\": [], \"run\": {}}");
@@ -304,10 +304,10 @@ static void every_line_goes_to_the_caller_and_none_to_a_stream(void) {
     led_streams led = lead_streams(path);
     (void)opened_for(&session, &opened);
     if (opened) {
-        host_hold_for_application(&session, (double)current_process_id());
-        host_tell(&session, parts, 1);
-        host_tell_with_fix(&session, parts, 1, "close \x1b[2Jit");
-        host_close_session(&session);
+        runtime_hold_for_application(&session, (double)current_process_id());
+        runtime_tell(&session, parts, 1);
+        runtime_tell_with_fix(&session, parts, 1, "close \x1b[2Jit");
+        runtime_close_session(&session);
     }
     long written = give_streams_back(&led);
     CHECK(opened);

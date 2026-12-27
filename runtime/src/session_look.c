@@ -37,26 +37,26 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-const char *host_layer_identity(const cJSON *layer) {
+const char *runtime_layer_identity(const cJSON *layer) {
     return runtime_json_text(layer, "hostId");
 }
 
-runtime_session_place host_session_place(const launch_session *session) {
+runtime_session_place runtime_place_of_session(const launch_session *session) {
     runtime_session_place place = {session->place->state, session->loader_id,
                                    runtime_json_text(cJSON_GetArrayItem(session->layers, 0), "language"),
                                    session->place->environment};
     return place;
 }
 
-double host_process_of(const runtime_layer_look *look) {
+double runtime_process_of(const runtime_layer_look *look) {
     return look->record == NULL ? look->pid : runtime_number_or_nan(look->record, "pid");
 }
 
-int host_end_looked_at(const runtime_layer_look *look) {
+int runtime_end_looked_at(const runtime_layer_look *look) {
     if (look->life == LAYER_NEWER) {
         return 0;
     }
-    double pid = host_process_of(look);
+    double pid = runtime_process_of(look);
     if (runtime_end_process(pid, look->started)) {
         double until = runtime_clock_milliseconds() + ENDING_MILLISECONDS;
         while (runtime_is_process(pid, look->started) && runtime_clock_milliseconds() < until) {
@@ -66,11 +66,11 @@ int host_end_looked_at(const runtime_layer_look *look) {
     return look->started > 0 && !runtime_is_process(pid, look->started);
 }
 
-int host_is_held_by_others(const launch_session *session) {
+int runtime_is_session_held_by_others(const launch_session *session) {
     const cJSON *layer;
     int held = 0;
     cJSON_ArrayForEach(layer, session->layers) {
-        int others = runtime_is_held_by_others(session->place->state, host_layer_identity(layer), session->holder);
+        int others = runtime_is_held_by_others(session->place->state, runtime_layer_identity(layer), session->holder);
         if (others < 0) {
             return -1;
         }
@@ -88,14 +88,14 @@ static void tell_of_unread_windows(const launch_session *session, const runtime_
     if (cJSON_GetObjectItemCaseSensitive(session->said, UNREAD_WINDOWS) == NULL &&
         cJSON_AddTrueToObject(session->said, UNREAD_WINDOWS) != NULL) {
         char *fix = spisor_joined_text(way_out, 4);
-        host_tell_with_fix(session, parts, 5, fix);
+        runtime_tell_with_fix(session, parts, 5, fix);
         spisor_memory_release(fix);
     }
     spisor_memory_release(folder);
 }
 
-int host_is_open_elsewhere(const launch_session *session) {
-    runtime_session_place place = host_session_place(session);
+int runtime_is_open_elsewhere(const launch_session *session) {
+    runtime_session_place place = runtime_place_of_session(session);
     runtime_session_openness openness = runtime_look_for_windows(&place, session->holder);
     if (openness == RUNTIME_SESSION_UNREAD) {
         tell_of_unread_windows(session, &place);
@@ -132,7 +132,7 @@ static char *joined_names(const cJSON *plugins, const char *without) {
     return joined;
 }
 
-char *host_absence_text(const launch_session *session, layer_absence absence, const char *language, const cJSON *record,
+char *runtime_absence_text(const launch_session *session, layer_absence absence, const char *language, const cJSON *record,
                         const char *why) {
     const char *refused = runtime_json_text(record, "refused");
     char *names = joined_names(plugins_of(session, language, record), "some of its plugins");
@@ -146,11 +146,11 @@ char *host_absence_text(const launch_session *session, layer_absence absence, co
     return text;
 }
 
-void host_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out) {
+void runtime_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out) {
     char *names = joined_names(plugins_of(session, runtime_json_text(layer, "language"), record), "a plugin");
     const char *parts[7] = {"spisor: waiting for ", names == NULL ? "a plugin" : names, " of ", session->loader_id,
                             " to end, up to 10 seconds, as it may be saving something", "; Ctrl+C ", way_out};
-    host_tell_for_now(session, parts, session->is_kept ? 5 : 7);
+    runtime_tell_for_now(session, parts, session->is_kept ? 5 : 7);
     spisor_memory_release(names);
 }
 
@@ -162,7 +162,7 @@ static int is_told(const launch_session *session, const char *language, const ch
 /** parts joined, every fix in them as the user can run it and with nothing a terminal acts on; freed, NULL out of memory. */
 static char *shown_text(const launch_session *session, const char *const *parts, size_t count) {
     char *text = spisor_joined_text(parts, count);
-    char *named = text == NULL ? NULL : host_runnable_text(session->place, text);
+    char *named = text == NULL ? NULL : runtime_runnable_text(session->place, text);
     char *shown = named == NULL ? NULL : spisor_visible_text(named);
     spisor_memory_release(named);
     spisor_memory_release(text);
@@ -175,7 +175,7 @@ static void say_shown(const launch_session *session, const char *shown, const ch
     }
 }
 
-void host_tell_for_now(const launch_session *session, const char *const *parts, size_t count) {
+void runtime_tell_for_now(const launch_session *session, const char *const *parts, size_t count) {
     char *shown = shown_text(session, parts, count);
     say_shown(session, shown == NULL ? OUT_OF_MEMORY : shown, NULL);
     spisor_memory_release(shown);
@@ -200,7 +200,7 @@ static cJSON *told_entry(const char *line, const char *fix) {
     return entry;
 }
 
-void host_tell_with_fix(const launch_session *session, const char *const *parts, size_t count, const char *fix) {
+void runtime_tell_with_fix(const launch_session *session, const char *const *parts, size_t count, const char *fix) {
     char *shown = shown_text(session, parts, count);
     char *way_out = fix == NULL ? NULL : shown_text(session, &fix, 1);
     const char *line = shown == NULL ? OUT_OF_MEMORY : shown;
@@ -214,11 +214,11 @@ void host_tell_with_fix(const launch_session *session, const char *const *parts,
     spisor_memory_release(shown);
 }
 
-void host_tell(const launch_session *session, const char *const *parts, size_t count) {
-    host_tell_with_fix(session, parts, count, NULL);
+void runtime_tell(const launch_session *session, const char *const *parts, size_t count) {
+    runtime_tell_with_fix(session, parts, count, NULL);
 }
 
-void host_tell_again(const launch_session *session) {
+void runtime_tell_again(const launch_session *session) {
     const cJSON *entry;
     if (!session->is_told_again) {
         return;
@@ -230,7 +230,7 @@ void host_tell_again(const launch_session *session) {
 
 static void tell_line(const launch_session *session, const char *text, const char *more) {
     const char *parts[3] = {"spisor: ", text, more};
-    host_tell(session, parts, 3);
+    runtime_tell(session, parts, 3);
 }
 
 static void say(launch_session *session, const char *language, const char *text) {
@@ -249,7 +249,7 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
     double now = runtime_clock_milliseconds();
     double due = runtime_repair_time(wire, language, "due");
     double ready = runtime_repair_time(wire, language, "ready");
-    double trial = host_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds())));
+    double trial = runtime_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds())));
     double left = isnan(ready) ? trial : ready + trial - now;
     double asked = runtime_repair_time(wire, language, "asked");
     if (asked > now) {
@@ -297,7 +297,7 @@ static void tell_of_next_try(launch_session *session, const cJSON *wire, const c
 /** Whether language's layer has been ready for a moment and only waits for the front door to be left alone. */
 static int is_held_back(const cJSON *wire, const char *language) {
     double ready = runtime_repair_time(wire, language, "ready");
-    double trial = host_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds())));
+    double trial = runtime_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds())));
     return runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN &&
            runtime_clock_milliseconds() - ready > trial + HELD_BACK_MILLISECONDS;
 }
@@ -313,12 +313,12 @@ static void tell_of_pause(launch_session *session, const cJSON *wire, const char
     char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
     const char *parts[5] = {"spisor: ", names == NULL ? "all its plugins" : names, " of ", session->loader_id,
                             " is ready and " JOINS_LATER};
-    host_tell(session, parts, 5);
+    runtime_tell(session, parts, 5);
     spisor_memory_release(names);
     await_return(session, language, JOINS_LATER);
 }
 
-void host_say_what_is_back(launch_session *session, const cJSON *wire) {
+void runtime_say_what_is_back(launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     cJSON_ArrayForEach(layer, session->layers) {
         const char *language = runtime_json_text(layer, "language");
@@ -329,18 +329,18 @@ void host_say_what_is_back(launch_session *session, const cJSON *wire) {
             tell_of_next_try(session, wire, language);
         }
         if (!is_awaited(session, language) || runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE ||
-            host_has_not_joined(session, wire, layer) || !host_is_reached(session, wire, layer)) {
+            runtime_has_not_joined(session, wire, layer) || !runtime_is_reached(session, wire, layer)) {
             continue;
         }
         char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
         const char *parts[5] = {"spisor: ", session->loader_id, " has ", names == NULL ? "all its plugins" : names, " now"};
-        host_tell(session, parts, 5);
+        runtime_tell(session, parts, 5);
         spisor_memory_release(names);
         cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
     }
 }
 
-void host_say_what_is_paused(launch_session *session, const cJSON *wire) {
+void runtime_say_what_is_paused(launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     cJSON_ArrayForEach(layer, session->layers) {
         const char *language = runtime_json_text(layer, "language");
@@ -354,7 +354,7 @@ void host_say_what_is_paused(launch_session *session, const cJSON *wire) {
     }
 }
 
-void host_say_what_is_away(launch_session *session, const cJSON *wire) {
+void runtime_say_what_is_away(launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     cJSON_ArrayForEach(layer, session->layers) {
         const char *language = runtime_json_text(layer, "language");

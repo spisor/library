@@ -104,7 +104,7 @@ static int ends_while_watched(exporter_fate fate) {
  * Opens, holds, watches and leaves the session: 1 opened, 0 refused, -1 out of memory. The allocation at attempt fails,
  * counted from the launch, or from the exporter's end when it ends while watched.
  */
-static int run_launch(const host_launch_place *place, const cJSON *layers, exporter_fate fate,
+static int run_launch(const runtime_launch_place *place, const cJSON *layers, exporter_fate fate,
                       uint64_t attempt) {
     cJSON *refusal = NULL;
     launch_session session = {.place = place, .loader_id = FRONT, .layers = layers,
@@ -112,24 +112,24 @@ static int run_launch(const host_launch_place *place, const cJSON *layers, expor
     if (!ends_while_watched(fate)) {
         fail_allocation(failure_mode, attempt);
     }
-    int opened = host_open_session(&session, &refusal);
+    int opened = runtime_open_session(&session, &refusal);
     int answered = opened ? 1 : refusal != NULL ? 0 : -1;
     if (opened) {
-        host_hold_for_application(&session, (double)current_process_id());
+        runtime_hold_for_application(&session, (double)current_process_id());
         if (ends_while_watched(fate)) {
             crash_exporter();
             fail_allocation(failure_mode, attempt);
         }
         for (int look = 0; look < (ends_while_watched(fate) ? WATCHED_LOOKS : 1); look++) {
-            host_watch_session(&session);
+            runtime_watch_session(&session);
         }
-        host_close_session(&session);
+        runtime_close_session(&session);
     }
     cJSON_Delete(refusal);
     return answered;
 }
 
-static void every_failure_of(const char *label, const host_launch_place *place, const cJSON *layers,
+static void every_failure_of(const char *label, const runtime_launch_place *place, const cJSON *layers,
                              exporter_fate fate, int expected) {
     runtime_session_place session = {state, FRONT, "c", place->environment};
     uint64_t attempt = 0;
@@ -176,7 +176,7 @@ static int is_asked(int count, char **arguments, int at, const char *name) {
 
 /** Every part in both failure modes, or the part and the mode, `once` or `sticky`, the arguments name. */
 int main(int count, char **arguments) {
-    host_launch_place place;
+    runtime_launch_place place;
     spisor_value_tree manifest;
     runtime_testing_install install;
     spisor_json_use_library_allocator();

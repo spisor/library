@@ -19,7 +19,7 @@ typedef struct loader_start {
  * and reads that version's host.json; 1, or 0 with *refusal set. A registration that cannot be written is
  * said to caller and the start carries on. Only a launch starts the plugins.
  */
-int host_start_loader(const host_context *context, const host_caller *caller, const char *id, loader_start *start,
+int host_start_loader(const host_context *context, const runtime_caller *caller, const char *id, loader_start *start,
                       cJSON **refusal);
 
 /** The host.json of the version loader id is registered at, which changes nothing; NULL with *refusal set. */
