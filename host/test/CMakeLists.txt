@@ -280,7 +280,8 @@ target_compile_definitions(install_script_test PRIVATE INSTALL_SCRIPTS_PATH="${P
     CATALOG_SCHEMA_PATH="${PROJECT_SOURCE_DIR}/runtime/schema/catalog.schema.json")
 # Windows PowerShell runs take up to 631 s on a windows-latest runner, against 28 s on a workstation.
 set(install_script_timeout_seconds 1200)
-set_tests_properties(host_install_script_test PROPERTIES TIMEOUT ${install_script_timeout_seconds})
+# The highest cost starts it first: started last, it holds the whole run up alone.
+set_tests_properties(host_install_script_test PROPERTIES TIMEOUT ${install_script_timeout_seconds} COST 1000)
 if(WIN32)
     find_program(SPISOR_PWSH pwsh)
     if(SPISOR_PWSH)
