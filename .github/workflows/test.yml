@@ -27,11 +27,19 @@ jobs:
           fetch rust weivel/rust dba9450b358dd650a7b424cbfd4211d74bd35ce6
           fetch naula naula/naula 7215b6d43f6c3bf734d55e7cbf51c63bd6c5c209
           fetch download intisy/download 3f1459cf455cb00951c990581e1c5bac991c9d66
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-      - run: cmake --build build -j 4 --target out_of_memory_install_plugins_test
-      - name: Trace the clean and the last run
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build -j 4 --target out_of_memory_install_plugins_test record_head_test
+      - name: The hold's name
+        if: always()
+        run: ./build/bin/record_head_test
+      - name: Every failure under roots of eight lengths
+        if: always()
         run: |
-          mkdir trace
-          ALLOCATION_TRACE="$PWD/trace" ./build/bin/out_of_memory_install_plugins_test part 1 2 || echo "exit $?"
-      - name: Compare the runs
-        run: python3 compare_traces.py build/bin/out_of_memory_install_plugins_test trace
+          mkdir swept
+          sweep() { for label in "$@"; do code=0; FILLED_LABEL="$label" ./build/bin/out_of_memory_install_plugins_test part 1 2 > "swept/$label" 2>&1 || code=$?; echo "exit $code" >> "swept/$label"; done; }
+          sweep install-plugins install-pluginsxxx install-pluginsxxxxxx &
+          sweep install-pluginsx install-pluginsxxxx install-pluginsxxxxxxx &
+          sweep install-pluginsxx install-pluginsxxxxx &
+          wait
+          tail -n 20 swept/*
+          ! grep -L '^exit 0$' swept/* | grep .

@@ -53,7 +53,9 @@ static void keep_world(const install_base *base) {
 
 /** An installed ecosystem with one loader, its folders kept to restore before every attempt. */
 static void prepare_world(install_base *base) {
-    start_install_base(base, "out-of-memory", "install-plugins");
+    const char *label = getenv("FILLED_LABEL");
+    start_install_base(base, "out-of-memory", label == NULL ? "install-plugins" : label);
+    fprintf(stderr, "root of %zu bytes: %s\n", strlen(base->root), base->root);
     list_foundation(base);
     list_plugin(base, "announcer", "1.0.0", "fixture-one");
     list_plugin(base, "wanted", "1.0.0", "fixture-one");
