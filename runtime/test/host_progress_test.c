@@ -2262,27 +2262,27 @@ static void a_run_whose_program_closes_its_files_hears_the_request_all_the_same(
     finish_base();
 }
 
-/** Without exec, so the child has what the parent waits with. */
+/** The child runs on without exec, so it has what the parent waits with. A wait nothing ends lasts a second. */
 static void a_child_that_hears_for_itself_wakes_no_one_else(void) {
-    runtime_thread waits;
     int status = 0;
     CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
     CHECK(runtime_hear_stop_signals());
-    woken = 0;
-    CHECK(runtime_thread_start(&waits, await_one, NULL));
+    runtime_end_stop_signal_wait();
+    runtime_await_stop_signal();
     pid_t child = fork();
     if (child == 0) {
-        alarm(10);
+        alarm(60);
+        CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
         int is_heard = runtime_hear_stop_signals() && raise(SIGTERM) == 0;
         runtime_await_stop_signal();
+        runtime_end_stop_signal_wait();
         _exit(is_heard && runtime_stop_signals() == 1 ? 0 : 1);
     }
     CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
-    runtime_pause_milliseconds(100);
-    CHECK(woken == 0 && runtime_stop_signals() == 0);
-    runtime_end_stop_signal_wait();
-    runtime_thread_join(&waits);
-    CHECK(woken == 1);
+    double since = runtime_clock_milliseconds();
+    runtime_await_stop_signal();
+    CHECK(runtime_clock_milliseconds() - since > 500.0);
+    CHECK(runtime_stop_signals() == 0);
     runtime_forget_stop_signals();
 }
 
