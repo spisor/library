@@ -2176,7 +2176,7 @@ static void a_run_whose_program_closes_its_files_hears_the_request_all_the_same(
     int files[FILES];
     struct stat written;
     started_run run = serving_a_program_that_can_be_asked("closes-files");
-    char path[1024];
+    char path[sizeof portable + sizeof "/reused.txt"];
     snprintf(path, sizeof path, "%s/reused.txt", portable);
     close_every_pipe();
     for (int index = 0; index < FILES; index++) {
