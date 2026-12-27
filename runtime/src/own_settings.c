@@ -197,7 +197,8 @@ static int lock_places(runtime_held_settings *held, const runtime_lock_wait *wai
         *refusal = runtime_held_lock_refusal(held->places.lock, "the settings folder");
     } else if (locked == SPISOR_REFUSED) {
         *refusal = runtime_refusal("the settings folder could not be locked for writing",
-                                   "check that the settings folder is writable, then try again");
+                                   "check that you may write to the settings folder and to .settings.lock in it, "
+                                   "then try again");
     }
     return locked == SPISOR_OK;
 }

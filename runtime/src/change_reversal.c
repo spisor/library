@@ -182,6 +182,13 @@ static spisor_status lock_file_of(const reversal_session *session, const cJSON *
     return presence == SPISOR_FILE_MISSING ? SPISOR_OK : runtime_take_lock(lock, &wait, guard);
 }
 
+static int refuse_unlockable(const cJSON *entry, cJSON **refusal) {
+    char detail[1200];
+    snprintf(detail, sizeof detail, "its lock file %s could not be opened and locked, so it may be denied to you",
+             runtime_json_text(entry, "lock"));
+    return refuse_stuck(entry, detail, refusal);
+}
+
 static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal) {
     spisor_lock *guard;
     spisor_status locked = lock_file_of(session, entry, &guard);
@@ -191,7 +198,7 @@ static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal)
     }
     if (locked != SPISOR_OK) {
         return locked == SPISOR_OUT_OF_MEMORY ? out_of_memory(refusal)
-                                              : refuse_stuck(entry, "its lock file could not be taken", refusal);
+                                              : refuse_unlockable(entry, refusal);
     }
     int is_going_on = reverse_with_lock(session, entry, refusal);
     spisor_unlock(guard);
