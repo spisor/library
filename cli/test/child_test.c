@@ -142,6 +142,7 @@ static void a_terminate_another_thread_takes_never_goes_to_a_collected_child(voi
     CHECK(pipe(told) == 0);
     CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
     is_collected = 0;
+    signals_after_collection = 0;
     waits_for_collection = 1;
     int exit_code = run_child("exec sleep 0.3", &watch);
     CHECK(exit_code == 0 || exit_code == 128 + SIGTERM);
