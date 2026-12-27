@@ -16,12 +16,9 @@
  * has not left by then ends with RUNTIME_HOST_EXIT_FAILED: the loader's log says which plugin has not left, and the
  * run takes its ready record, its run record and what it listened at with it, as one that left does, so that nobody
  * takes it for crashed. What of that takes over a second is left undone. A sleep of the machine does not count.
- * Nothing for an ACTION run, whose action may take long and which only its program bounds, for one inside an
+ * Nothing for an ACTION run, whose action may take long, for one inside an
  * application's process, whose end would be the application's, or where no thread can start, which leaves it to the
  * next launch.
- *
- * @implNote Shorter, with that second, than the 15 seconds after which a host program ends its own process, which
- * would leave the records behind.
  */
 void runtime_run_may_leave(runtime_host_run *run);
 
