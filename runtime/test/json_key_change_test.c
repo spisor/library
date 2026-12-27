@@ -135,7 +135,85 @@ static void an_inverse_that_misses_the_pre_image_is_not_trusted(void) {
     file_is(&step, original, "the member is removed in place instead");
 }
 
+static const char *const commented = "\xEF\xBB\xBF{\n  \"a\": 1, /* one */\n  \"list\": [1, 2,], // NOTE-0123\n}\n";
+
+static void a_file_with_every_kind_of_comment_is_edited_and_restored(void) {
+    two_step step;
+    fresh_file(&step, "commented", commented);
+    prepare(&step, "[\"b\"]", "2");
+    perform(&step);
+    file_is(&step, "\xEF\xBB\xBF{\n  \"a\": 1, /* one */\n  \"list\": [1, 2,], // NOTE-0123\n  \"b\": 2,\n}\n", "added");
+    CHECK(runtime_change_is_on_disk(step.record) == RUNTIME_CHANGE_PRESENT);
+    reverse(&step, RUNTIME_CHANGE_REVERSED);
+    file_is(&step, commented, "added and restored");
+    fresh_file(&step, "commented-value", commented);
+    prepare(&step, "[\"a\"]", "2");
+    perform(&step);
+    reverse(&step, RUNTIME_CHANGE_REVERSED);
+    file_is(&step, commented, "changed and restored");
+}
+
+/** A comment may hold a key somebody took out of use, and the record is kept longer than the file. */
+static void the_record_holds_no_comment_that_stands_beside_the_member(void) {
+    two_step step;
+    const char *text = "{\n  \"a\": 1 // SECRET-0123\n}\n";
+    fresh_file(&step, "comment-record", text);
+    prepare(&step, "[\"b\"]", "2");
+    perform(&step);
+    file_is(&step, "{\n  \"a\": 1, // SECRET-0123\n  \"b\": 2\n}\n", "behind the comment");
+    char *record = cJSON_PrintUnformatted(step.record);
+    CHECK(record != NULL && strstr(record, "SECRET-0123") == NULL);
+    spisor_memory_release(record);
+    reverse(&step, RUNTIME_CHANGE_REVERSED);
+    file_is(&step, text, "the comment and no comma are back");
+}
+
+static void a_comment_written_meanwhile_survives_the_reverse(void) {
+    two_step step;
+    fresh_file(&step, "comment-later", original);
+    prepare(&step, "[\"m\",\"n\"]", "1");
+    perform(&step);
+    write_file(&step, "{\n  \"a\": 1.50,\n  \"m\": {\n    // mine\n    \"n\": 1\n  }\n}\n");
+    reverse(&step, RUNTIME_CHANGE_REVERSED);
+    file_is(&step, "{\n  \"a\": 1.50,\n  \"m\": {\n    // mine\n  }\n}\n", "the object with a comment stays");
+}
+
+static void expect_refused(const char *label, const char *text, const char *reason) {
+    two_step step;
+    runtime_change_note note = {""};
+    fresh_file(&step, label, text);
+    step.change = cJSON_CreateObject();
+    cJSON_AddStringToObject(step.change, "kind", "json-key");
+    cJSON_AddStringToObject(step.change, "file", step.file);
+    cJSON_AddItemToObject(step.change, "key", cJSON_Parse("[\"b\"]"));
+    cJSON_AddItemToObject(step.change, "value", cJSON_Parse("2"));
+    CHECK(runtime_change_prepare(step.change, NULL, &step.record, &note) == RUNTIME_CHANGE_REFUSED);
+    if (strstr(note.detail, reason) == NULL || strstr(note.detail, step.file) == NULL) {
+        check_text(note.detail, reason, label);
+    }
+    file_is(&step, text, label);
+    cJSON_Delete(step.change);
+}
+
+static void a_file_that_cannot_be_read_is_refused_by_its_reason(void) {
+    expect_refused("open-comment", "{\"a\": 1 /* open }", "a comment in the file is not closed; it was left unchanged");
+    expect_refused("lone-return", "{\"a\": 1 // x\r, \"c\": 2\n}", "a comment in the file holds a carriage return alone");
+    expect_refused("no-value", "{\"a\": nul, // x\n}", "the file is not a readable JSON object");
+    expect_refused("only-comma", "{,}", "the file is not a readable JSON object");
+    expect_refused("empty-list", "{\"a\": [,]}", "the file is not a readable JSON object");
+    expect_refused("two-commas", "{\"a\": [1,,]}", "the file is not a readable JSON object");
+    expect_refused("no-member-value", "{\"a\":,}", "the file is not a readable JSON object");
+    expect_refused("cut", "{\"a\": \"b", "the file is not a readable JSON object");
+    expect_refused("cut-escape", "{\"a\": \"b\\", "the file is not a readable JSON object");
+    expect_refused("only-a-comment", "// nothing\n", "the file is not a readable JSON object");
+    expect_refused("a-list", "[1, /* x */]", "the file is not a readable JSON object");
+}
+
 int main(void) {
+    a_file_with_every_kind_of_comment_is_edited_and_restored();
+    the_record_holds_no_comment_that_stands_beside_the_member();
+    a_comment_written_meanwhile_survives_the_reverse();
+    a_file_that_cannot_be_read_is_refused_by_its_reason();
     an_inverse_that_misses_the_pre_image_is_not_trusted();
     a_file_with_a_bom_and_a_comment_line_is_edited_and_restored();
     a_member_added_between_the_reads_survives_the_reverse();

@@ -39,15 +39,17 @@ json_style json_style_of(const char *text, json_span root, json_span object);
 /** Where an added member's bytes go, which decides what they carry besides the member itself. */
 typedef enum json_placement {
     JSON_PLACED_AFTER_MEMBER,
+    JSON_PLACED_AFTER_TRAILING_COMMA,
     JSON_PLACED_ALONE,
     JSON_PLACED_ABOVE_CLOSING_LINE
 } json_placement;
 
 /**
  * The bytes that add a member name holding value, freed; NULL when memory runs out. AFTER_MEMBER
- * bytes go after the last member's value, comma first. In an object with no member, ALONE bytes stand
+ * bytes go after the last member's value, comma first, and AFTER_TRAILING_COMMA bytes after its comma, with one at their
+ * end. In an object with no member, ALONE bytes stand
  * between its braces and, when multiline, bring the closing brace's line; ABOVE_CLOSING_LINE bytes go
- * before the line break already ending what is inside, so they bring only the member's own line.
+ * before a line break that is already there, so they bring only the member's own line.
  */
 char *json_style_member_text(const json_style *style, json_placement placement, const char *name,
                              const cJSON *value, size_t *length);

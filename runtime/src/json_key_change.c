@@ -9,10 +9,10 @@
 
 #include "directory_tree.h"
 #include "json_edit.h"
+#include "json_with_comments.h"
 #include "paths.h"
 #include "spisor/file.h"
 #include "spisor/javascript.h"
-#include "spisor/json_file.h"
 #include "spisor/path.h"
 #include "json_members.h"
 
@@ -122,19 +122,28 @@ static file_bytes read_bytes(const char *path) {
     return read;
 }
 
-/**
- * The JSON object the bytes hold, read as spisor_read_json_file reads a file; NULL when they hold none, with
- * *out_of_memory set when memory ran out finding out.
- */
-static cJSON *object_in(const file_bytes *bytes, int *out_of_memory) {
-    spisor_json_file_state state;
-    cJSON *root = spisor_parse_json_text((const uint8_t *)bytes->bytes, bytes->length, &state);
-    *out_of_memory = state == SPISOR_JSON_FILE_OUT_OF_MEMORY;
-    if (!cJSON_IsObject(root)) {
+/** The JSON object the bytes hold, comments and trailing commas read over; NULL with *state saying why it holds none. */
+static cJSON *object_in(const file_bytes *bytes, json_text_state *state) {
+    cJSON *root = json_read_with_comments(bytes->bytes, bytes->length, state);
+    if (root != NULL && !cJSON_IsObject(root)) {
         cJSON_Delete(root);
+        *state = JSON_TEXT_MALFORMED;
         return NULL;
     }
     return root;
+}
+
+/** Tells why the file at path was not read as an object. */
+static runtime_change_step refuse_unread(json_text_state state, const char *path, runtime_change_note *note) {
+    if (state == JSON_TEXT_OUT_OF_MEMORY) {
+        return runtime_change_out_of_memory(note);
+    }
+    return refuse(note,
+                  state == JSON_TEXT_COMMENT_IS_OPEN      ? "a comment in the file is not closed; it was left unchanged"
+                  : state == JSON_TEXT_COMMENT_IS_UNCLEAR ? "a comment in the file holds a carriage return alone, which some "
+                                                            "programs take for its end; it was left unchanged"
+                                                          : unreadable_object,
+                  path);
 }
 
 static int add_or_replace(cJSON *record, const char *member, cJSON *value) {
@@ -177,9 +186,17 @@ static int is_storable_text(const char *bytes, size_t length, int *out_of_memory
     return same;
 }
 
+/**
+ * @implNote What an added member replaces is a comment beside it, which may hold what a user took out of use, and removing
+ * the member brings it back as it was. So it is not recorded.
+ */
 static int set_replaced(cJSON *record, const file_bytes *before, const json_edit_splice *splice) {
     const char *replaced = before->bytes + splice->at;
+    int is_added = cJSON_GetObjectItemCaseSensitive(record, "createdFrom") != NULL;
     cJSON_DeleteItemFromObjectCaseSensitive(record, "replaced");
+    if (is_added && splice->replaced_length > 0) {
+        return 1;
+    }
     int out_of_memory;
     if (!is_storable_text(replaced, splice->replaced_length, &out_of_memory)) {
         return !out_of_memory;
@@ -282,13 +299,10 @@ static runtime_change_step record_edit(const cJSON *change, cJSON *root, const f
 
 static runtime_change_step prepare_existing(const cJSON *change, const file_bytes *before, cJSON **record,
                                             runtime_change_note *note) {
-    int out_of_memory_reading = 0;
-    cJSON *root = object_in(before, &out_of_memory_reading);
-    if (out_of_memory_reading) {
-        return runtime_change_out_of_memory(note);
-    }
+    json_text_state state;
+    cJSON *root = object_in(before, &state);
     if (root == NULL) {
-        return refuse(note, unreadable_object, runtime_json_text(change, "file"));
+        return refuse_unread(state, runtime_json_text(change, "file"), note);
     }
     const cJSON *current = value_at(root, key_of(change));
     runtime_change_step step = current != NULL && cJSON_Compare(current, value_of(change), 1)
@@ -349,13 +363,10 @@ static runtime_change_step perform_created(const cJSON *change, cJSON *record, r
 static runtime_change_step perform_edit(const cJSON *change, cJSON *record, const file_bytes *current,
                                         runtime_change_note *note) {
     const char *path = runtime_json_text(change, "file");
-    int out_of_memory_reading = 0;
-    cJSON *root = object_in(current, &out_of_memory_reading);
-    if (out_of_memory_reading) {
-        return runtime_change_out_of_memory(note);
-    }
+    json_text_state state;
+    cJSON *root = object_in(current, &state);
     if (root == NULL) {
-        return refuse(note, unreadable_object, path);
+        return refuse_unread(state, path, note);
     }
     json_edit_text edited = {NULL, 0, {0, 0, 0}};
     runtime_change_step step = describe_edit(change, root, current, record, &edited, note);
@@ -388,12 +399,14 @@ runtime_change_step runtime_json_key_perform(const cJSON *change, cJSON *record,
 }
 
 runtime_change_presence runtime_json_key_is_on_disk(const cJSON *record) {
-    spisor_json_file_state state;
-    cJSON *root = spisor_read_json_file(runtime_json_text(record, "file"), &state);
+    json_text_state state = JSON_TEXT_MALFORMED;
+    file_bytes bytes = read_bytes(runtime_json_text(record, "file"));
+    cJSON *root = bytes.bytes == NULL ? NULL : object_in(&bytes, &state);
     const cJSON *current = root == NULL ? NULL : value_at(root, key_of(record));
     int on_disk = current != NULL && cJSON_Compare(current, value_of(record), 1);
     cJSON_Delete(root);
-    if (state == SPISOR_JSON_FILE_OUT_OF_MEMORY) {
+    spisor_memory_release(bytes.bytes);
+    if (bytes.out_of_memory || state == JSON_TEXT_OUT_OF_MEMORY) {
         return RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY;
     }
     return on_disk ? RUNTIME_CHANGE_PRESENT : RUNTIME_CHANGE_ABSENT;
@@ -524,9 +537,9 @@ static runtime_change_reversal undo_member(const cJSON *record, const file_bytes
 
 static runtime_change_reversal reverse_drifted_file(const cJSON *record, const file_bytes *current,
                                                     runtime_change_note *note) {
-    int out_of_memory_reading = 0;
-    cJSON *root = object_in(current, &out_of_memory_reading);
-    if (out_of_memory_reading) {
+    json_text_state state;
+    cJSON *root = object_in(current, &state);
+    if (state == JSON_TEXT_OUT_OF_MEMORY) {
         write_note(note, "memory ran out");
         return RUNTIME_CHANGE_REVERSAL_OUT_OF_MEMORY;
     }

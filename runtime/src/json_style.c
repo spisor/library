@@ -76,16 +76,32 @@ static int first_member_of(const char *text, json_span object, json_member *memb
     return json_members_next(&walk, member) == 1;
 }
 
+/** Where the line of the first key begins, past the last line break between brace and key that is in no comment; 0 for none. */
+static size_t own_line_start(const char *text, json_span object, json_span key) {
+    size_t start = 0;
+    size_t index = object.start + 1;
+    while (index < key.start) {
+        size_t past = json_span_skip_comment(text, key.start, index);
+        if (past == index) {
+            past++;
+            start = text[index] == '\n' ? past : start;
+        }
+        index = past;
+    }
+    return start;
+}
+
 /** Whether the member's key starts its own line after the brace, with that line's indent and ending. */
 static int starts_own_line(const char *text, json_span object, json_span key, json_style *style) {
-    size_t start = key.start;
-    while (start > object.start + 1 && is_indent_byte(text[start - 1])) {
-        start--;
-    }
-    if (start <= object.start + 1 || text[start - 1] != '\n') {
+    size_t start = own_line_start(text, object, key);
+    if (start == 0) {
         return 0;
     }
-    style->indent_prefix = text_between(text, start, key.start);
+    size_t end = start;
+    while (is_indent_byte(text[end])) {
+        end++;
+    }
+    style->indent_prefix = text_between(text, start, end);
     style->newline = start >= 2 && text[start - 2] == '\r' ? "\r\n" : "\n";
     return 1;
 }
@@ -253,12 +269,15 @@ char *json_style_member_text(const json_style *style, json_placement placement, 
     }
     if (style->multiline) {
         append_line_break(&out, style);
-    } else if (placement == JSON_PLACED_AFTER_MEMBER) {
+    } else if (placement == JSON_PLACED_AFTER_MEMBER || placement == JSON_PLACED_AFTER_TRAILING_COMMA) {
         append_text(&out, style->gap);
     }
     append_key(&out, name);
     append_text(&out, style->separator);
     append_value(&out, style, value);
+    if (placement == JSON_PLACED_AFTER_TRAILING_COMMA) {
+        append(&out, ",", 1);
+    }
     if (style->multiline && placement == JSON_PLACED_ALONE) {
         append(&out, style->newline, strlen(style->newline));
         append_text(&out, style->closing);

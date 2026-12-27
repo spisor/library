@@ -69,6 +69,7 @@ if(WIN32)
 endif()
 
 runtime_test(json_edit_test $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test_with_allocator(json_comments_test spisor_allocator_counting $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(json_key_change_test $<TARGET_OBJECTS:runtime_secret_store>)
 
 runtime_test(registry_test $<TARGET_OBJECTS:runtime_secret_store>)
