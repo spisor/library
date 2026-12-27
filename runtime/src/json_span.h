@@ -24,12 +24,21 @@ typedef struct json_members {
 } json_members;
 
 /**
- * Where the next token starts at or after at: past JSON whitespace, a leading UTF-8 BOM, and
- * whole-line // comments.
- *
- * @implNote The scanner only reads text spisor_read_json_file already parsed, which strips a // comment
- * only when it is alone on its line, so a // met where whitespace may stand always runs to its line end.
+ * @file
+ * Where the tokens of a JSON text stand that may hold comments and a comma after the last member or element. It checks how
+ * a text is put together, not what its numbers and words are, so a text is read first (json_with_comments.h).
  */
+
+/**
+ * Just past the comment that starts at at, a line comment ending before its line break; at itself when none starts there
+ * or it is not closed.
+ *
+ * @implNote A carriage return alone ends a line comment for some readers and not for others, so a comment that holds one is
+ * none, and the text is refused rather than read one way.
+ */
+size_t json_span_skip_comment(const char *text, size_t length, size_t at);
+
+/** Where the next token starts at or after at: past JSON whitespace, a leading UTF-8 BOM, and comments. */
 size_t json_span_skip_space(const char *text, size_t length, size_t at);
 
 /** The span of the value starting at or after at, past whitespace; 0 when the text there is malformed. */
