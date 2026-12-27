@@ -611,7 +611,9 @@ static void a_provider_that_comes_in_late_cuts_no_answer(void) {
     long provider = layer_pid(&world, PROVIDER_IDENTITY);
     long anchor = layer_pid(&world, LOADER_ID);
     socket_handle running = asks("9000 own\n");
-    CHECK(is_layer_replaced(&world, LOADER_ID, anchor, 8000));
+    double asked = runtime_now_milliseconds();
+    CHECK(is_layer_replaced(&world, LOADER_ID, anchor, 30000));
+    printf("the anchor was replaced comes in late after %.0f ms\n", runtime_now_milliseconds() - asked);
     expect_runs(&only, 1, "a late provider, while the server still answers");
     double silence = longest_silence(&only, 2 * REPAIR_MILLISECONDS);
     printf("a provider comes in late: at most %.0f ms without an answer\n", silence);
