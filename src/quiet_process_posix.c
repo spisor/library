@@ -109,7 +109,7 @@ static int add_output(posix_spawn_file_actions_t *actions, int descriptor, const
 }
 
 static int add_directory(posix_spawn_file_actions_t *actions, const char *directory) {
-    return directory == NULL ? 0 : posix_spawn_file_actions_addchdir_np(actions, directory);
+    return directory == NULL ? 0 : spisor_spawn_in(actions, directory);
 }
 
 /**
