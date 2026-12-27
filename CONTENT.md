@@ -397,6 +397,8 @@ so, it goes on starting, uncounted, and joins once it is ready, which the window
 waited for at once, and one that waits for another is late with it, but is not held to have ended when that one did; when
 it can do without that one it is started again without it after 20 seconds. A
 provider that needs 12 seconds is there after about 15, as the front door in use leaves within 5 once it is replaced.
+A sleep of the machine does not count for a layer a window already waits for; a window opened after it counts from the
+layer's start.
 The window says so too when it only waits for a pause: a connection stays open for some seconds after an answer (6 between
 Claude Code and Node's server), so a turn that asks more often than that lets nothing in.
 That a layer is there is only said once the front door that serves reached it. When the front door could not be started

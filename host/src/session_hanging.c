@@ -45,10 +45,22 @@ static double known_for(const launch_session *session, const char *trouble, cons
     return isnan(met) ? 0 : now - met;
 }
 
-/** @implNote Where the clock was set back the process starts in a time to come, so its time counts from then on. */
+/**
+ * How long the layer last seen as look has been starting while the machine was awake, as far as this launch can tell.
+ *
+ * @implNote Its record tells its start on the wall clock, which goes on while the machine sleeps and may be set back. So
+ * its age is taken from that once, 0 for a start to come or unknown, and grows from then on with the time awake.
+ */
 static double starting_for(const launch_session *session, const runtime_layer_look *look) {
-    double age = runtime_now_milliseconds() - look->since;
-    return age >= 0 ? age : known_for(session, "no age", look);
+    char name[128];
+    double now = runtime_clock_milliseconds();
+    snprintf(name, sizeof name, "starting %.0f %.17g %.17g", host_process_of(look), look->started, look->since);
+    double began = runtime_number_or_nan(session->met, name);
+    if (isnan(began)) {
+        began = now - fmax(0, runtime_now_milliseconds() - look->since);
+        (void)cJSON_AddNumberToObject(session->met, name, began);
+    }
+    return now - began;
 }
 
 int host_outlives_end(const launch_session *session, const runtime_layer_look *look) {
