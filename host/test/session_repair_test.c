@@ -56,6 +56,10 @@
 #define HUNG_ALLOWANCE 15000
 /** Longer than the stamp of a layer that was ready with a hurried runtime holds. */
 #define UNHEARD_MILLISECONDS 9000
+/** Longer than the stamp of any layer holds, and far shorter than one may take to start. */
+#define UNHEARD_START_MILLISECONDS 20000
+/** Time for a second window to meet a front door that starts, within what both wait for it. */
+#define LONG_START "4000"
 /** The pauses before the third and the fourth start of a layer, 2 and 8 seconds, hurried. */
 #define PAUSES_MILLISECONDS 4000
 /** Longer than windows take to end a front door they do not hear, from when it was ready. */
@@ -978,6 +982,39 @@ static void a_later_launch_ends_a_front_door_that_hung_alone(const char *label, 
     printf("%s: the next window opened after %.0f ms\n", label, windows[1].started_after);
     expect_no_hung_process(&world, CONSUMER, label);
     close_window(&world, &windows[1]);
+    end_world(&world);
+}
+
+/** Has the front door that is still starting seem to have started longer ago than a stamp counts. */
+static void have_started_long_ago(const host_world *world) {
+    static const char file[] = "processes/" LOADER_ID ".json";
+    cJSON *record = json_in(world->base.state, file);
+    cJSON *time = cJSON_GetObjectItemCaseSensitive(record, "aliveAt");
+    CHECK(time != NULL && cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(record, "checkMilliseconds")));
+    (void)cJSON_SetNumberValue(time, runtime_now_milliseconds() - UNHEARD_START_MILLISECONDS);
+    char *text = cJSON_PrintUnformatted(record);
+    write_in(world->base.state, file, text);
+    cJSON_free(text);
+    cJSON_Delete(record);
+}
+
+/** Its stamp is as old as its start until it is ready, so it is no sign that a front door still starting is gone. */
+static void a_window_opened_while_the_front_door_starts_for_long_shares_it(void) {
+    host_world world;
+    window windows[2];
+    install_session_world_requiring(&world, "long-start", ONLY_CONSUMER);
+    tell_plugin(&world, CONSUMER, "slow", LONG_START);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &windows[0], "one");
+    long front = await_holders(&world, LOADER_ID, 1);
+    have_started_long_ago(&world);
+    start_window(&world, &windows[1], "two");
+    CHECK(has_application(&world, &windows[0], since) && has_application(&world, &windows[1], since));
+    CHECK(layer_pid(&world, LOADER_ID) == front);
+    CHECK(starts_of(&world, CONSUMER) == 1);
+    CHECK(is_reachable());
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
     end_world(&world);
 }
 
@@ -3608,6 +3645,7 @@ int main(int count, char **arguments) {
     if (only != NULL && strcmp(only, "hung") == 0) {
         a_later_launch_ends_a_front_door_that_hung_alone("hung-alone", 0);
         a_later_launch_ends_a_front_door_that_hung_alone("hung-alone-long", 16000);
+        a_window_opened_while_the_front_door_starts_for_long_shares_it();
         a_hanging_provider_is_ended_though_the_clock_was_set_back();
         a_provider_that_hangs_once_ready_goes_with_the_last_window();
         a_provider_that_takes_long_to_leave_saves_its_state();

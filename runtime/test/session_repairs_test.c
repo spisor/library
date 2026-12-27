@@ -19,6 +19,7 @@
 #include "layer_look.h"
 #include "process_alive.h"
 #include "processes_ready.h"
+#include "run_records.h"
 #include "scratch_directory.h"
 #include "session_layers.h"
 #include "session_repairs.h"
@@ -368,6 +369,27 @@ static void a_layer_nobody_names_is_leaving(void) {
     expect_left(started - 1, NULL, LAYER_ENDED, 0, 1, "one whose id another process got");
 }
 
+/** Its stamp is as old as its start until its first turn, and it is ended as silent if that is all that counts. */
+static void a_layer_that_just_said_it_is_ready_runs(void) {
+    static const char state[] = UNREAD_FOLDER;
+    double own = (double)current_process_id();
+    double now = floor(runtime_now_milliseconds());
+    const double published[3] = {now, now - 3 * RUNTIME_DEFAULT_CHECK_MILLISECONDS - 1, now + 3600000};
+    const runtime_layer_life expected[3] = {LAYER_READY, LAYER_SILENT, LAYER_SILENT};
+    for (int index = 0; index < 3; index++) {
+        char text[256];
+        runtime_layer_look look;
+        start_unheard_layer(state, UNREAD_FOLDER "/processes/layer.json");
+        snprintf(text, sizeof text, "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAt\":%.0f}", own,
+                 runtime_process_start(own), published[index]);
+        CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.ready.json", (const uint8_t *)text, strlen(text)) == SPISOR_OK);
+        CHECK(runtime_look_at_layer(state, "layer", &look));
+        CHECK(look.life == expected[index]);
+        runtime_end_look(&look);
+    }
+    runtime_remove_tree(state);
+}
+
 /** Who started it noted its start, by which it is known all the same. */
 static void a_layer_whose_record_cannot_be_read_is_known_by_its_start(void) {
     static const char state[] = UNREAD_FOLDER;
@@ -432,6 +454,7 @@ int main(void) {
     a_window_is_noted_only_with_its_start();
     a_layer_is_known_by_its_start_while_it_writes_its_first_record(runtime_now_milliseconds());
     a_layer_is_known_by_its_start_while_it_writes_its_first_record(1);
+    a_layer_that_just_said_it_is_ready_runs();
     a_layer_whose_record_cannot_be_read_is_known_by_its_start();
     a_layer_nobody_names_is_leaving();
     a_broken_record_is_not_waited_for();

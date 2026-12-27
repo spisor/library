@@ -222,7 +222,7 @@ target_include_directories(runtime_updates PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_updates PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_updates)
 
-set(runtime_processes_sources src/holders.c src/holders_lock.c src/process_start.c src/processes.c
+set(runtime_processes_sources src/holders.c src/holders_lock.c src/host_life.c src/process_start.c src/processes.c
     src/processes_hold.c src/processes_ready.c src/processes_runs.c src/layer_look.c src/session_layers.c src/session_entry.c src/session_repairs.c)
 if(WIN32)
     list(APPEND runtime_processes_sources src/session_endpoint_windows.c)

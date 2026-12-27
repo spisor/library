@@ -9,6 +9,7 @@
 
 #include "alive_stamp.h"
 #include "file_times.h"
+#include "host_life.h"
 #include "json_members.h"
 #include "opening_stop.h"
 #include "pause.h"
@@ -24,7 +25,7 @@
 #define LOCK_MILLISECONDS 1000
 #define LONGEST_ENDING_MILLISECONDS 60000
 /** How many times as long as a window waits for a layer that layer may take before it is ended. */
-#define WAITS_BEFORE_STUCK 6
+#define WAITS_BEFORE_STUCK (RUNTIME_LONGEST_START_MILLISECONDS / HOST_READY_TIMEOUT_MILLISECONDS)
 /** The same for one that waits for it: not at the first, as one that starts later is not connected to it any more. */
 #define WAITS_BEFORE_OVERDUE 2
 #define LEAVING_POLL_MILLISECONDS 25

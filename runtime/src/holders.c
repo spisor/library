@@ -36,11 +36,6 @@ void runtime_free_holders(runtime_holders_record *record) {
     *record = runtime_no_holders();
 }
 
-int runtime_is_recorded_host_running(const runtime_holders_record *record, double now) {
-    return runtime_is_stamp_fresh(record->pid, record->alive_at, record->check_milliseconds, now) &&
-           (!(record->process_start > 0) || runtime_is_process(record->pid, record->process_start));
-}
-
 char *runtime_processes_folder(const char *state) {
     const char *segments[2] = {state, RUNTIME_PROCESSES_FOLDER};
     return runtime_joined_segments(segments, 2);

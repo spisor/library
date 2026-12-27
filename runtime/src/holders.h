@@ -30,9 +30,6 @@ runtime_holders_record runtime_no_holders(void);
 
 void runtime_free_holders(runtime_holders_record *record);
 
-/** Whether the process record names runs, by its stamp and, where its start is known, not another under its id. */
-int runtime_is_recorded_host_running(const runtime_holders_record *record, double now);
-
 /**
  * state/processes/<host_id> and extension, freed; NULL with *problem set (freed)
  * when host_id is no plain file name, or with *problem NULL when memory runs out.

@@ -21,6 +21,7 @@
 #include "pause.h"
 #include "prepared_undo.h"
 #include "process_alive.h"
+#include "processes.h"
 #include "processes_holders.h"
 #include "spisor/status.h"
 #include "spisor/file.h"
@@ -101,6 +102,18 @@ static spisor_status write_record(const char *state, const char *path, const cJS
     return status;
 }
 
+/**
+ * Stamps the holders of a host about to say that it is ready.
+ *
+ * @implNote Before it says so, as from then on it is judged by its stamp, which is as old as its start until its first
+ * turn. One that could not be written keeps no host from being ready.
+ */
+static void stamp_when_ready(const runtime_processes_publication *publication) {
+    if (publication->refused == NULL && !publication->planned) {
+        runtime_processes_say_running(publication->state, publication->host_id, publication->pid);
+    }
+}
+
 int runtime_processes_ready(const runtime_processes_publication *publication, cJSON **refusal) {
     cJSON *record = record_of(publication);
     char *path = record == NULL ? NULL : ready_path(publication->state, publication->host_id);
@@ -108,6 +121,9 @@ int runtime_processes_ready(const runtime_processes_publication *publication, cJ
         spisor_memory_release(path);
         cJSON_Delete(record);
         return 0;
+    }
+    if (path != NULL) {
+        stamp_when_ready(publication);
     }
     spisor_status written = path == NULL ? SPISOR_OUT_OF_MEMORY : write_record(publication->state, path, record);
     *refusal = written == SPISOR_REFUSED ? runtime_processes_state_refusal("the ready record", path) : NULL;

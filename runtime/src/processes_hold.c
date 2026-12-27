@@ -2,16 +2,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "alive_stamp.h"
 #include "allocation.h"
 #include "refusal_json.h"
 #include "catalog_answer.h"
 #include "file_times.h"
+#include "host_life.h"
 #include "paths.h"
 #include "process_start.h"
 #include "json_service.h"
 #include "processes.h"
 #include "processes_holders.h"
+#include "session_layers.h"
 #include "spisor/path.h"
 
 #define START_FIX                                                                                                     \
@@ -28,8 +29,13 @@ static runtime_detached_start start_of(const runtime_processes_hold_request *req
     return start;
 }
 
-static int is_host_running(const runtime_holders_record *record) {
-    return runtime_is_recorded_host_running(record, runtime_now_milliseconds());
+/** Whether the process record names for host_id runs: 1, 0, or -1 when memory runs out. */
+static int is_host_running(const char *state, const char *host_id, const runtime_holders_record *record) {
+    int out_of_memory = 0;
+    cJSON *published = runtime_read_ready_record(state, host_id, &out_of_memory);
+    int running = out_of_memory ? -1 : runtime_is_host_running(record, published, runtime_now_milliseconds());
+    cJSON_Delete(published);
+    return running;
 }
 
 static cJSON *held_answer(double pid, int started, int outside_job) {
@@ -122,10 +128,11 @@ static cJSON *start_host(const runtime_processes_hold_request *request, const ch
 static cJSON *hold_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
     const runtime_processes_hold_request *request = context;
     runtime_keep_live_holders(record, request->holder);
-    if (!runtime_add_holder(record, request->holder)) {
+    int running = is_host_running(request->state, request->host_id, record);
+    if (running < 0 || !runtime_add_holder(record, request->holder)) {
         return NULL;
     }
-    if (!is_host_running(record) || record->pid == request->replaced) {
+    if (!running || record->pid == request->replaced) {
         return start_host(request, path, record, refusal);
     }
     return runtime_processes_write_answered(path, record, held_answer(record->pid, 0, 1), refusal);
@@ -141,14 +148,22 @@ cJSON *runtime_processes_hold(const runtime_processes_hold_request *request, cJS
                                           request, refusal);
 }
 
-/** The join of holder: {pid} of the process it now holds, or {} when none runs. */
+/** Who joins which host. */
+typedef struct join_request {
+    const char *state;
+    const char *host_id;
+    double holder;
+} join_request;
+
+/** The join of a request's holder: {pid} of the process it now holds, or {} when none runs. */
 static cJSON *join_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
-    const double *holder = context;
-    if (!is_host_running(record)) {
-        return cJSON_CreateObject();
+    const join_request *request = context;
+    int running = is_host_running(request->state, request->host_id, record);
+    if (running <= 0) {
+        return running < 0 ? NULL : cJSON_CreateObject();
     }
-    runtime_keep_live_holders(record, *holder);
-    if (!runtime_add_holder(record, *holder)) {
+    runtime_keep_live_holders(record, request->holder);
+    if (!runtime_add_holder(record, request->holder)) {
         return NULL;
     }
     return runtime_processes_write_answered(path, record, held_answer(record->pid, 0, 1), refusal);
@@ -156,9 +171,10 @@ static cJSON *join_step(const void *context, const char *path, runtime_holders_r
 
 int runtime_processes_join(const char *state, const char *host_id, double holder, double *pid, int *out_of_memory,
                            cJSON **refusal) {
+    join_request request = {state, host_id, holder};
     *refusal = NULL;
     cJSON *joined =
-        runtime_processes_with_holders(state, host_id, runtime_now_milliseconds(), join_step, &holder, refusal);
+        runtime_processes_with_holders(state, host_id, runtime_now_milliseconds(), join_step, &request, refusal);
     const cJSON *running = cJSON_GetObjectItemCaseSensitive(joined, "pid");
     int found = cJSON_IsNumber(running);
     *pid = found ? running->valuedouble : 0;

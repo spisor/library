@@ -15,11 +15,13 @@
 #include "file_times.h"
 #include "holders.h"
 #include "holders_lock.h"
+#include "host_life.h"
 #include "known_process.h"
 #include "process_alive.h"
 #include "processes.h"
 #include "processes_call.h"
 #include "processes_holders.h"
+#include "processes_ready.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "pause.h"
@@ -47,6 +49,8 @@
 #define FIXTURE RUNTIME_BACKGROUND_FIXTURE_PATH
 #define DAY_MILLISECONDS 86400000.0
 #define LOCK_TURNS 600
+/** Longer than a stamp counts and far shorter than a start may take. */
+#define LONG_UNHEARD 20000.0
 
 static char state[1024];
 static double detached[64];
@@ -1396,6 +1400,104 @@ static double joined_pid(double holder) {
     return pid;
 }
 
+/** Records a sleeper as the host, started and stamped that long ago and with no turn since. */
+static child_process start_long_starting(double ago) {
+    char text[256];
+    child_process running = start_sleeper();
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"aliveAt\":%.0f,\"checkMilliseconds\":null,\"holders\":[],"
+             "\"holderStarts\":[]}\n",
+             (double)running.pid, runtime_process_start((double)running.pid), floor(runtime_now_milliseconds() - ago));
+    write_text("processes/" HOST ".json", text);
+    return running;
+}
+
+static void publish_as(double pid, double ago, const char *planned) {
+    char text[256];
+    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAt\":%.0f%s}\n", pid,
+             runtime_process_start(pid), floor(runtime_now_milliseconds() - ago), planned);
+    write_text("processes/" HOST ".ready.json", text);
+}
+
+static void end_long_starting(child_process *running) {
+    kill_child(running);
+    release_child(running);
+    finish_case();
+}
+
+/** Whoever holds, joins or was replaced meanwhile finds the process that runs, and none starts another. */
+static void expect_taken_for_running(const child_process *running, const char *label) {
+    int before = check_failures;
+    double pid = (double)running->pid;
+    CHECK(joined_pid(self_pid()) == pid);
+    expect_kept(pid);
+    catalog_answer pruned = prune(self_pid(), runtime_now_milliseconds());
+    CHECK(answered_flag(&pruned, "exit") == 1);
+    cJSON_Delete(pruned.tree);
+    if (check_failures > before) {
+        fprintf(stderr, "%s was not taken for running\n", label);
+    }
+}
+
+static void a_host_that_starts_for_long_is_no_second_time_started(void) {
+    fresh_state("long-starting");
+    child_process running = start_long_starting(LONG_UNHEARD);
+    expect_taken_for_running(&running, "one without a record");
+    publish_as((double)running.pid, LONG_UNHEARD, ",\"planned\":true");
+    expect_taken_for_running(&running, "one that planned its run");
+    end_long_starting(&running);
+}
+
+static void a_host_that_hangs_in_its_start_is_started_again(void) {
+    fresh_state("hung-starting");
+    child_process running = start_long_starting(RUNTIME_LONGEST_START_MILLISECONDS + 1000);
+    CHECK(joined_pid(self_pid()) == 0);
+    CHECK(hold_starting(sleep_start()) != (double)running.pid);
+    end_long_starting(&running);
+}
+
+/** Its stamp is as old as its start until its first turn, which it has only after it said that it is ready. */
+static void a_host_that_just_said_it_is_ready_is_no_second_time_started(void) {
+    fresh_state("just-ready");
+    child_process running = start_long_starting(LONG_UNHEARD);
+    publish_as((double)running.pid, 0, "");
+    expect_taken_for_running(&running, "one that just became ready");
+    end_long_starting(&running);
+}
+
+static void a_ready_record_counts_only_for_its_process_and_its_time(void) {
+    static const double agos[] = {LONG_UNHEARD, -3600000};
+    for (int index = 0; index < 2; index++) {
+        fresh_state("not-ready-lately");
+        child_process running = start_long_starting(LONG_UNHEARD);
+        publish_as((double)running.pid, agos[index], "");
+        CHECK(joined_pid(self_pid()) == 0);
+        end_long_starting(&running);
+    }
+    fresh_state("ready-by-another");
+    child_process running = start_long_starting(RUNTIME_LONGEST_START_MILLISECONDS + 1000);
+    publish_as(self_pid(), 0, "");
+    CHECK(joined_pid(self_pid()) == 0);
+    end_long_starting(&running);
+}
+
+static void a_host_is_stamped_as_it_says_it_is_ready(void) {
+    static const int stamps[] = {1, 0, 0};
+    for (int index = 0; index < 3; index++) {
+        fresh_state("stamped-ready");
+        child_process running = start_long_starting(LONG_UNHEARD);
+        double before = floor(runtime_now_milliseconds());
+        runtime_processes_publication publication = {
+            state, HOST, index == 1 ? self_pid() : (double)running.pid, NULL, NULL, NULL, index == 2, NULL, NULL, 0, 0};
+        cJSON *refusal = NULL;
+        CHECK(runtime_processes_ready(&publication, &refusal) && refusal == NULL);
+        runtime_holders_record record = read_record();
+        CHECK(record.pid == (double)running.pid && (record.alive_at >= before) == stamps[index]);
+        runtime_free_holders(&record);
+        end_long_starting(&running);
+    }
+}
+
 /** A launch joins what lives before it decides what to start, so a join starts nothing and holds nothing that ended. */
 static void it_joins_a_host_that_runs_and_no_other(void) {
     fresh_state("join");
@@ -1484,6 +1586,11 @@ int main(void) {
 #endif
     it_starts_a_new_process_when_the_recorded_one_is_dead();
     it_starts_a_fresh_host_when_the_recorded_pid_is_alive_but_its_stamp_is_stale();
+    a_host_that_starts_for_long_is_no_second_time_started();
+    a_host_that_hangs_in_its_start_is_started_again();
+    a_host_that_just_said_it_is_ready_is_no_second_time_started();
+    a_ready_record_counts_only_for_its_process_and_its_time();
+    a_host_is_stamped_as_it_says_it_is_ready();
     it_keeps_a_host_whose_stamp_is_fresh();
     it_holds_once_however_often_the_same_holder_asks();
     a_process_that_ended_and_was_never_reaped_is_not_alive();
