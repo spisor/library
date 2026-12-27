@@ -23,7 +23,7 @@ char *runtime_pages_words_of_news(const cJSON *news, const char *said, uint32_t 
 
 /**
  * Keeps news for the pages of host_id that are opened next, but for what went as the user said. OK, also when there is
- * nothing to keep; REFUSED when it cannot be written; OUT_OF_MEMORY.
+ * nothing to keep or the host was removed meanwhile, whose folder is not to come back; REFUSED when it cannot be written; OUT_OF_MEMORY.
  */
 spisor_status runtime_pages_keep_untold(const char *state, const char *host_id, const cJSON *news);
 

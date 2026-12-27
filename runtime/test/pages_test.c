@@ -791,6 +791,20 @@ static void what_a_newer_version_left_to_tell_is_let_be(void) {
     close_world(world);
 }
 
+static void nothing_is_left_to_tell_of_a_host_that_was_removed(void) {
+    pages_world *world = open_world("pages-kept-removed");
+    spisor_lock *held = hang_and_hold_the_places(world);
+    char *registration = runtime_joined(state, "hosts/" LOADER ".json");
+    char *folder = runtime_joined(state, "hosts/" LOADER);
+    CHECK(runtime_remove_tree(registration) == SPISOR_OK && runtime_remove_tree(folder) == SPISOR_OK);
+    close_pages_of(world);
+    spisor_unlock(held);
+    CHECK(runtime_probe_entry(folder) == RUNTIME_ENTRY_MISSING);
+    spisor_memory_release(folder);
+    spisor_memory_release(registration);
+    finish_pages_world();
+}
+
 static void a_save_that_closing_gave_up_is_told_when_the_pages_are_opened_again(void) {
     spisor_lock *held = NULL;
     pages_world *world = open_a_held_save("pages-save-given-up", &held);
@@ -986,6 +1000,7 @@ int main(void) {
     what_stayed_after_an_action_is_told_once_when_the_pages_are_opened_again();
     what_nobody_saw_is_told_by_the_pages_after();
     what_a_newer_version_left_to_tell_is_let_be();
+    nothing_is_left_to_tell_of_a_host_that_was_removed();
     a_save_that_closing_gave_up_is_told_when_the_pages_are_opened_again();
     refuses_an_argument_out_of_shape();
     a_program_asks_on_a_page_of_its_own();

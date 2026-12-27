@@ -12,6 +12,7 @@
 #include "kept_format.h"
 #include "node_json_file.h"
 #include "random_value.h"
+#include "registry.h"
 #include "spisor/allocation.h"
 #include "spisor/file.h"
 #include "spisor/lock.h"
@@ -109,13 +110,28 @@ static spisor_status write_new(const char *folder, const char *text) {
     return status;
 }
 
+/** OK while host_id is registered, NONE once it was removed; OUT_OF_MEMORY. */
+static spisor_status look_for_host(const char *state, const char *host_id) {
+    cJSON *registration = NULL;
+    const runtime_registry_answer answer = runtime_registry_load(state, host_id, &registration);
+    cJSON_Delete(registration);
+    return answer == RUNTIME_REGISTRY_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY
+           : answer == RUNTIME_REGISTRY_ABSENT      ? SPISOR_NONE
+                                                    : SPISOR_OK;
+}
+
 spisor_status runtime_pages_keep_untold(const char *state, const char *host_id, const cJSON *news) {
     cJSON *file = file_of(news);
     if (file != NULL && cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(file, "news")) == 0) {
         cJSON_Delete(file);
         return SPISOR_OK;
     }
-    char *text = file == NULL ? NULL : cJSON_PrintUnformatted(file);
+    const spisor_status host = file == NULL ? SPISOR_OUT_OF_MEMORY : look_for_host(state, host_id);
+    if (host != SPISOR_OK) {
+        cJSON_Delete(file);
+        return host == SPISOR_NONE ? SPISOR_OK : host;
+    }
+    char *text = cJSON_PrintUnformatted(file);
     char *folder = text == NULL ? NULL : folder_of(state, host_id);
     spisor_status status = folder == NULL ? SPISOR_OUT_OF_MEMORY : write_new(folder, text);
     spisor_memory_release(folder);
