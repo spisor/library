@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "allocation_failure.h"
 #include "check.h"
 #include "cli/answer.h"
 #include "cli/text_width.h"
@@ -147,13 +148,19 @@ static void json_is_asked_for_wherever_the_option_stands_before_the_end_of_optio
 
 static void a_table_that_ran_out_of_memory_anywhere_is_never_drawn_in_part(size_t width) {
     int ran_whole = 0;
+    spisor_memory_fail_at(0);
+    cli_table whole;
+    start_orchard_table(&whole);
+    spisor_memory_release(cli_drawn_table(&whole, width, 1));
+    uint64_t allocations = spisor_memory_attempts();
+    cli_free_table(&whole);
     for (uint64_t attempt = 1; !ran_whole; attempt++) {
         int64_t before = spisor_memory_live_blocks();
         spisor_memory_fail_at(attempt);
         cli_table table;
         start_orchard_table(&table);
         char *drawn = cli_drawn_table(&table, width, 1);
-        ran_whole = !spisor_memory_failed();
+        ran_whole = ends_failure_loop("a table", attempt, allocations, spisor_memory_failed());
         spisor_memory_fail_at(0);
         CHECK(ran_whole == (drawn != NULL));
         spisor_memory_release(drawn);

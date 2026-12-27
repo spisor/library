@@ -1,10 +1,14 @@
 # spisor_add_failure_parts(<name> <program> <count> [<word>...]) registers `program <word>... part <k> <count>` for each k as
 # the test <name>_<k>_of_<count>, for a program that fails every allocation in turn and takes too long as one test. The
-# parts run side by side, so what a part writes lies under its process id. test/allocation_failure.h reads the arguments.
+# parts run side by side, so what a part writes lies under its process id. The program's source says what each part runs
+# and refuses another count; test/allocation_failure.h reads the arguments.
 
 include_guard(GLOBAL)
 
 function(spisor_add_failure_parts name program count)
+    if(NOT count MATCHES "^([2-9]|[1-9][0-9]+)$")
+        message(FATAL_ERROR "${name} is to run in \"${count}\" parts, which is no number from 2 on")
+    endif()
     foreach(part RANGE 1 ${count})
         set(test ${name}_${part}_of_${count})
         add_test(NAME ${test} COMMAND ${program} ${ARGN} part ${part} ${count})

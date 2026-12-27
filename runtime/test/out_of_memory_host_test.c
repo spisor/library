@@ -157,7 +157,7 @@ static int fail_once(const start_case *each, const clean_run *clean, uint64_t at
     printed[0] = '\0';
     fail_allocation(failure_mode, attempt);
     status = run_start(each);
-    *ran_whole = !spisor_memory_failed();
+    *ran_whole = ends_failure_loop(each->label, attempt, clean->allocations, spisor_memory_failed());
     spisor_memory_fail_at(0);
     kept = kept_nothing(each, attempt, baseline);
     if (kept && (status != SPISOR_OUT_OF_MEMORY || *ran_whole) &&
@@ -374,7 +374,8 @@ static void every_progress_failure_in_mode(const progress_case *each) {
     char expected[32];
     uint64_t allocations = 0;
     uint64_t attempt = 1;
-    uint64_t ignored = 0;
+    uint64_t made = 0;
+    int ran_whole = 0;
     int failed = 0;
     printed[0] = '\0';
     run_progress(each, 0, &failed, &allocations);
@@ -384,10 +385,11 @@ static void every_progress_failure_in_mode(const progress_case *each) {
         fprintf(stderr, "%s: a clean run answered \"%s\"\n", each->label, clean);
         check_failures++;
     }
-    for (; check_failures == 0 && attempt <= allocations; attempt++) {
+    for (; check_failures == 0 && !ran_whole; attempt++) {
         int64_t baseline = spisor_memory_live_blocks();
         printed[0] = '\0';
-        run_progress(each, attempt, &failed, &ignored);
+        run_progress(each, attempt, &failed, &made);
+        ran_whole = ends_failure_loop(each->label, attempt, allocations, made >= attempt);
         if (!progress_failure_kept_nothing(each, clean, attempt, baseline, failed)) {
             check_failures++;
         }
@@ -454,16 +456,18 @@ static void run_importer(const start_case *each, uint64_t attempt, int *failed, 
 static void every_importer_progress_failure(const start_case *each) {
     char clean[PRINT_CAPACITY];
     uint64_t allocations = 0;
-    uint64_t ignored = 0;
+    uint64_t made = 0;
+    int ran_whole = 0;
     int failed = 0;
     printed[0] = '\0';
     run_importer(each, 0, &failed, &allocations);
     snprintf(clean, sizeof clean, "%s", printed);
     CHECK(!failed && strstr(clean, "finds no provider of") != NULL);
-    for (uint64_t attempt = 1; check_failures == 0 && attempt <= allocations; attempt++) {
+    for (uint64_t attempt = 1; check_failures == 0 && !ran_whole; attempt++) {
         int64_t baseline = spisor_memory_live_blocks();
         printed[0] = '\0';
-        run_importer(each, attempt, &failed, &ignored);
+        run_importer(each, attempt, &failed, &made);
+        ran_whole = ends_failure_loop(each->label, attempt, allocations, made >= attempt);
         if (spisor_memory_live_blocks() != baseline || (!failed && strcmp(printed, clean) != 0)) {
             fprintf(stderr, "%s, its progress: failing allocation %llu left %lld blocks and answered \"%s\"\n",
                     each->label, (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline),

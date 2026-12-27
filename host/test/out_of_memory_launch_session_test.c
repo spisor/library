@@ -174,13 +174,18 @@ static void every_failure_of(const char *label, const host_context *context, con
                              exporter_fate fate, int expected) {
     runtime_session_place place = {state, FRONT, "c", context->environment};
     uint64_t attempt = 0;
+    uint64_t allocations = 0;
     int ran_whole = 0;
     while (check_failures == 0 && !ran_whole) {
         remove_wire();
         lay_session(&place, fate);
         int64_t baseline = spisor_memory_live_blocks();
         int answered = run_launch(context, starts, layers, fate, attempt);
-        ran_whole = attempt > 0 && !spisor_memory_failed();
+        if (attempt == 0) {
+            allocations = spisor_memory_attempts();
+        } else {
+            ran_whole = ends_failure_loop(label, attempt, allocations, spisor_memory_failed());
+        }
         spisor_memory_fail_at(0);
         if (spisor_memory_live_blocks() != baseline || (answered != expected && (attempt == 0 || answered != -1))) {
             fprintf(stderr, "%s: failing allocation %llu answered %d and left %lld blocks\n", label,

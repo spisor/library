@@ -1088,16 +1088,28 @@ static int answered_as_required(const failure_case *each, uint64_t attempt, spis
     return 1;
 }
 
-/**
- * Fails the operation's allocations one at a time until it runs whole, checking each failure as the file says and
- * as the case adds.
- */
 /** The failures a run checks, from the third and fourth arguments; a last of 0 checks until the case runs whole. */
 static uint64_t first_attempt = 1;
 static uint64_t last_attempt = 0;
 
+/** How many allocations the case makes when none fails. */
+static uint64_t clean_allocations(const failure_case *each) {
+    fresh_files();
+    if (each->prepare != NULL) {
+        each->prepare();
+    }
+    spisor_memory_fail_at(0);
+    CHECK(each->run() == SPISOR_OK);
+    return spisor_memory_attempts();
+}
+
+/**
+ * Fails the operation's allocations one at a time until it runs whole, checking each failure as the file says and
+ * as the case adds.
+ */
 static void every_failure_of_case(const failure_case *each, allocation_failure_mode mode) {
     const char *label = each->label;
+    uint64_t allocations = clean_allocations(each);
     uint64_t attempt = first_attempt;
     for (; attempt < 100000 && (last_attempt == 0 || attempt <= last_attempt); attempt++) {
         fresh_files();
@@ -1107,7 +1119,7 @@ static void every_failure_of_case(const failure_case *each, allocation_failure_m
         int64_t baseline = spisor_memory_live_blocks();
         fail_allocation(mode, attempt);
         spisor_status status = each->run();
-        int failed = spisor_memory_failed();
+        int ran_whole = ends_failure_loop(label, attempt, allocations, spisor_memory_failed());
         spisor_memory_fail_at(0);
         if (spisor_memory_live_blocks() != baseline) {
             fprintf(stderr, "%s: failing allocation %llu left %lld blocks live\n", label, (unsigned long long)attempt,
@@ -1115,7 +1127,7 @@ static void every_failure_of_case(const failure_case *each, allocation_failure_m
             check_failures++;
             return;
         }
-        if (!failed) {
+        if (ran_whole) {
             if (status != SPISOR_OK) {
                 fprintf(stderr, "%s: with no failure it answered %d\n", label, (int)status);
                 check_failures++;

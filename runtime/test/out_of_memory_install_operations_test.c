@@ -52,7 +52,8 @@
 /**
  * One install operation to fail allocation by allocation. `prepare` builds its base afresh with no failure, `run`
  * calls it, and `untouched`, when given, names what no answer may have done. A clean run answers `expected`, and with
- * `answers_every_failure` no run may go on without the allocation that failed.
+ * `answers_every_failure` no run may go on without the allocation that failed. `parts` names the part of the test
+ * that runs it in each failure mode, chosen so that every part fails about as many allocations.
  */
 typedef struct operation_case {
     const char *label;
@@ -61,6 +62,7 @@ typedef struct operation_case {
     int (*untouched)(void);
     spisor_status expected;
     int answers_every_failure;
+    uint64_t parts[ALLOCATION_FAILURE_MODES];
 } operation_case;
 
 /** What a clean run answered and left, which an answer under failure other than OUT_OF_MEMORY must equal. */
@@ -1756,7 +1758,7 @@ static int fail_once(const operation_case *each, const clean_run *clean, uint64_
     refusal_detail[0] = 0;
     fail_allocation(failure_mode, attempt);
     spisor_status status = each->run();
-    *ran_whole = !spisor_memory_failed();
+    *ran_whole = ends_failure_loop(each->label, attempt, clean->allocations, spisor_memory_failed());
     spisor_memory_fail_at(0);
     int kept = spisor_memory_live_blocks() == baseline;
     if (!kept) {
@@ -1776,8 +1778,8 @@ static int fail_once(const operation_case *each, const clean_run *clean, uint64_
     return kept;
 }
 
-/** Fails the allocations of the operation that points names, one a run, until a run has none left to fail. */
-static void every_failure_in_mode(const operation_case *each, const failure_points *points) {
+/** Fails the operation's allocations one a run, first to last, or with a last of 0 until a run has none left to fail. */
+static void every_failure_in_mode(const operation_case *each, uint64_t first, uint64_t last) {
     int failures_before = check_failures;
     clean_run clean;
     run_clean(each, &clean);
@@ -1787,81 +1789,97 @@ static void every_failure_in_mode(const operation_case *each, const failure_poin
         fprintf(stderr, "%s: a clean run answered %d \"%s\"\n", each->label, (int)clean.status, clean.refusal);
         check_failures++;
     }
-    uint64_t attempt = points->first;
-    uint64_t last = 0;
+    uint64_t attempt = first;
     int ran_whole = 0;
-    while (check_failures == failures_before && !ran_whole && (points->last == 0 || attempt <= points->last)) {
+    for (; check_failures == failures_before && !ran_whole && (last == 0 || attempt <= last); attempt++) {
         if (!fail_once(each, &clean, attempt, &ran_whole)) {
             check_failures++;
         }
-        last = attempt;
-        attempt += points->step;
     }
-    printf("%s%s: %llu allocations, failures %llu to %llu checked, %llu apart\n", each->label,
+    printf("%s%s: %llu allocations, failures %llu to %llu checked\n", each->label,
            allocation_failure_mode_name(failure_mode), (unsigned long long)clean.allocations,
-           (unsigned long long)points->first, (unsigned long long)last, (unsigned long long)points->step);
+           (unsigned long long)first, (unsigned long long)(attempt - 1));
     fflush(stdout);
     clean_tree = NULL;
     spisor_memory_release(clean.snapshot);
 }
 
-static void every_failure_of(const operation_case *each, const failure_points *points) {
+static void every_failure_of(const operation_case *each, failure_part part, uint64_t first, uint64_t last) {
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        every_failure_in_mode(each, points);
+        if (runs_in_part(part, each->parts[failure_mode])) {
+            every_failure_in_mode(each, first, last);
+        }
     }
 }
 
+#define PARTS 12
+
 static const operation_case CASES[] = {
-    {"entry", prepare_entry, run_entry, entry_left_nothing_unless_written, SPISOR_OK, 0},
-    {"entry refused", prepare_refused_entry, run_entry, entry_left_nothing_unless_written, SPISOR_REFUSED, 0},
-    {"entry shrunk", prepare_shrunk_entry, run_entry, next_entry_leaves_what_a_clean_run_does, SPISOR_OK, 0},
-    {"application", prepare_fake_application, run_update, NULL, SPISOR_OK, 0},
-    {"application on path", prepare_path_application, run_update, NULL, SPISOR_REFUSED, 0},
-    {"runtime", prepare_runtime, run_runtime, acquired_nothing, SPISOR_OK, 0},
-    {"runtime staged", prepare_staged_runtime, run_runtime, staged_no_archive, SPISOR_OK, 0},
-    {"register_loader", prepare_path_application, run_register_loader, NULL, SPISOR_OK, 0},
-    {"updates' apply", prepare_apply, run_apply, recorded_no_run_unless_applied, SPISOR_OK, 0},
-    {"updates' rollback", prepare_rollback, run_rollback, rolled_back_whole_or_not_at_all, SPISOR_OK, 1},
-    {"updates' recorded", prepare_rollback, run_recorded, NULL, SPISOR_OK, 0},
-    {"updates' check", prepare_check, run_check, NULL, SPISOR_OK, 1},
-    {"updates' run", prepare_run, run_run, NULL, SPISOR_OK, 1},
-    {"boot's read", prepare_boot, run_boot_read, NULL, SPISOR_OK, 0},
-    {"boot's write", prepare_boot, run_boot_write, NULL, SPISOR_OK, 0},
-    {"boot's resolve", prepare_boot, run_boot_resolve, NULL, SPISOR_OK, 0},
-    {"boot's place", prepare_boot_place, run_boot_place, holds_one_whole_starter, SPISOR_OK, 0},
-    {"processes' hold", prepare_processes, run_hold, holders_unchanged_unless_ok, SPISOR_OK, 0},
-    {"processes' release", prepare_processes, run_release, NULL, SPISOR_OK, 0},
-    {"processes' prune", prepare_processes, run_prune, holders_unchanged_unless_ok, SPISOR_OK, 0},
-    {"processes' ready", prepare_processes, run_ready, NULL, SPISOR_OK, 0},
-    {"processes' await_ready", prepare_processes, run_await_ready, NULL, SPISOR_OK, 0},
-    {"processes' record_run", prepare_record, run_record_run, recorded_no_new_run_unless_ok, SPISOR_OK, 0},
-    {"processes' live_runs", prepare_processes, run_live_runs, kept_the_live_record, SPISOR_OK, 0},
-    {"processes' remove_runs", prepare_processes, run_remove_runs, removed_nothing_unless_ok, SPISOR_OK, 0},
-    {"processes' hold starting", prepare_hold_start, run_hold_start, started_and_recorded_or_nothing, SPISOR_OK, 0},
-    {"hosts' register_host", prepare_register, run_register, NULL, SPISOR_OK, 0},
-    {"hosts' list", prepare_list, run_list, NULL, SPISOR_OK, 0},
-    {"hosts' remove", prepare_remove, run_remove, kept_the_registration_unless_removed, SPISOR_OK, 0},
-    {"hosts' provenance", prepare_provenance, run_provenance, NULL, SPISOR_OK, 0},
-    {"hosts' start", prepare_start, run_start, recorded_no_run_unless_applied, SPISOR_OK, 0},
+    {"entry", prepare_entry, run_entry, entry_left_nothing_unless_written, SPISOR_OK, 0, {9, 10}},
+    {"entry refused", prepare_refused_entry, run_entry, entry_left_nothing_unless_written, SPISOR_REFUSED, 0, {5, 6}},
+    {"entry shrunk", prepare_shrunk_entry, run_entry, next_entry_leaves_what_a_clean_run_does, SPISOR_OK, 0, {5, 6}},
+    {"application", prepare_fake_application, run_update, NULL, SPISOR_OK, 0, {3, 4}},
+    {"application on path", prepare_path_application, run_update, NULL, SPISOR_REFUSED, 0, {7, 8}},
+    {"runtime", prepare_runtime, run_runtime, acquired_nothing, SPISOR_OK, 0, {11, 12}},
+    {"runtime staged", prepare_staged_runtime, run_runtime, staged_no_archive, SPISOR_OK, 0, {9, 10}},
+    {"register_loader", prepare_path_application, run_register_loader, NULL, SPISOR_OK, 0, {11, 12}},
+    {"updates' apply", prepare_apply, run_apply, recorded_no_run_unless_applied, SPISOR_OK, 0, {3, 4}},
+    {"updates' rollback", prepare_rollback, run_rollback, rolled_back_whole_or_not_at_all, SPISOR_OK, 1, {7, 8}},
+    {"updates' recorded", prepare_rollback, run_recorded, NULL, SPISOR_OK, 0, {11, 12}},
+    {"updates' check", prepare_check, run_check, NULL, SPISOR_OK, 1, {9, 10}},
+    {"updates' run", prepare_run, run_run, NULL, SPISOR_OK, 1, {1, 2}},
+    {"boot's read", prepare_boot, run_boot_read, NULL, SPISOR_OK, 0, {7, 8}},
+    {"boot's write", prepare_boot, run_boot_write, NULL, SPISOR_OK, 0, {9, 10}},
+    {"boot's resolve", prepare_boot, run_boot_resolve, NULL, SPISOR_OK, 0, {7, 8}},
+    {"boot's place", prepare_boot_place, run_boot_place, holds_one_whole_starter, SPISOR_OK, 0, {1, 2}},
+    {"processes' hold", prepare_processes, run_hold, holders_unchanged_unless_ok, SPISOR_OK, 0, {5, 6}},
+    {"processes' release", prepare_processes, run_release, NULL, SPISOR_OK, 0, {9, 10}},
+    {"processes' prune", prepare_processes, run_prune, holders_unchanged_unless_ok, SPISOR_OK, 0, {3, 4}},
+    {"processes' ready", prepare_processes, run_ready, NULL, SPISOR_OK, 0, {7, 8}},
+    {"processes' await_ready", prepare_processes, run_await_ready, NULL, SPISOR_OK, 0, {3, 4}},
+    {"processes' record_run", prepare_record, run_record_run, recorded_no_new_run_unless_ok, SPISOR_OK, 0, {11, 12}},
+    {"processes' live_runs", prepare_processes, run_live_runs, kept_the_live_record, SPISOR_OK, 0, {3, 4}},
+    {"processes' remove_runs", prepare_processes, run_remove_runs, removed_nothing_unless_ok, SPISOR_OK, 0, {9, 10}},
+    {"processes' hold starting", prepare_hold_start, run_hold_start, started_and_recorded_or_nothing, SPISOR_OK, 0,
+     {11, 12}},
+    {"hosts' register_host", prepare_register, run_register, NULL, SPISOR_OK, 0, {11, 12}},
+    {"hosts' list", prepare_list, run_list, NULL, SPISOR_OK, 0, {5, 6}},
+    {"hosts' remove", prepare_remove, run_remove, kept_the_registration_unless_removed, SPISOR_OK, 0, {7, 8}},
+    {"hosts' provenance", prepare_provenance, run_provenance, NULL, SPISOR_OK, 0, {9, 10}},
+    {"hosts' start", prepare_start, run_start, recorded_no_run_unless_applied, SPISOR_OK, 0, {1, 2}},
     {"hosts' start beside a session", prepare_start_beside_session, run_start_beside_session,
-     kept_the_session_run_unless_applied, SPISOR_OK, 0},
-    {"hosts' layer_start", prepare_layer_start, run_layer_start, NULL, SPISOR_OK, 0},
-    {"hosts' layer_start of a loader", prepare_loader_layer_start, run_layer_start, NULL, SPISOR_OK, 0},
-    {"loader's check", prepare_loader_check, run_loader_check, NULL, SPISOR_OK, 0},
-    {"loader's home", prepare_loader_home, run_loader_home, NULL, SPISOR_OK, 0},
-    {"loader's installed", prepare_path_application, run_loader_installed, NULL, SPISOR_OK, 0},
-    {"changes' json-key create", prepare_created_key, run_created_key, created_no_file_unless_ok, SPISOR_OK, 0},
+     kept_the_session_run_unless_applied, SPISOR_OK, 0, {3, 4}},
+    {"hosts' layer_start", prepare_layer_start, run_layer_start, NULL, SPISOR_OK, 0, {11, 12}},
+    {"hosts' layer_start of a loader", prepare_loader_layer_start, run_layer_start, NULL, SPISOR_OK, 0, {7, 8}},
+    {"loader's check", prepare_loader_check, run_loader_check, NULL, SPISOR_OK, 0, {5, 6}},
+    {"loader's home", prepare_loader_home, run_loader_home, NULL, SPISOR_OK, 0, {3, 4}},
+    {"loader's installed", prepare_path_application, run_loader_installed, NULL, SPISOR_OK, 0, {1, 2}},
+    {"changes' json-key create", prepare_created_key, run_created_key, created_no_file_unless_ok, SPISOR_OK, 0, {5, 6}},
 };
 
-/** Runs every case, or with a label as the first argument that one, failing its allocations first to last when given. */
-int main(int count, char **arguments) {
-    failure_points points = failure_points_named(&count, arguments);
-    const char *only = count > 1 ? arguments[1] : NULL;
-    if (count > 2) {
-        points.first = strtoull(arguments[2], NULL, 10);
-        points.last = count > 3 ? strtoull(arguments[3], NULL, 10) : 0;
+static void every_case_is_in_a_part_and_every_part_has_one(void) {
+    int taken[PARTS] = {0};
+    for (size_t index = 0; index < sizeof CASES / sizeof *CASES; index++) {
+        for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
+            take_failure_part(CASES[index].label, (allocation_failure_mode)mode, CASES[index].parts[mode], taken, PARTS);
+        }
     }
-    CHECK(points.first > 0);
+    for (size_t part = 0; part < PARTS; part++) {
+        CHECK(taken[part]);
+    }
+}
+
+/**
+ * Runs every case, or with a label as the first argument that one, failing its allocations first to last when given;
+ * with `part <k> <n>` last only the cases and modes of that part.
+ */
+int main(int count, char **arguments) {
+    failure_part part = failure_part_named(&count, arguments, PARTS);
+    const char *only = count > 1 ? arguments[1] : NULL;
+    uint64_t first = count > 2 ? strtoull(arguments[2], NULL, 10) : 1;
+    uint64_t last = count > 3 ? strtoull(arguments[3], NULL, 10) : 0;
+    CHECK(first > 0);
+    every_case_is_in_a_part_and_every_part_has_one();
     int found = 0;
     spisor_json_use_library_allocator();
     download_allow_plain_http(1);
@@ -1869,7 +1887,7 @@ int main(int count, char **arguments) {
     pack_staged_archive();
     for (size_t index = 0; index < sizeof CASES / sizeof *CASES; index++) {
         if (only == NULL || strcmp(CASES[index].label, only) == 0) {
-            every_failure_of(&CASES[index], &points);
+            every_failure_of(&CASES[index], part, first, last);
             found = 1;
         }
     }

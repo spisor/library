@@ -23,7 +23,8 @@ static void base_named(char *path, size_t size, const char *kind, allocation_fai
 }
 
 static void folders_are_made_or_memory_is_answered_with_none_made(allocation_failure_mode mode) {
-    for (uint64_t attempt = 1; attempt < 100; attempt++) {
+    uint64_t allocations = 0;
+    for (uint64_t attempt = 0; attempt < 100; attempt++) {
         char root[512];
         char nested[600];
         base_named(root, sizeof root, "folders", mode, attempt);
@@ -31,10 +32,16 @@ static void folders_are_made_or_memory_is_answered_with_none_made(allocation_fai
         fail_allocation(mode, attempt);
         spisor_status made = spisor_make_directories(nested);
         int failed = spisor_memory_failed();
+        uint64_t made_allocations = spisor_memory_attempts();
         spisor_memory_fail_at(0);
         if (!failed) {
             CHECK(made == SPISOR_OK && spisor_probe_file(nested) == SPISOR_FILE_PRESENT);
             CHECK(spisor_memory_live_blocks() == 0);
+            if (attempt == 0) {
+                allocations = made_allocations;
+                continue;
+            }
+            ends_failure_loop("a folder or a file", attempt, allocations, failed);
             return;
         }
         CHECK(made == SPISOR_OUT_OF_MEMORY);
@@ -45,7 +52,8 @@ static void folders_are_made_or_memory_is_answered_with_none_made(allocation_fai
 }
 
 static void an_append_writes_or_memory_is_answered_with_nothing_made(allocation_failure_mode mode) {
-    for (uint64_t attempt = 1; attempt < 100; attempt++) {
+    uint64_t allocations = 0;
+    for (uint64_t attempt = 0; attempt < 100; attempt++) {
         char root[512];
         char file[600];
         base_named(root, sizeof root, "append", mode, attempt);
@@ -53,6 +61,7 @@ static void an_append_writes_or_memory_is_answered_with_nothing_made(allocation_
         fail_allocation(mode, attempt);
         spisor_status appended = spisor_append_file(file, (const uint8_t *)"line\n", 5);
         int failed = spisor_memory_failed();
+        uint64_t made_allocations = spisor_memory_attempts();
         spisor_memory_fail_at(0);
         if (!failed) {
             size_t length = 0;
@@ -60,6 +69,11 @@ static void an_append_writes_or_memory_is_answered_with_nothing_made(allocation_
             CHECK(appended == SPISOR_OK && bytes != NULL && length == 5 && memcmp(bytes, "line\n", 5) == 0);
             spisor_memory_release(bytes);
             CHECK(spisor_memory_live_blocks() == 0);
+            if (attempt == 0) {
+                allocations = made_allocations;
+                continue;
+            }
+            ends_failure_loop("a folder or a file", attempt, allocations, failed);
             return;
         }
         CHECK(appended == SPISOR_OUT_OF_MEMORY);
@@ -70,14 +84,18 @@ static void an_append_writes_or_memory_is_answered_with_nothing_made(allocation_
 }
 
 static void a_link_question_answers_or_reports_memory(allocation_failure_mode mode) {
-    for (uint64_t attempt = 1; attempt < 100; attempt++) {
+    uint64_t allocations = 0;
+    for (uint64_t attempt = 0; attempt < 100; attempt++) {
         int out_of_memory = 0;
         fail_allocation(mode, attempt);
         int linked = spisor_is_link(base, &out_of_memory);
         int failed = spisor_memory_failed();
+        uint64_t made_allocations = spisor_memory_attempts();
         spisor_memory_fail_at(0);
         CHECK(linked == 0 && out_of_memory == failed);
-        if (!failed) {
+        if (attempt == 0) {
+            allocations = made_allocations;
+        } else if (ends_failure_loop("a link question", attempt, allocations, failed)) {
             return;
         }
     }
