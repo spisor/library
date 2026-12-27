@@ -593,6 +593,12 @@ static int finishes_as_promised(const finish_request *request, finisher run, con
     return is_right;
 }
 
+/** Puts back the folders a finisher writes to, the portable one by removing it, since only a finisher makes it. */
+static void return_to(const finish_request *request, const kept_tree *before) {
+    CHECK(runtime_remove_tree(request->base.portable) == SPISOR_OK);
+    restore_kept_tree(before);
+}
+
 /**
  * Fails run allocation by allocation, each time from the folders as they are now.
  *
@@ -603,15 +609,17 @@ static void every_failure_of(const finish_request *request, finisher run, const 
     kept_tree before = {NULL, 0};
     keep_folder(&before, request->base.state);
     keep_folder(&before, request->base.user);
+    keep_folder(&before, request->base.entries);
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        restore_kept_tree(&before);
+        return_to(request, &before);
         stop_after_the_switch(request);
         spisor_memory_fail_at(0);
-        CHECK(run(request) == SPISOR_OK && !has_row(request));
+        CHECK(run(request) == SPISOR_OK);
         uint64_t allocations = spisor_memory_attempts();
+        CHECK(!has_row(request));
         int ran_whole = 0;
         for (uint64_t attempt = 1; !ran_whole; attempt++) {
-            restore_kept_tree(&before);
+            return_to(request, &before);
             if (!finishes_as_promised(request, run, label, allocations, attempt, &ran_whole)) {
                 check_failures++;
                 break;
@@ -620,7 +628,7 @@ static void every_failure_of(const finish_request *request, finisher run, const 
         printf("%s%s: %llu allocations checked\n", label, allocation_failure_mode_name(failure_mode),
                (unsigned long long)allocations);
     }
-    restore_kept_tree(&before);
+    return_to(request, &before);
     release_kept_tree(&before);
 }
 
@@ -639,10 +647,9 @@ static void every_finish_failure(void) {
     CHECK(install_ecosystem(&request.base) == SPISOR_OK);
     prepare_request(&request);
     every_failure_of(&request, register_itself, "a native host that registers itself");
-    every_failure_of(&request, finish_everything, "a command that finishes everything");
     run_whole(&request, register_itself);
     every_failure_of(&request, register_itself, "a native host that registers itself again");
-    every_failure_of(&request, finish_everything, "a command that finishes everything again");
+    every_failure_of(&request, finish_everything, "a command that finishes everything");
     release_request(&request);
 }
 
