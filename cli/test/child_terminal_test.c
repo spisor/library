@@ -71,17 +71,19 @@ static const char *await(shell_session *session, const char *text) {
     time_t deadline = time(NULL) + PATIENT_SECONDS;
     char *from = session->shown + session->seen;
     char *found = NULL;
-    while ((found = strstr(from, text)) == NULL && time(NULL) < deadline && session->length < SHOWN_BYTES - 1) {
+    size_t length = session->length;
+    while ((found = strstr(from, text)) == NULL && time(NULL) < deadline && length < SHOWN_BYTES - 1) {
         struct pollfd waiting = {session->controller, POLLIN, 0};
         if (poll(&waiting, 1, 100) <= 0) {
             continue;
         }
-        ssize_t got = read(session->controller, session->shown + session->length, SHOWN_BYTES - 1 - session->length);
+        ssize_t got = read(session->controller, session->shown + length, SHOWN_BYTES - 1 - length);
         if (got <= 0) {
             break;
         }
-        session->length += (size_t)got;
+        length += (size_t)got;
     }
+    session->length = length;
     if (found == NULL) {
         fprintf(stderr, "the terminal never showed \"%s\", but:\n%s\n", text, from);
         check_failures++;
