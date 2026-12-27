@@ -1,5 +1,7 @@
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE
+#elif defined(__linux__)
+#define _GNU_SOURCE
 #else
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -32,4 +34,13 @@ int spisor_spawn(pid_t *child, const char *executable, const posix_spawn_file_ac
     error = error != 0 ? error : posix_spawn(child, executable, actions, &attributes, arguments, environment);
     posix_spawnattr_destroy(&attributes);
     return error;
+}
+
+/** @implNote macOS 26 deprecates the name with _np for the one without, which older systems and glibc do not have. */
+int spisor_spawn_in(posix_spawn_file_actions_t *actions, const char *directory) {
+#if defined(__APPLE__) && __MAC_OS_X_VERSION_MIN_REQUIRED >= 260000
+    return posix_spawn_file_actions_addchdir(actions, directory);
+#else
+    return posix_spawn_file_actions_addchdir_np(actions, directory);
+#endif
 }

@@ -18,4 +18,7 @@ const sigset_t *spisor_start_signals(void);
 int spisor_spawn(pid_t *child, const char *executable, const posix_spawn_file_actions_t *actions, int is_grouped,
                  char **arguments, char **environment);
 
+/** Adds to actions that the child starts in directory; 0 or the errno. */
+int spisor_spawn_in(posix_spawn_file_actions_t *actions, const char *directory);
+
 #endif
