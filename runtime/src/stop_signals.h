@@ -1,0 +1,25 @@
+#ifndef RUNTIME_STOP_SIGNALS_H
+#define RUNTIME_STOP_SIGNALS_H
+
+/**
+ * @file
+ * The platform's terminate signals (SIGTERM and SIGINT, on Windows the control events for Ctrl+C and Ctrl+Break), heard
+ * beside the program, which is asked to stop by them and tells the library only once its plugins left.
+ */
+
+/**
+ * Counts them from now on, from 0. Each is heard by whoever heard it before too; on POSIX one the program ignores or is
+ * ended by is left alone, as that asks it for no stop.
+ */
+void runtime_hear_stop_signals(void);
+
+/** How many were heard. */
+long runtime_stop_signals(void);
+
+/** Counts them no longer, and hands each back to whoever heard it before. */
+void runtime_forget_stop_signals(void);
+
+/** Counts one, as its handler does. */
+void runtime_count_stop_signal(void);
+
+#endif

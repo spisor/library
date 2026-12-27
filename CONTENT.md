@@ -629,13 +629,15 @@ it stamps the run record and runs `processes.prune`, every 5 seconds, and `updat
 both, and answers the earlier due time as its next tick. A prune that finds no holder alive or another live process
 recorded as the loader's host and running, or six failed turns in a row, ends the run; a recorded host whose process is
 dead counts as none, so a host that crashed or ended never ends the next one.
-A SERVE run that ended, by itself or as a call of it failed, has 10 seconds until its `stop`, in which a sleep of the
-machine does not count: a thread of the library's own then ends the process, whatever a plugin holds the program in, with
-a warning in the loader's own log that names the plugin that has not left, and takes the run's records with it as `stop`
-would (`runtime/src/host_run_leaving.h`). What of that takes over a second is left undone, as on a drive that is gone. An
-in-process run never ends its application. Nor is a run given that time that a stop request ends (SIGTERM, SIGINT or
-SIGBREAK): the library learns of it only with `stop`, after the plugins left, so a plugin that hangs then keeps the
-process, which only the host program could end.
+A SERVE run that ended, by itself or as a call of it failed, or whose program was asked to stop (SIGTERM or SIGINT, on
+Windows Ctrl+C or Ctrl+Break), has 10 seconds until its `stop`, in which a sleep of the machine does not count: a thread
+of the library's own then ends the process, whatever a plugin holds the program in, with a warning in the loader's own
+log that names the plugin that has not left, and takes the run's records with it as `stop` would
+(`runtime/src/host_run_leaving.h`). What of that takes over a second is left undone, as on a drive that is gone. The
+library hears the signals itself, beside the program, which tells it of the request only with `stop`, after the plugins
+left. The host program ends its own process 15 seconds after the request, so later, and without clearing up. An
+in-process run never ends its application, and an ACTION run is bounded by its program alone, since its action may take
+long: it holds no port and no ready record, and its run record goes with the next look at a process that is gone.
 Each failed turn, a refused check and each version a
 check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
 `stop` ends the scopes, removes the run record and answers the exit code: 0 for a SERVE run that ends on a stop request

@@ -23,11 +23,17 @@
 #include "open_scopes.h"
 #include "processes_ready.h"
 #include "session_endpoint.h"
+#include "stop_signals.h"
+
+#include <string.h>
 
 #include <weivel/host.h>
 
 /** What the last line and taking the records away may take before the process ends without them. */
 #define CLEARING_MILLISECONDS 1000.0
+
+/** How often a run looks whether its program was asked to stop, as a signal handler can wake no thread. */
+#define LOOK_MILLISECONDS 100.0
 
 /** Ends this process where it stands. @implNote No exit handler runs, as one would wait for the thread that hangs. */
 static void end_this_process(void) {
@@ -58,6 +64,9 @@ static void await_last_line(void) {
 void runtime_host_run_leaves_within(double milliseconds, void (*end)(void)) {
     leaving_milliseconds = milliseconds;
     end_process = end;
+}
+void runtime_host_run_hears_stop(void) {
+    runtime_count_stop_signal();
 }
 #define LEAVING_MILLISECONDS leaving_milliseconds
 #define END_PROCESS end_process
@@ -127,10 +136,47 @@ static int is_reached_within(runtime_leaving_time *leaving, const int *is_reache
     return *is_reached;
 }
 
+/** Its time runs from now on, unless it does already. @implNote When its log began is known only until its scopes end. */
+static void begin(runtime_leaving_time *leaving) {
+    char log_start[RUNTIME_CATALOG_TIME_SIZE] = "";
+    if (!runtime_read_log_start(log_start)) {
+        log_start[0] = '\0';
+    }
+    spisor_mutex_lock(&leaving->lock);
+    if (!leaving->has_begun) {
+        leaving->has_begun = 1;
+        memcpy(leaving->log_start, log_start, sizeof log_start);
+        runtime_condition_wake_all(&leaving->changed);
+    }
+    spisor_mutex_unlock(&leaving->lock);
+}
+
+/** Waits until the run ended or its program was asked to stop; 0 when it left before. */
+static int awaits_its_time(runtime_leaving_time *leaving) {
+    int has_begun = 0;
+    int is_over = 0;
+    while (!has_begun && !is_over) {
+        if (runtime_stop_signals() > 0) {
+            begin(leaving);
+        }
+        spisor_mutex_lock(&leaving->lock);
+        if (!leaving->is_over) {
+            (void)is_reached_within(leaving, &leaving->has_begun, LOOK_MILLISECONDS);
+        }
+        has_begun = leaving->has_begun;
+        is_over = leaving->is_over;
+        spisor_mutex_unlock(&leaving->lock);
+    }
+    return !is_over;
+}
+
 /** @implNote A run that leaves at this very moment is not freed meanwhile, as that joins this thread first. */
 static void end_once_time_is_up(void *argument) {
     runtime_host_run *run = argument;
     runtime_leaving_time *leaving = &run->leaving;
+    if (!awaits_its_time(leaving)) {
+        return;
+    }
     spisor_mutex_lock(&leaving->lock);
     int has_left = is_reached_within(leaving, &leaving->is_over, LEAVING_MILLISECONDS);
     if (!has_left) {
@@ -151,26 +197,30 @@ static void tell_that_it_is_over(runtime_leaving_time *leaving) {
     spisor_mutex_unlock(&leaving->lock);
 }
 
-void runtime_run_begins_to_leave(runtime_host_run *run) {
+void runtime_run_may_leave(runtime_host_run *run) {
     runtime_leaving_time *leaving = &run->leaving;
-    if (run->mode != WEIVEL_STANDARD_HOST_SERVE || run->in_process || leaving->is_running) {
+    if (run->mode != WEIVEL_STANDARD_HOST_SERVE || run->in_process) {
         return;
     }
     leaving->lock = (spisor_mutex)SPISOR_MUTEX_INIT;
-    if (!runtime_read_log_start(leaving->log_start)) {
-        leaving->log_start[0] = '\0';
-    }
     runtime_condition_init(&leaving->changed);
     if (!runtime_thread_start(&leaving->clears, clear_once_time_is_up, run)) {
         runtime_condition_destroy(&leaving->changed);
         return;
     }
+    runtime_hear_stop_signals();
     leaving->is_running = runtime_thread_start(&leaving->thread, end_once_time_is_up, run);
     if (!leaving->is_running) {
+        runtime_forget_stop_signals();
         tell_that_it_is_over(leaving);
         runtime_thread_join(&leaving->clears);
-        leaving->is_over = 0;
         runtime_condition_destroy(&leaving->changed);
+    }
+}
+
+void runtime_run_begins_to_leave(runtime_host_run *run) {
+    if (run->leaving.is_running) {
+        begin(&run->leaving);
     }
 }
 
@@ -182,6 +232,7 @@ void runtime_run_has_left(runtime_host_run *run) {
     tell_that_it_is_over(leaving);
     runtime_thread_join(&leaving->thread);
     runtime_thread_join(&leaving->clears);
+    runtime_forget_stop_signals();
     runtime_condition_destroy(&leaving->changed);
     leaving->is_running = 0;
 }
