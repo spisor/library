@@ -289,22 +289,18 @@ static int report_loader_refusal(runtime_install_run *run, const char *id, cJSON
     return refusal == NULL ? 0 : runtime_install_report_refusal(run->report, id, refusal);
 }
 
-/** Registers the loader, whose standard and home are read; 0 only when memory runs out. */
-static int register_loader(runtime_install_run *run, const catalog_loader *loader, int *done) {
+/** Registers the loader, whose standard and home are read, for enabling its plugins; 0 only when memory runs out. */
+static int register_plugged(runtime_install_run *run, const catalog_loader *loader, const runtime_plugged_host *host,
+                            const cJSON *enabling, int *done) {
     cJSON *refusal = NULL;
-    runtime_plugged_host host = {loader->id, loader->version, loader->home,
-                                 cJSON_GetObjectItemCaseSensitive(loader->standard, "plugins")};
-    if (!runtime_settle_host_plugins(run, &host, NULL, &refusal) &&
-        !report_loader_refusal(run, loader->id, refusal, NULL)) {
-        return 0;
-    }
-    refusal = NULL;
-    if (!runtime_report_disabled_plugins(run, &host)) {
-        return 0;
-    }
     cJSON *registered = register_loader_host(run, loader, &refusal);
     if (registered == NULL) {
         return report_loader_refusal(run, loader->id, refusal, NULL);
+    }
+    if (enabling != NULL && !runtime_enable_host_plugins(run, host, enabling, NULL, &refusal) &&
+        !report_loader_refusal(run, loader->id, refusal, NULL)) {
+        cJSON_Delete(registered);
+        return 0;
     }
     cJSON *row = loader_row(run, loader, registered);
     if (row == NULL || !cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(run->report, "loaders"), row)) {
@@ -313,6 +309,22 @@ static int register_loader(runtime_install_run *run, const catalog_loader *loade
     }
     *done = 1;
     return 1;
+}
+
+/** Settles the loader's plugins and registers it; 0 only when memory runs out. */
+static int register_loader(runtime_install_run *run, const catalog_loader *loader, int *done) {
+    cJSON *refusal = NULL;
+    cJSON *enabling = NULL;
+    runtime_plugged_host host = {loader->id, loader->version, loader->home,
+                                 cJSON_GetObjectItemCaseSensitive(loader->standard, "plugins")};
+    if (!runtime_settle_host_plugins(run, &host, NULL, &enabling, &refusal) &&
+        !report_loader_refusal(run, loader->id, refusal, NULL)) {
+        return 0;
+    }
+    int is_registered = runtime_report_disabled_plugins(run, &host) &&
+                        register_plugged(run, loader, &host, enabling, done);
+    cJSON_Delete(enabling);
+    return is_registered;
 }
 
 static void forget_loader(catalog_loader *loader) {

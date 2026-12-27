@@ -97,7 +97,9 @@ static cJSON *identity_of(const native_registration *native) {
     return identity;
 }
 
-static int settle_plugins(const native_registration *native, cJSON **refusal) {
+/** Registers the host by request between referencing its plugins and enabling them, which its record has to name. */
+static cJSON *register_plugged(const native_registration *native, const runtime_hosts_registration_request *request,
+                               cJSON **refusal) {
     runtime_install_run run;
     memset(&run, 0, sizeof run);
     run.portable = native->portable;
@@ -109,11 +111,19 @@ static int settle_plugins(const native_registration *native, cJSON **refusal) {
                                                 runtime_json_text(native->manifest, "frontDoor"));
     runtime_plugged_host host = {native->id, native->version, runtime_json_text(native->request->identity, "home"),
                                  plugins};
-    int settled = run.report != NULL && plugins != NULL &&
-                  runtime_settle_host_plugins(&run, &host, &native->is_still_in_use, refusal);
+    cJSON *enabling = NULL;
+    int is_settled = run.report != NULL && plugins != NULL &&
+                     runtime_settle_host_plugins(&run, &host, &native->is_still_in_use, &enabling, refusal);
+    cJSON *registered = is_settled ? runtime_hosts_register(request, refusal) : NULL;
+    if (registered != NULL &&
+        !runtime_enable_host_plugins(&run, &host, enabling, &native->is_still_in_use, refusal)) {
+        cJSON_Delete(registered);
+        registered = NULL;
+    }
+    cJSON_Delete(enabling);
     cJSON_Delete(plugins);
     cJSON_Delete(run.report);
-    return settled;
+    return registered;
 }
 
 static cJSON *register_native(native_registration *native, cJSON **refusal) {
@@ -129,8 +139,7 @@ static cJSON *register_native(native_registration *native, cJSON **refusal) {
     request.condition = &native->is_still_in_use;
     int is_noted = identity != NULL && runtime_note_native_row(request.state, native->cache, native->id,
                                                                request.condition, refusal);
-    int is_plugged = is_noted && settle_plugins(native, refusal);
-    cJSON *registered = is_plugged ? runtime_hosts_register(&request, refusal) : NULL;
+    cJSON *registered = is_noted ? register_plugged(native, &request, refusal) : NULL;
     if (registered != NULL && !runtime_leave_out_overtaken(request.environment, request.state, registered)) {
         cJSON_Delete(registered);
         registered = NULL;

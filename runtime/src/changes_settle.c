@@ -118,6 +118,7 @@ int runtime_changes_settle_look(const char *state, const char *host, const char 
 int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **refusal) {
     *refusal = NULL;
     settling->journal.names_links = 1;
+    settling->journal.is_asked_for = settling->is_asked_for;
     settling->sequences = cJSON_CreateArray();
     settling->named.asides = cJSON_CreateArray();
     settling->named.told = cJSON_CreateArray();

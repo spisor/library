@@ -9,6 +9,7 @@
 #include "install_report.h"
 #include "install_settings.h"
 #include "install_support.h"
+#include "own_settings.h"
 #include "required_plugins.h"
 #include "text_builder.h"
 
@@ -33,25 +34,22 @@ static int report_disabled_plugin(runtime_install_run *run, const runtime_plugge
     return reported;
 }
 
-/**
- * Enables each plugin of versions in the host's home when no layer of its settings mentions its enabled, so one the
- * user turned off stays off.
- */
-static int enable_plugins(runtime_install_run *run, const runtime_plugged_host *host, const cJSON *versions,
-                          cJSON **refusal) {
+/** Those of versions that no layer of the host's settings turns on or off; NULL with *refusal, unless of memory. */
+static cJSON *unmentioned_plugins(const runtime_install_run *run, const runtime_plugged_host *host,
+                                  const cJSON *versions, cJSON **refusal) {
     runtime_install_settings settings = {host->home, run->portable, run->state};
     cJSON *values = runtime_install_settings_values(&settings, 1, 1, refusal);
-    int enabled = values != NULL;
+    cJSON *ids = values == NULL ? NULL : cJSON_CreateArray();
     const cJSON *version;
     cJSON_ArrayForEach(version, versions) {
-        if (enabled && strcmp(version->string, host->id) != 0 && !is_mentioned_enabled(values, version->string)) {
-            enabled = runtime_install_enable_plugin(&settings, version->string, "application", refusal) &&
-                      runtime_install_add_text(cJSON_GetObjectItemCaseSensitive(run->report, "enabled"),
-                                               version->string);
+        if (ids != NULL && strcmp(version->string, host->id) != 0 && !is_mentioned_enabled(values, version->string) &&
+            !runtime_install_add_text(ids, version->string)) {
+            cJSON_Delete(ids);
+            ids = NULL;
         }
     }
     cJSON_Delete(values);
-    return enabled;
+    return ids;
 }
 
 /** The host's plugins that the set holds, with the host itself, as an object of id to version. */
@@ -71,14 +69,27 @@ static cJSON *versions_of(const runtime_install_run *run, const runtime_plugged_
 }
 
 int runtime_settle_host_plugins(runtime_install_run *run, const runtime_plugged_host *host,
-                                const runtime_lock_condition *condition, cJSON **refusal) {
+                                const runtime_lock_condition *condition, cJSON **enabling, cJSON **refusal) {
     cJSON *versions = versions_of(run, host);
     *refusal = NULL;
-    int settled = versions != NULL &&
-                  runtime_install_reference_versions(run->state, host->id, versions, condition, refusal) &&
-                  enable_plugins(run, host, versions, refusal);
+    *enabling = versions != NULL &&
+                        runtime_install_reference_versions(run->state, host->id, versions, condition, refusal)
+                    ? unmentioned_plugins(run, host, versions, refusal)
+                    : NULL;
     cJSON_Delete(versions);
-    return settled;
+    return *enabling != NULL;
+}
+
+int runtime_enable_host_plugins(runtime_install_run *run, const runtime_plugged_host *host, const cJSON *enabling,
+                                const runtime_lock_condition *condition, cJSON **refusal) {
+    runtime_own_settings settings = {run->state, host->id, host->home};
+    int is_enabled = runtime_enable_in_own_settings(&settings, enabling, condition, refusal);
+    const cJSON *id;
+    cJSON_ArrayForEach(id, enabling) {
+        is_enabled = is_enabled && runtime_install_add_text(
+                                       cJSON_GetObjectItemCaseSensitive(run->report, "enabled"), id->valuestring);
+    }
+    return is_enabled;
 }
 
 int runtime_report_disabled_plugins(runtime_install_run *run, const runtime_plugged_host *host) {

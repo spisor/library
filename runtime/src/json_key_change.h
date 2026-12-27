@@ -6,14 +6,15 @@
 
 /**
  * Why a json-key change cannot be recorded, or NULL when it can. A json-key change is
- * { kind: "json-key", file, key: [segment, ...], value, create? }: the member at key is set to value
+ * { kind: "json-key", file, key: [segment, ...], value, create?, lock? }: the member at key is set to value
  * in place (json_edit.h), every byte it does not own kept, and with create the file is made when it
- * is missing.
+ * is missing. lock is the lock file every other writer of file takes: whoever makes the change holds it, and
+ * the reversal of a whole host takes it itself, while it is there.
  */
 const char *runtime_json_key_defect(const cJSON *change);
 
 /**
- * As runtime_change_prepare, for a json-key. Besides file, key and value the record keeps what the
+ * As runtime_change_prepare, for a json-key. Besides file, key, value and lock the record keeps what the
  * reversal needs: "previous", the value that was replaced, or "createdFrom", the depth of the first
  * member added; "before", the whole file's bytes beforehand when they are UTF-8 without a NUL;
  * "after", the digest of the bytes the change wrote; and "created" when it made the file.

@@ -1,0 +1,296 @@
+#include "install_fixture.h"
+
+#include "runtime/config.h"
+#include "hosts.h"
+#include "install_plugins.h"
+#include "pause.h"
+#include "spisor/allocation.h"
+#include "spisor/lock.h"
+#include "thread.h"
+#include "tree_snapshot.h"
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
+#define LOADER "amber-loader"
+#define HOME "homes/amber"
+#define SETTINGS HOME "/config/settings.json"
+#define LOCK HOME "/config/.settings.lock"
+
+/** An ecosystem that lists a loader which cannot run without the plugin wanted; its application has no home yet. */
+static void prepare_world(install_base *base, const char *label) {
+    start_install_base(base, "own-settings", label);
+    list_foundation(base);
+    list_plugin(base, "wanted", "1.0.0", "fixture-one");
+    list_plugin(base, "extra", "1.0.0", "fixture-one");
+    list_loader_requiring(base, LOADER, "1.0.0", application_json("amber", "amber-binary", "{}"), "[]", 0, "[]",
+                          "[\"wanted\"]");
+    write_catalog(base);
+#if defined(_WIN32)
+    write_in(base->path, "amber-binary.cmd", "@echo off\r\n");
+#else
+    char *binary = runtime_joined(base->path, "amber-binary");
+    write_file(binary, "#!/bin/sh\n");
+    CHECK(chmod(binary, 0755) == 0);
+    spisor_memory_release(binary);
+#endif
+}
+
+static void make_folder(const install_base *base, const char *rest) {
+    char *folder = runtime_joined(base->user, rest);
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    spisor_memory_release(folder);
+}
+
+static void install_loader(const install_base *base) {
+    cJSON *report = expect_report(install_with(base, "{\"defaults\": []}", NULL), "the ecosystem");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(report, "loaders")) == 1);
+    cJSON_Delete(report);
+}
+
+static void expect_enabled(const install_base *base, const char *plugin) {
+    char slashed[128];
+    snprintf(slashed, sizeof slashed, "plugins/%s/enabled", plugin);
+    cJSON *settings = json_in(base->user, SETTINGS);
+    CHECK(cJSON_IsTrue(value_at(settings, slashed)));
+    cJSON_Delete(settings);
+}
+
+static void install_extra(const install_base *base) {
+    cJSON *places = places_of(base);
+    cJSON *environment = environment_of(base);
+    cJSON *plugins = parsed("[\"extra\"]");
+    cJSON *refusal = NULL;
+    runtime_install_plugins_request request = {places, environment, LOADER, plugins, NULL, NULL};
+    cJSON *report = runtime_install_plugins(&request, &refusal);
+    expect_json(cJSON_GetObjectItemCaseSensitive(report, "enabled"), "[\"extra\"]", "what the install enabled");
+    cJSON_Delete(refusal);
+    cJSON_Delete(report);
+    cJSON_Delete(plugins);
+    cJSON_Delete(environment);
+    cJSON_Delete(places);
+}
+
+/** Removes the loader; what it left because the user changed it, as {sequence, kind, detail}. */
+static cJSON *remove_loader(const install_base *base) {
+    cJSON *refusal = NULL;
+    cJSON *removed = runtime_hosts_remove(base->state, base->cache, LOADER, NULL, NULL, &refusal);
+    CHECK(removed != NULL && refusal == NULL);
+    cJSON *drifted = cJSON_DetachItemFromObjectCaseSensitive(removed, "drifted");
+    cJSON_Delete(refusal);
+    cJSON_Delete(removed);
+    return drifted;
+}
+
+static void expect_removed_leaving_nothing_named(const install_base *base) {
+    cJSON *drifted = remove_loader(base);
+    expect_json(drifted, "[]", "what the removal names");
+    cJSON_Delete(drifted);
+}
+
+static void set_by_user(const install_base *base, const char *key, const char *value_json) {
+    char *home = runtime_joined(base->user, HOME);
+    cJSON *value = parsed(value_json);
+    cJSON *refusal = NULL;
+    CHECK(runtime_set_ecosystem_setting(home, base->portable, key, value, RUNTIME_SETTINGS_LAYER_APPLICATION,
+                                        &refusal));
+    cJSON_Delete(refusal);
+    cJSON_Delete(value);
+    spisor_memory_release(home);
+}
+
+static void expect_as_before(const install_base *base, char *before) {
+    char *after = tree_snapshot(base->user, NULL);
+    CHECK(check_text(after, before, "what the user has after the removal"));
+    spisor_memory_release(after);
+    spisor_memory_release(before);
+}
+
+static void what_the_installs_wrote_goes_with_the_loader(void) {
+    install_base base;
+    prepare_world(&base, "goes");
+    make_folder(&base, HOME);
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    expect_enabled(&base, "wanted");
+    install_extra(&base);
+    expect_enabled(&base, "extra");
+    install_loader(&base);
+    CHECK(exists_in(base.user, LOCK));
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    finish_install_base(&base);
+}
+
+static void a_home_made_for_the_settings_goes_too(void) {
+    install_base base;
+    prepare_world(&base, "no-home");
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    expect_enabled(&base, "wanted");
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    finish_install_base(&base);
+}
+
+static void nothing_of_the_users_is_removed(void) {
+    install_base base;
+    prepare_world(&base, "users");
+    make_folder(&base, HOME "/keys");
+    write_in(base.user, HOME "/accounts.json", "{\"accounts\": [\"mine\"]}\n");
+    write_in(base.user, HOME "/keys/private.key", "a key");
+    make_folder(&base, HOME "/config");
+    write_in(base.user, HOME "/config/accounts.json", "{\"accounts\": [\"mine too\"]}\n");
+    write_in(base.user, SETTINGS, "{ \"theme\":\"dark\",\n     \"plugins\": {\"mine\": {\"enabled\": true}} }\n");
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    expect_enabled(&base, "wanted");
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    finish_install_base(&base);
+}
+
+static void what_the_user_put_there_after_the_install_stays(void) {
+    install_base base;
+    prepare_world(&base, "added");
+    make_folder(&base, HOME);
+    install_loader(&base);
+    write_in(base.user, HOME "/config/accounts.json", "{\"accounts\": [\"mine\"]}\n");
+    write_in(base.user, HOME "/config/private.key", "a key");
+    set_by_user(&base, "theme", "\"dark\"");
+    cJSON_Delete(remove_loader(&base));
+    cJSON *settings = json_in(base.user, SETTINGS);
+    expect_json(settings, "{\"theme\": \"dark\"}", "the user's own settings");
+    cJSON_Delete(settings);
+    CHECK(exists_in(base.user, HOME "/config/accounts.json") && exists_in(base.user, HOME "/config/private.key"));
+    CHECK(!exists_in(base.user, LOCK));
+    finish_install_base(&base);
+}
+
+static void a_setting_the_user_changed_stays_and_is_named(void) {
+    install_base base;
+    prepare_world(&base, "changed");
+    make_folder(&base, HOME);
+    install_loader(&base);
+    set_by_user(&base, "plugins.wanted.enabled", "false");
+    cJSON *drifted = remove_loader(&base);
+    char *named = cJSON_PrintUnformatted(drifted);
+    CHECK(named != NULL && strstr(named, "the key plugins.wanted.enabled in ") != NULL);
+    cJSON *settings = json_in(base.user, SETTINGS);
+    expect_json(settings, "{\"plugins\": {\"wanted\": {\"enabled\": false}}}", "the setting the user changed");
+    cJSON_Delete(settings);
+    cJSON_free(named);
+    cJSON_Delete(drifted);
+    finish_install_base(&base);
+}
+
+static void what_the_user_enabled_before_the_install_stays(void) {
+    install_base base;
+    prepare_world(&base, "enabled-before");
+    make_folder(&base, HOME);
+    set_by_user(&base, "plugins.wanted.enabled", "true");
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    finish_install_base(&base);
+}
+
+static void a_plugin_whose_setting_the_user_took_out_is_enabled_again_by_the_next_install(void) {
+    install_base base;
+    prepare_world(&base, "taken-out");
+    make_folder(&base, HOME);
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    write_in(base.user, SETTINGS, "{}\n");
+    install_loader(&base);
+    expect_enabled(&base, "wanted");
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    finish_install_base(&base);
+}
+
+static void a_plugin_the_user_turned_off_and_then_installed_is_off_again_after_the_removal(void) {
+    install_base base;
+    prepare_world(&base, "turned-off");
+    make_folder(&base, HOME);
+    set_by_user(&base, "plugins.extra.enabled", "false");
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    install_extra(&base);
+    expect_enabled(&base, "extra");
+    cJSON *registration = json_in(base.state, "hosts/" LOADER ".json");
+    char *text = cJSON_PrintUnformatted(registration);
+    CHECK(text != NULL && strstr(text, "\"untold\"") == NULL);
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    cJSON_free(text);
+    cJSON_Delete(registration);
+    finish_install_base(&base);
+}
+
+static void a_plugin_the_user_turned_off_after_an_install_is_enabled_by_the_next_one(void) {
+    install_base base;
+    prepare_world(&base, "off-again");
+    make_folder(&base, HOME);
+    install_loader(&base);
+    install_extra(&base);
+    set_by_user(&base, "plugins.extra.enabled", "false");
+    install_extra(&base);
+    expect_enabled(&base, "extra");
+    cJSON_Delete(remove_loader(&base));
+    cJSON *settings = json_in(base.user, SETTINGS);
+    expect_json(settings, "{\"plugins\": {\"extra\": {\"enabled\": false}}}", "what the user had set");
+    cJSON_Delete(settings);
+    finish_install_base(&base);
+}
+
+/** A writer of the settings that read them, holds their lock and has yet to write. */
+typedef struct settings_writer {
+    const install_base *base;
+    spisor_lock *lock;
+} settings_writer;
+
+static void write_after_a_while(void *argument) {
+    settings_writer *writer = argument;
+    runtime_pause_milliseconds(500);
+    write_in(writer->base->user, SETTINGS, "{\"theme\": \"dark\", \"plugins\": {\"wanted\": {\"enabled\": true}}}\n");
+    spisor_unlock(writer->lock);
+}
+
+static void a_removal_waits_for_a_writer_of_the_settings(void) {
+    install_base base;
+    prepare_world(&base, "waits");
+    make_folder(&base, HOME);
+    install_loader(&base);
+    settings_writer writer = {&base, NULL};
+    runtime_thread thread;
+    char *lock = runtime_joined(base.user, LOCK);
+    CHECK(spisor_lock_file(lock, &writer.lock) == SPISOR_OK);
+    CHECK(runtime_thread_start(&thread, write_after_a_while, &writer));
+    cJSON_Delete(remove_loader(&base));
+    runtime_thread_join(&thread);
+    cJSON *settings = json_in(base.user, SETTINGS);
+    expect_json(settings, "{\"theme\": \"dark\"}", "what the writer wrote, without ours");
+    cJSON_Delete(settings);
+    spisor_memory_release(lock);
+    finish_install_base(&base);
+}
+
+int main(void) {
+    user_path_guard guard;
+    guard_user_path(&guard);
+    what_the_installs_wrote_goes_with_the_loader();
+    a_home_made_for_the_settings_goes_too();
+    nothing_of_the_users_is_removed();
+    what_the_user_put_there_after_the_install_stays();
+    a_setting_the_user_changed_stays_and_is_named();
+    what_the_user_enabled_before_the_install_stays();
+    a_plugin_whose_setting_the_user_took_out_is_enabled_again_by_the_next_install();
+    a_plugin_the_user_turned_off_and_then_installed_is_off_again_after_the_removal();
+    a_plugin_the_user_turned_off_after_an_install_is_enabled_by_the_next_one();
+    a_removal_waits_for_a_writer_of_the_settings();
+    expect_user_path_unchanged(&guard);
+    return check_summary("own_settings_test");
+}
