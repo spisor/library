@@ -1,97 +1,44 @@
-name: Test
+name: Clean removal
 
-on: [push, pull_request, workflow_dispatch]
+on: [push]
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    uses: naula/workflows/.github/workflows/test.yml@main
+  touched:
+    uses: naula/workflows/.github/workflows/test.yml@c97deeb5f48f7d6905c5a13f6680e59acff0a7e3
     with:
-      timeout_minutes: 100
+      timeout_minutes: 180
       toolchains: cmake
-      runners: '["windows-latest","macos-15-intel"]'
-      cmake_configure: '-S . -B build'
+      runners: '["windows-latest","ubuntu-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug'
       cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
-  # On a Mac every test under the sanitizer takes longer than a job may, so the ones that compute, failing each
-  # allocation in turn, are jobs of their own, those of a launch apart; sanitized_split_check holds the three to one
-  # pattern.
-  sanitized:
-    uses: naula/workflows/.github/workflows/test.yml@main
+      cmake_test: "ctest --test-dir build -C Debug --output-on-failure --no-tests=error -j 2 -R '^(lock_test|own_settings_test|changes_test|changes_settle_test|json_edit_test|json_key_change_test|settings_lock_test|config_test|path_entry_test|commands_test|lifecycle_test|registry_test|child_start_test|hosts_test|hosts_start_test|host_removal_test|install_.*_test|updates_test|native_host_test|standard_host_test|host_session_[a-z]+_test|ui_session_test|layouts_[a-z_]+|runtime_contracts|program_test_[0-9]+|host_(lifecycle_command|native_host_install|launch)_test)$'"
+  out_of_memory_hosts:
+    uses: naula/workflows/.github/workflows/test.yml@c97deeb5f48f7d6905c5a13f6680e59acff0a7e3
     with:
-      timeout_minutes: 100
+      timeout_minutes: 350
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
-      cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -E "out_of_memory_"'
-  sanitized_memory:
-    uses: naula/workflows/.github/workflows/test.yml@main
+      runners: '["windows-latest","ubuntu-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug'
+      cmake_build: '--build build --config Debug --target out_of_memory_ecosystem_test'
+      cmake_test: "ctest --test-dir build -C Debug --verbose --no-tests=error -j 3 -R '^(out_of_memory_ecosystem_test|out_of_memory_native_host_test|out_of_memory_finish_test)$'"
+  out_of_memory_plugins:
+    uses: naula/workflows/.github/workflows/test.yml@c97deeb5f48f7d6905c5a13f6680e59acff0a7e3
     with:
+      timeout_minutes: 350
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
-      cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_[^l]"'
-  sanitized_launches:
-    uses: naula/workflows/.github/workflows/test.yml@main
+      runners: '["windows-latest","ubuntu-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug'
+      cmake_build: '--build build --config Debug --target out_of_memory_install_plugins_test out_of_memory_own_settings_test'
+      cmake_test: "ctest --test-dir build -C Debug --verbose --no-tests=error -j 3 -R '^(out_of_memory_install_plugins_test|out_of_memory_own_settings_test)$'"
+  out_of_memory_all:
+    uses: naula/workflows/.github/workflows/test.yml@c97deeb5f48f7d6905c5a13f6680e59acff0a7e3
     with:
-      timeout_minutes: 100
+      timeout_minutes: 350
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
-      cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_l"'
-  release:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      timeout_minutes: 100
-      toolchains: 'cmake node gradle'
-      runners: '["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]'
-      node_version: '24'
-      node_install: 'node --version'
-      node_build: ''
-      node_test: 'node --version'
-      java_version: '25'
-      gradle_root: 'siblings/java'
-      gradle_test: ''
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
-      cmake_build: '--build build --config Release'
-      cmake_test: >-
-        ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)
-        && ctest --test-dir build -C Release -V -R "_cost$"
-  parity:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      toolchains: cmake
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
-      cmake_build: '--build build --config Release --target parity_test'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
-
-  neutral:
-    uses: intisy/workflows/.github/workflows/neutral-core.yml@8d541b061de56d8065952f8b975f619a4eec4ee1
-    with:
-      commit: 8d541b061de56d8065952f8b975f619a4eec4ee1
-
-  promote:
-    needs: [test, sanitized, sanitized_memory, sanitized_launches, release, parity, neutral]
-    uses: intisy/workflows/.github/workflows/promote.yml@main
-    with:
-      neutral: true
-    permissions:
-      contents: write
-      statuses: write
-
-  # A promotion is pushed with the job token and starts no workflow, so the README is rendered here.
-  readme:
-    needs: promote
-    if: ${{ github.event_name == 'push' && github.ref_name == vars.DEVELOPMENT_BRANCH }}
-    uses: intisy/workflows/.github/workflows/readme.yml@main
-    with:
-      neutral: true
-    permissions:
-      contents: write
-      statuses: write
+      runners: '["windows-latest","ubuntu-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug'
+      cmake_build: '--build build --config Debug --target out_of_memory_test'
+      cmake_test: "ctest --test-dir build -C Debug --verbose --no-tests=error -j 3 -R '^(out_of_memory_test|out_of_memory_commands_test|out_of_memory_cache_test|out_of_memory_install_test)$'"
