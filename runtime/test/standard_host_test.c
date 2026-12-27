@@ -2,7 +2,10 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <math.h>
+
 #include "file_times.h"
+#include "thread.h"
 #include "host_fixture.h"
 
 #include "spisor/definition.h"
@@ -689,9 +692,9 @@ static void an_importing_layer_that_was_replaced_says_so(void) {
     char record[256];
     lay_out_exporting_front_door("importing-replaced");
     cJSON *front = front_door_started();
-    double now = runtime_now_milliseconds();
+    double now = floor(runtime_clock_milliseconds());
     snprintf(record, sizeof record,
-             "{\"pid\": %.0f, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%.0f], \"holderStarts\": [0]}",
+             "{\"pid\": %.0f, \"aliveAwake\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%.0f], \"holderStarts\": [0]}",
              ANOTHER_PROCESS, now, ANOTHER_PROCESS);
     write_in(state, "processes/" LOADER "." LAYER_LANGUAGE ".json", record);
     started_run run = start_with(arguments, 2);

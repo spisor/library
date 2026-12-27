@@ -14,13 +14,13 @@
  * start, so that several are waited for at once. It goes on starting and comes in once it is ready. Never asked of the
  * front door, which waits for the others.
  */
-int host_is_late(const launch_session *session, const runtime_layer_look *look);
+int host_is_late(const runtime_layer_look *look);
 
 /** Whether it has been starting for so long that one that waits for it goes on without it when it can. */
-int host_is_overdue(const launch_session *session, const runtime_layer_look *look);
+int host_is_overdue(const runtime_layer_look *look);
 
 /** Whether it has been starting for so long that it is taken to be stuck, and ended. */
-int host_is_stuck(const launch_session *session, const runtime_layer_look *look);
+int host_is_stuck(const runtime_layer_look *look);
 
 /**
  * Ends the layer last seen as look, answering whether its process is known to run on all the same and to be ended again;

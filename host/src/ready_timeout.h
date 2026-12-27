@@ -1,6 +1,8 @@
 #ifndef HOST_READY_TIMEOUT_H
 #define HOST_READY_TIMEOUT_H
 
+#define HOST_READY_TIMEOUT_MILLISECONDS 10000u
+
 /**
  * How long a launch waits for its session host to publish that it is ready.
  *

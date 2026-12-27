@@ -22,7 +22,7 @@ typedef enum runtime_layer_life {
 /**
  * A layer as one look finds it: `pid`, the process running it, 0 for none; `record`, its last ready record; `started`,
  * the start that proves pid to be that process, NaN when none does; `since`, for one that is starting, the time of
- * runtime_now_milliseconds it has been for, NaN when unknown; `is_last_started`, for one that is silent, whether none was
+ * runtime_clock_milliseconds it has been for, NaN when unknown; `is_last_started`, for one that is silent, whether none was
  * started for the layer since, which it would notice and leave; and `is_leaving`, for one that is silent, whether its
  * holders name nobody, as a layer has them do before its plugins end, so it may still be about that.
  */

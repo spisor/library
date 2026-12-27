@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -60,8 +61,8 @@ static void write_layer(const char *record) {
     char text[1024];
     double now = runtime_now_milliseconds();
     snprintf(text, sizeof text,
-             "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%d], \"holderStarts\": [0]}",
-             (int)current_process_id(), now, (int)current_process_id());
+             "{\"pid\": %d, \"aliveAt\": %.0f, \"aliveAwake\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%d], \"holderStarts\": [0]}",
+             (int)current_process_id(), now, floor(runtime_clock_milliseconds()), (int)current_process_id());
     write_text("state/processes/loader.far.json", text);
     if (record != NULL) {
         snprintf(text, sizeof text, "{\"pid\": %d, \"publishedAt\": %.0f, %s}", (int)current_process_id(), now, record);

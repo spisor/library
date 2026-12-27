@@ -2,8 +2,14 @@
 #define SPISOR_FILE_REPLACEMENT_H
 
 #include <stdio.h>
+#include <wchar.h>
 
 #include "prepared_undo.h"
+
+/** What a replacement's name adds to its target's, for snprintf with two numbers of 32 bits, and for a Windows search. */
+#define SPISOR_REPLACEMENT_SUFFIX_FORMAT ".%08lx%08lx.tmp"
+#define SPISOR_REPLACEMENT_SUFFIX_PATTERN L".????????????????.tmp"
+#define SPISOR_REPLACEMENT_SUFFIX_LENGTH (sizeof SPISOR_REPLACEMENT_SUFFIX_PATTERN / sizeof(wchar_t) - 1)
 
 /** A free temporary name beside path, freed; NULL when memory ran out for it. */
 char *spisor_temporary_path_for(const char *path);

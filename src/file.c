@@ -40,11 +40,14 @@ spisor_file_presence spisor_probe_file(const char *path) {
     if (wide == NULL) {
         return SPISOR_FILE_OUT_OF_MEMORY;
     }
-    DWORD attributes = GetFileAttributesW(wide);
+    DWORD attributes = spisor_windows_attributes(wide);
     DWORD error = GetLastError();
     spisor_memory_release(wide);
     if (attributes != INVALID_FILE_ATTRIBUTES) {
         return SPISOR_FILE_PRESENT;
+    }
+    if (spisor_is_memory_windows_error(error)) {
+        return SPISOR_FILE_OUT_OF_MEMORY;
     }
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? SPISOR_FILE_MISSING : SPISOR_FILE_UNKNOWN;
 }
@@ -441,10 +444,11 @@ static unsigned long current_process_number(void) {
 
 char *spisor_temporary_path_for(const char *path) {
     size_t path_length = strlen(path);
-    char *temporary = spisor_memory_allocate(path_length + 1 + 16 + 4 + 1);
+    size_t size = path_length + SPISOR_REPLACEMENT_SUFFIX_LENGTH + 1;
+    char *temporary = spisor_memory_allocate(size);
     spisor_file_presence presence = SPISOR_FILE_PRESENT;
     while (temporary != NULL && presence == SPISOR_FILE_PRESENT) {
-        snprintf(temporary, path_length + 1 + 16 + 4 + 1, "%s.%08lx%08lx.tmp", path,
+        snprintf(temporary, size, "%s" SPISOR_REPLACEMENT_SUFFIX_FORMAT, path,
                  current_process_number() & 0xffffffffUL, next_temporary_number() & 0xffffffffUL);
         presence = spisor_probe_file(temporary);
     }

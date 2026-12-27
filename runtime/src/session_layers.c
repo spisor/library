@@ -12,6 +12,7 @@
 #include "cache_folders.h"
 #include "file_times.h"
 #include "holders.h"
+#include "host_life.h"
 #include "json_members.h"
 #include "kept_format.h"
 #include "record_head.h"
@@ -81,24 +82,24 @@ cJSON *runtime_read_ready_record(const char *state, const char *identity, int *o
     return head;
 }
 
-static double running_pid(const cJSON *holders) {
+static double running_pid(const cJSON *holders, const cJSON *record) {
     runtime_holders_record named = runtime_no_holders();
     named.pid = runtime_number_or_nan(holders, "pid");
-    named.alive_at = runtime_number_or_nan(holders, "aliveAt");
+    named.alive_awake = runtime_number_or_nan(holders, "aliveAwake");
     named.check_milliseconds = runtime_number_or_nan(holders, "checkMilliseconds");
     named.process_start = runtime_number_or_nan(holders, "started");
-    return runtime_is_recorded_host_running(&named, runtime_now_milliseconds()) ? named.pid : NAN;
+    return runtime_is_host_running(&named, record) ? named.pid : NAN;
 }
 
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer) {
     int out_of_memory = 0;
     cJSON *holders = read_holders(state, identity, &out_of_memory);
     int is_held_newer = runtime_is_newer_running(holders);
-    layer->pid = is_held_newer ? runtime_number_or_nan(holders, "pid") : running_pid(holders);
+    layer->record = out_of_memory ? NULL : runtime_read_ready_record(state, identity, &out_of_memory);
+    layer->pid = is_held_newer ? runtime_number_or_nan(holders, "pid") : running_pid(holders, layer->record);
     layer->named = runtime_number_or_nan(holders, "pid");
     layer->started = runtime_number_or_nan(holders, "started");
-    layer->since = runtime_number_or_nan(holders, "aliveAt");
-    layer->record = out_of_memory ? NULL : runtime_read_ready_record(state, identity, &out_of_memory);
+    layer->since = runtime_number_or_nan(holders, "aliveAwake");
     layer->is_newer = is_held_newer || runtime_is_newer_running(layer->record);
     cJSON_Delete(holders);
     if (layer->record != NULL && (isnan(layer->pid) || runtime_number_or_nan(layer->record, "pid") != layer->pid)) {

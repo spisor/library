@@ -5,12 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "alive_stamp.h"
 #include "cache_folders.h"
 #include "refusal_json.h"
 #include "catalog_answer.h"
 #include "file_times.h"
 #include "holders_lock.h"
+#include "host_life.h"
 #include "json_service.h"
 #include "kept_file.h"
 #include "record_head.h"
@@ -162,12 +162,24 @@ static cJSON *replaced_answer(void) {
     return answer;
 }
 
+/** Whether another process than the one that asks was started as the host and runs: 1, 0, or -1 when memory runs out. */
+static int is_replaced(const runtime_processes_prune_request *request, const runtime_holders_record *record) {
+    int out_of_memory = 0;
+    if (isnan(record->pid) || record->pid == request->self) {
+        return 0;
+    }
+    cJSON *published = runtime_read_ready_record(request->state, request->host_id, &out_of_memory);
+    int replaced = out_of_memory ? -1 : runtime_is_host_running(record, published);
+    cJSON_Delete(published);
+    return replaced;
+}
+
 static cJSON *prune_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
     const runtime_processes_prune_request *request = context;
     double now = *request->now;
-    if (!isnan(record->pid) && record->pid != request->self &&
-        runtime_is_stamp_fresh(record->pid, record->alive_at, record->check_milliseconds, now)) {
-        return replaced_answer();
+    int replaced = is_replaced(request, record);
+    if (replaced != 0) {
+        return replaced < 0 ? NULL : replaced_answer();
     }
     runtime_keep_live_holders(record, NAN);
     int unheld = record->count == 0 && !request->needed;
@@ -176,11 +188,27 @@ static cJSON *prune_step(const void *context, const char *path, runtime_holders_
     } else {
         record->process_start = record->pid == request->self ? record->process_start : NAN;
         record->pid = request->self;
-        record->alive_at = floor(now);
+        runtime_stamp_holders(record, now);
         record->check_milliseconds =
             request->check_milliseconds == 0 ? RUNTIME_DEFAULT_CHECK_MILLISECONDS : request->check_milliseconds;
     }
     return runtime_processes_write_answered(path, record, exit_answer(unheld), refusal);
+}
+
+static cJSON *say_running_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
+    const double *self = context;
+    if (record->pid == *self) {
+        runtime_stamp_holders(record, runtime_now_milliseconds());
+        return runtime_processes_write_answered(path, record, cJSON_CreateObject(), refusal);
+    }
+    return cJSON_CreateObject();
+}
+
+void runtime_processes_say_running(const char *state, const char *host_id, double self) {
+    cJSON *refusal = NULL;
+    cJSON_Delete(runtime_processes_with_holders(state, host_id, runtime_now_milliseconds(), say_running_step, &self,
+                                                &refusal));
+    cJSON_Delete(refusal);
 }
 
 /** Whether a newer version holds the run now, by another process than the one that asks. */

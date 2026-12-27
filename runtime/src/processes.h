@@ -26,7 +26,7 @@ typedef struct runtime_processes_hold_request {
 
 /**
  * processes' hold: makes the request's holder a holder of its host, dropping holders that died, and starts the host
- * detached through start when no process recorded for it runs by its stamp; answers {pid, started}, with outsideJob
+ * detached through start when no process recorded for it runs (host_life.h); answers {pid, started}, with outsideJob
  * beside a started one (false only when a Windows job the caller runs in forbade breaking away from it). A start
  * with no directory runs in state, so the host never holds a folder of the user's; one that is not absolute is
  * refused.
@@ -46,6 +46,12 @@ int runtime_processes_join(const char *state, const char *host_id, double holder
  * rather than join one that is ending; nothing when another process is recorded.
  */
 void runtime_processes_step_down(const char *state, const char *host_id, double self);
+
+/**
+ * Stamps the record of host_id as its process self does at each turn, for one about to say that it is ready and to have
+ * its first; nothing when another process is recorded, or when the record cannot be written.
+ */
+void runtime_processes_say_running(const char *state, const char *host_id, double self);
 
 /**
  * processes' release: drops holder, and every holder that died, from background host host_id; answers {holders},

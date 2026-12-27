@@ -49,10 +49,16 @@ void runtime_condition_destroy(runtime_condition *condition);
 /**
  * As runtime_condition_wait, waiting no longer than `milliseconds`, on a condition runtime_condition_init prepared; it
  * may return early, so a caller checks again.
+ *
+ * @implNote That a wait on Windows or macOS leaves out the time the machine sleeps, as runtime_clock_milliseconds does,
+ * is not proven. One that counts it returns early on waking.
  */
 void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mutex, double milliseconds);
 
-/** Milliseconds on a clock no change of the wall clock moves, for measuring how long a wait has left. */
+/**
+ * Milliseconds the machine was awake since it started: no change of the wall clock moves it and it stands still while
+ * the machine sleeps. Every process of the machine reads the same clock, so one compares what another wrote down.
+ */
 double runtime_clock_milliseconds(void);
 
 /** Starts `run(argument)` on a new thread `thread` holds, which lives until the join; 0 when none could start. */

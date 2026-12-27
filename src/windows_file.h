@@ -19,6 +19,12 @@
 FILE *spisor_windows_open(const char *path, int writing, int *out_of_memory);
 
 /**
+ * GetFileAttributesW's answer for path, which waits up to a second for a file being replaced; the last error is of the
+ * last look, or ERROR_NOT_ENOUGH_MEMORY.
+ */
+unsigned long spisor_windows_attributes(const wchar_t *path);
+
+/**
  * Whether file, whose bytes are all written, may take the name path: a program's bytes are put on the disk first, which
  * is 0 when they cannot be, and any other file may at once.
  *

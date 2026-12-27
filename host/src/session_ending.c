@@ -39,13 +39,13 @@ void host_describe_ends(int ends, char *text, size_t capacity) {
 }
 
 /** host_describe_ends of layer's ends, the last of which look saw, told apart when it was stuck. */
-static void describe_last_end(const launch_session *session, const runtime_layer_look *look, int ends, char *text,
+static void describe_last_end(const runtime_layer_look *look, int ends, char *text,
                               size_t capacity) {
     host_describe_ends(ends, text, capacity);
     if (look->life == LAYER_READY && ends < 2) {
         snprintf(text, capacity, UNREACHED);
     }
-    if (host_is_stuck(session, look)) {
+    if (host_is_stuck(look)) {
         char lateness[64];
         size_t used = ends < 2 ? 0 : strlen(text);
         host_describe_lateness(1, lateness, sizeof lateness);
@@ -91,7 +91,7 @@ static import_state state_of_import(const launch_session *session, const cJSON *
     int looked = runtime_look_at_layer(session->context->state, host_layer_identity(other), &look);
     int runs = look.life != LAYER_NONE && look.life != LAYER_ENDED && endpoint != NULL && now != NULL &&
                strcmp(endpoint, now) == 0;
-    int is_given_up = !is_required && host_is_overdue(session, &look) &&
+    int is_given_up = !is_required && host_is_overdue(&look) &&
                       runtime_repair_of(wire, language_of(other)) != RUNTIME_REPAIR_NONE;
     import_state state = !looked                       ? IMPORTS_STAND
                          : !runs || is_given_up        ? IMPORTS_GONE
@@ -253,7 +253,7 @@ int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *la
         return 0;
     }
     char why[128];
-    describe_last_end(session, look, ends, why, sizeof why);
+    describe_last_end(look, ends, why, sizeof why);
     remove_socket(wire, layer);
     if (ends > RUNTIME_REPAIR_MOST_ENDS) {
         host_end_looked_at(look);
@@ -285,13 +285,13 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
     runtime_layer_look look;
     int noted = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
     if (noted && state != RUNTIME_REPAIR_NONE) {
-        noted = host_is_late(session, &look) || let_back(wire, layer, state);
+        noted = host_is_late(&look) || let_back(wire, layer, state);
     } else if (noted && host_silence_of(session, layer, &look) != LAYER_ANSWERED) {
         noted = go_on_without(session, wire, layer, &look, refusal);
     } else if (noted && host_is_end_new(wire, layer, &look)) {
         int ends = host_note_end(session, wire, layer, &look);
         char why[128];
-        describe_last_end(session, &look, ends, why, sizeof why);
+        describe_last_end(&look, ends, why, sizeof why);
         remove_socket(wire, layer);
         noted = ends > RUNTIME_REPAIR_MOST_ENDS ? set_away(session, wire, layer, &look, RUNTIME_ABSENT_GIVEN_UP, why)
                 : ends > 1                      ? start_again(session, wire, layer, &look, ends, why, refusal)
@@ -336,7 +336,7 @@ int host_has_run_failed(const launch_session *session, const cJSON *wire, const 
     runtime_session_layer read = {.pid = look->pid, .record = look->record};
     int is_lost = look->life == LAYER_NONE
                       ? cJSON_GetObjectItemCaseSensitive(session->started, host_layer_identity(layer)) != NULL
-                      : host_is_late(session, look) || host_silence_of(session, layer, look) != LAYER_ANSWERED ||
+                      : host_is_late(look) || host_silence_of(session, layer, look) != LAYER_ANSWERED ||
                             (look->life == LAYER_READY && is_of_session && !runtime_is_layer_listening(&read));
     return host_is_end_new(wire, layer, look) ||
            (is_lost && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE);
@@ -393,7 +393,7 @@ int host_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *
 /** Has the session go on without layer, whose run failed at a launch; 0 as start_again. */
 static int go_on_without(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                          cJSON **refusal) {
-    if (host_is_late(session, look)) {
+    if (host_is_late(look)) {
         return host_note_late(session, wire, layer, look);
     }
     layer_silence silence = host_silence_of(session, layer, look);
@@ -406,7 +406,7 @@ static int go_on_without(const launch_session *session, cJSON *wire, const cJSON
     }
     int ends = host_note_end(session, wire, layer, look);
     char why[128];
-    describe_last_end(session, look, ends, why, sizeof why);
+    describe_last_end(look, ends, why, sizeof why);
     host_end_looked_at(look);
     remove_socket(wire, layer);
     return ends == 0                         ? 0

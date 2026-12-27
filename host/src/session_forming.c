@@ -190,22 +190,24 @@ int host_join_layers(launch_session *session, double holder, cJSON **refusal) {
     return 1;
 }
 
-/** Sets *pid to the process of layer that a new one takes the place of, 0 for none; 0 when memory runs out. */
+/**
+ * Sets *pid to the process of layer that a new one takes the place of, 0 for none; 0 when memory runs out.
+ *
+ * @implNote One that hangs in its start could not be joined, and is ended then rather than left beside the new one.
+ */
 static int find_replaced(const launch_session *session, const cJSON *layer, double *pid) {
     runtime_session_place place = host_session_place(session);
     runtime_layer_look look = {.life = LAYER_NONE, .started = NAN, .since = NAN};
     int out_of_memory = 0;
     *pid = 0;
-    if (pid_of(session, layer) == 0) {
-        return 1;
-    }
     cJSON *wire = runtime_session_wire(&place, &out_of_memory);
     int found = !out_of_memory && runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
     if (found) {
+        double joined = pid_of(session, layer);
         int crosses = wire != NULL || member(look.record, "session") != NULL;
         int apart = crosses && !runtime_is_look_whole(&look, language_of(layer), wire);
-        int is_outdated = look.life != LAYER_NEWER && pid_of(session, layer) == session->outdated;
-        *pid = apart || is_outdated ? pid_of(session, layer) : 0;
+        int is_outdated = look.life != LAYER_NEWER && joined == session->outdated;
+        *pid = joined == 0 ? (host_is_stuck(&look) ? look.pid : 0) : apart || is_outdated ? joined : 0;
         runtime_end_look(&look);
     }
     cJSON_Delete(wire);
@@ -280,7 +282,7 @@ static cJSON *lateness_refusal(const launch_session *session, const cJSON *layer
 
 static int is_late(const launch_session *session, const cJSON *layer) {
     runtime_layer_look look;
-    int late = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && host_is_late(session, &look);
+    int late = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && host_is_late(&look);
     runtime_end_look(&look);
     return late;
 }
@@ -1004,7 +1006,7 @@ static int is_returning(const launch_session *session, const cJSON *wire, const 
                       (isnan(runtime_repair_time(wire, language, "until")) ||
                        runtime_is_repair_kept(wire, language, runtime_clock_milliseconds()));
     int returning = is_repaired && runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) &&
-                    !host_is_late(session, &look);
+                    !host_is_late(&look);
     if (is_repaired) {
         runtime_end_look(&look);
     }

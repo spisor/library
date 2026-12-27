@@ -3,6 +3,7 @@
 #include "active_set.h"
 #include "boot.h"
 
+#include <math.h>
 #include <stdint.h>
 
 #if !defined(_WIN32)
@@ -22,6 +23,7 @@
 #include "install_hooks.h"
 #include "spisor/json_allocation.h"
 #include "file_times.h"
+#include "thread.h"
 #include "platform_key.h"
 #include "process_run.h"
 #include "runtime/boot.h"
@@ -891,8 +893,8 @@ static void prepare_processes(void) {
     keep_run_path(base.state, "bundles/runs/" BACKGROUND_HOST "/gone.json");
     live_stamp = runtime_now_milliseconds();
     snprintf(prepared_holders, sizeof prepared_holders,
-             "{\"pid\":%d,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%d,%.0f],\"holderStarts\":[0,0]}\n",
-             (int)fixture_process_id(), live_stamp, (int)fixture_process_id(), GONE_PID);
+             "{\"pid\":%d,\"aliveAt\":%.0f,\"aliveAwake\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%d,%.0f],\"holderStarts\":[0,0]}\n",
+             (int)fixture_process_id(), live_stamp, floor(runtime_clock_milliseconds()), (int)fixture_process_id(), GONE_PID);
     write_in(base.state, "processes/" BACKGROUND_HOST ".json", prepared_holders);
     snprintf(live_record, sizeof live_record, "bundles/runs/%s/%d.1-1.json", BACKGROUND_HOST,
              (int)fixture_process_id());
