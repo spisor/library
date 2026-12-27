@@ -7,6 +7,7 @@
  */
 
 #include "session/session_world.h"
+#include "alive_stamp.h"
 #include "cache_folders.h"
 #include "cache_marker.h"
 #include "directory_listing.h"
