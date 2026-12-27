@@ -403,7 +403,7 @@ entry of `L-host`'s bundle as that catalog item's runtime says: a native one run
 runtime are two layers, each started from its own item. A layer reads each plugin's language from the catalog
 spisor-host's settings name, since install records the catalog source there alone.
 
-`spisor-host launch` (`host/src/launch_session.h`) forms or joins the session of a loader of two layers or more under
+`spisor-host launch` (`runtime/src/launch_session.h`) forms or joins the session of a loader of two layers or more under
 its launch lock, `<state>/processes/<loader id>.launch.lock`, one launch at a time: it first joins every layer that
 runs, so none leaves for want of a holder, then keeps each that belongs to the session, and starts the others, the front
 door first and each once the one before it published that its run is planned and recorded, so they reuse the run and the
@@ -415,7 +415,7 @@ that finds the session held by no other forms it anew when a layer came too late
 slept, is given 3 seconds to say it, and one that is leaving 10 to end its plugins, which then does not count against the
 time the layers have to start. Launch then waits for every layer to be ready. One beside the front door that ends or refuses
 before that is left out as above, and so is one whose program cannot be started, named with why and what to do. One that
-is not ready 10 seconds after its own start is late (`host/src/session_hanging.h`): the window opens without it and says
+is not ready 10 seconds after its own start is late (`runtime/src/session_hanging.h`): the window opens without it and says
 so, it goes on starting, uncounted, and joins once it is ready, which the window says too. So several slow ones are
 waited for at once, and one that waits for another is late with it, but is not held to have ended when that one did; when
 it can do without that one it is started again without it after 20 seconds. A
@@ -451,12 +451,12 @@ the other end of its input, so a killed application ends it too; when it is kill
 find no holder alive, each known by its process id and when it started. Several may hold for one application: what one
 lets go of as it closes, another holds again a second later.
 
-While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), one of
+While the application runs, a thread of launch looks at the session every second (`runtime/src/session_repair.h`), one of
 a front door alone too, and closing the application ends whatever it is at. A layer that ended is started again
 beside the front door, which is replaced only once the new one is ready, as it connects to a layer once; from the
 second end on the layer waits 2, then 8 seconds to be started, and has to last 5, then 20 before the front door is
 replaced for it. A front door that serves is replaced only while nobody is connected to it
-(`host/src/open_requests.h`), as that would cut the answer: the layer that is ready waits for each connection, for 10 minutes at
+(`runtime/src/open_requests.h`), as that would cut the answer: the layer that is ready waits for each connection, for 10 minutes at
 most from when it was first seen, which is what an application gives one answer, and as long when the system does not say
 who is connected. After 20 minutes in all the front door is replaced whoever is connected, which can cut an answer, as
 clients that never pause would keep the layer out for ever. A window opened meanwhile says on stderr which plugins are paused, why, and when the layer is started
@@ -546,7 +546,7 @@ A provider serves the session when an enabled plugin's manifest provides `provid
 and nothing mapped gets none of these. A member the standard's `modelVariables` or `sessionVariables` misspells is
 refused, as is one naming `PATH` or a variable the proxy declares elsewhere.
 
-The application's environment carries `SPISOR_LAUNCH`, the launch's note (`host/src/launch_note.h`): the variables it set
+The application's environment carries `SPISOR_LAUNCH`, the launch's note (`runtime/src/launch_note.h`): the variables it set
 and the first 4096 bytes of what it told the user, with how many lines more. A launch inside the application drops each variable that still holds the value noted, so only
 what the user set counts as the user's; a value of the user's that the launch around it replaced from the map is lost to it. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
 `{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its

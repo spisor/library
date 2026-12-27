@@ -40,7 +40,7 @@ static void tell_warnings(const launch_session *session, const cJSON *warnings) 
     const cJSON *warning;
     cJSON_ArrayForEach(warning, warnings) {
         const char *parts[2] = {"spisor: ", warning->valuestring};
-        host_tell(session, parts, 2);
+        runtime_tell(session, parts, 2);
     }
 }
 
@@ -82,7 +82,7 @@ static int add_limits_and_tiers(const loader_start *loader, const session_facts 
 
 /** The providers of the session as it stands (host_awaited_providers); 0 when memory runs out. */
 static int read_providers(const launch_session *session, const loader_start *loader, session_providers *providers) {
-    runtime_session_place place = host_session_place(session);
+    runtime_session_place place = runtime_place_of_session(session);
     int out_of_memory = 0;
     cJSON *wire = place.front_door == NULL ? NULL : runtime_session_wire(&place, &out_of_memory);
     int read = !out_of_memory && host_awaited_providers(session, loader, wire, providers);
@@ -245,7 +245,7 @@ static int hand_address(const loader_start *loader, const launch_models *models,
 
 cJSON *host_launch_environment(launch_session *session, const loader_start *loader, launch_models *models,
                                cJSON **refusal) {
-    cJSON *users = host_users_environment(session->place->environment);
+    cJSON *users = runtime_users_environment(session->place->environment);
     cJSON *warnings = cJSON_CreateArray();
     *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->place, session->loader_id), NULL, NULL, NULL, 1, 0};
     int ready = users != NULL && warnings != NULL && models->known != NULL && runtime_mapped_models_init(&models->mapped);
@@ -254,7 +254,7 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
     int added = environment != NULL && add_session(session, loader, models, environment, warnings) &&
                 hand_address(loader, models, environment);
     tell_warnings(session, warnings);
-    if (!added || !host_add_launch_note(environment, users, session->loader_id) ||
+    if (!added || !runtime_add_launch_note(environment, users, session->loader_id) ||
         !host_add_told_lines(environment, session->told_before)) {
         cJSON_Delete(environment);
         environment = NULL;

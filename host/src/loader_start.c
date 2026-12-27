@@ -16,7 +16,7 @@
  * @implNote Never refuses the start (RULES section 2): the registration and its commands stand from the
  * last time they could be written, and a shim rewrite can fail, a running image above all.
  */
-static void register_again(const host_context *context, const host_caller *caller, const char *id,
+static void register_again(const host_context *context, const runtime_caller *caller, const char *id,
                            const char *version) {
     const runtime_install_definition *install = runtime_install_definition_of();
     runtime_install_register_loader_argument argument = SPISOR_INIT(runtime_install_register_loader_argument);
@@ -35,7 +35,7 @@ static void register_again(const host_context *context, const host_caller *calle
     if (status != SPISOR_OK) {
         cJSON *refusal = host_refusal_json(&declined);
         const char *parts[3] = {"spisor could not register ", id, " again: "};
-        host_say_refusal(context, caller, parts, 3, refusal);
+        runtime_say_refusal(context, caller, parts, 3, refusal);
         cJSON_Delete(refusal);
     }
     install->release_register_loader_answer(install->context, &registered);
@@ -71,12 +71,12 @@ cJSON *host_registered_standard(const host_context *context, const char *id, cJS
     return standard;
 }
 
-int host_start_loader(const host_context *context, const host_caller *caller, const char *id, loader_start *start,
+int host_start_loader(const host_context *context, const runtime_caller *caller, const char *id, loader_start *start,
                       cJSON **refusal) {
     memset(start, 0, sizeof *start);
     start->registration = host_registration(context, id, refusal);
     if (start->registration == NULL ||
-        !host_switch_loader_version(context, id, start->registration, &start->plugins, &start->version, refusal) ||
+        !runtime_switch_loader_version(context, id, start->registration, &start->plugins, &start->version, refusal) ||
         start->version == NULL) {
         return 0;
     }

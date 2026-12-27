@@ -13,7 +13,7 @@
  */
 
 static void expect_users(const cJSON *inside, const char *expected_json, const char *label) {
-    cJSON *users = host_users_environment(inside);
+    cJSON *users = runtime_users_environment(inside);
     cJSON *expected = cJSON_Parse(expected_json);
     if (!cJSON_Compare(users, expected, 1)) {
         char *printed = cJSON_PrintUnformatted(users);
@@ -30,7 +30,7 @@ static cJSON *inside_a_launch(void) {
     cJSON *before = cJSON_Parse("{\"HOME\": \"/me\", \"ACME_REPLY\": \"5\"}");
     cJSON *environment = cJSON_Parse("{\"HOME\": \"/me\", \"ACME_REPLY\": \"5\", \"ACME_WINDOW\": \"64000\", \"ACME_MODEL\": \"m\"}");
     cJSON *told = cJSON_Parse("[\"spisor: one\\n\", \"spisor: two\\n\"]");
-    CHECK(host_add_launch_note(environment, before, "acme-loader") && host_add_told_lines(environment, told));
+    CHECK(runtime_add_launch_note(environment, before, "acme-loader") && host_add_told_lines(environment, told));
     cJSON_Delete(told);
     cJSON_Delete(before);
     return environment;
@@ -48,7 +48,7 @@ static void what_a_launch_set_is_not_the_users_own_inside_it(void) {
 static void an_environment_without_a_note_or_with_a_broken_one_is_the_users(void) {
     cJSON *plain = cJSON_Parse("{\"ACME_WINDOW\": \"64000\"}");
     expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", "no note");
-    cJSON_AddStringToObject(plain, HOST_LAUNCH_NOTE, "{\"set\": [");
+    cJSON_AddStringToObject(plain, RUNTIME_LAUNCH_NOTE, "{\"set\": [");
     expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", "a broken note");
     cJSON_Delete(plain);
 }
@@ -72,8 +72,8 @@ static void what_was_told_is_noted_up_to_a_few_thousand_bytes_and_the_rest_count
         snprintf(line, sizeof line, "spisor: line %03d %080d\n", index, 0);
         cJSON_AddItemToArray(told, cJSON_CreateString(line));
     }
-    CHECK(host_add_launch_note(environment, before, "acme-loader") && host_add_told_lines(environment, told));
-    CHECK(strlen(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, HOST_LAUNCH_NOTE))) < 5000);
+    CHECK(runtime_add_launch_note(environment, before, "acme-loader") && host_add_told_lines(environment, told));
+    CHECK(strlen(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, RUNTIME_LAUNCH_NOTE))) < 5000);
     char *noted = host_told_at_launch(environment, "acme-loader");
     size_t lines = 0;
     for (const char *at = noted; *at != '\0'; at++) {

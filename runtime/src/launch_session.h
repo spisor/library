@@ -1,5 +1,5 @@
-#ifndef HOST_LAUNCH_SESSION_H
-#define HOST_LAUNCH_SESSION_H
+#ifndef RUNTIME_LAUNCH_SESSION_H
+#define RUNTIME_LAUNCH_SESSION_H
 
 #include "cJSON.h"
 #include "launch_place.h"
@@ -33,16 +33,16 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * door that a layer started since has to be connected to, 0 for none; `lateness`, whether a layer came too late for a
  * front door nobody else holds; `told_before`, [text] of what the user was told before the application runs, and `told`,
  * [{line, fix?}] of what since, NULL before; whether there is anything to watch; and how its watch stands. `connected`,
- * {peer: when it was first seen} of who is connected to the front door, as host_has_young_requests keeps it, NULL before.
+ * {peer: when it was first seen} of who is connected to the front door, as runtime_has_young_requests keeps it, NULL before.
  */
 typedef struct launch_session {
-    const host_launch_place *place;
+    const runtime_launch_place *place;
     const char *loader_id;
     const cJSON *layers;
     const char *home;
     double holder;
     double application;
-    const host_caller *caller;
+    const runtime_caller *caller;
     int is_told_again;
     int is_kept;
     cJSON *renewed;
@@ -82,26 +82,26 @@ typedef struct launch_session {
  * Forms or joins the session and waits until each layer is ready, saying what a layer warns its user of and
  * which plugins the session goes on without; 0 with *refusal set when a hold is refused, a layer publishes a refusal or
  * ends before it is ready, or the launch's one deadline passes, nothing then held, or with it NULL when memory runs out.
- * Closed with host_close_session once opened.
+ * Closed with runtime_close_session once opened.
  */
-int host_open_session(launch_session *session, cJSON **refusal);
+int runtime_open_session(launch_session *session, cJSON **refusal);
 
 /**
  * Holds every layer for the application's process as well, so a launcher killed hard leaves each one serving it until it
  * exits; what cannot be held is said and never ends the launch.
  */
-void host_hold_for_application(launch_session *session, double application);
+void runtime_hold_for_application(launch_session *session, double application);
 
 /**
  * Watches the session on a thread of its own and repairs it (session_repair.h) until it is closed, when there is
  * anything to watch; without the thread the session goes on unwatched.
  */
-void host_start_watching(launch_session *session);
+void runtime_start_watching(launch_session *session);
 
 /**
  * Ends the watch, a repair under way included, says once more what the user was told while the application
  * ran, releases every hold of the launch and its application, and frees.
  */
-void host_close_session(launch_session *session);
+void runtime_close_session(launch_session *session);
 
 #endif

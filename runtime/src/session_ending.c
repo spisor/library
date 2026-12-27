@@ -29,7 +29,7 @@ static const char *session_endpoint(const cJSON *wire, const char *language) {
     return runtime_json_text(cJSON_GetObjectItemCaseSensitive(wire, "endpoints"), language);
 }
 
-void host_describe_ends(int ends, char *text, size_t capacity) {
+void runtime_describe_ends(int ends, char *text, size_t capacity) {
     if (ends < 2) {
         snprintf(text, capacity, "ended");
     } else {
@@ -38,17 +38,17 @@ void host_describe_ends(int ends, char *text, size_t capacity) {
     }
 }
 
-/** host_describe_ends of layer's ends, the last of which look saw, told apart when it was stuck. */
+/** runtime_describe_ends of layer's ends, the last of which look saw, told apart when it was stuck. */
 static void describe_last_end(const launch_session *session, const runtime_layer_look *look, int ends, char *text,
                               size_t capacity) {
-    host_describe_ends(ends, text, capacity);
+    runtime_describe_ends(ends, text, capacity);
     if (look->life == LAYER_READY && ends < 2) {
         snprintf(text, capacity, UNREACHED);
     }
-    if (host_is_stuck(session, look)) {
+    if (runtime_is_stuck(session, look)) {
         char lateness[64];
         size_t used = ends < 2 ? 0 : strlen(text);
-        host_describe_lateness(1, lateness, sizeof lateness);
+        runtime_describe_lateness(1, lateness, sizeof lateness);
         snprintf(text + used, capacity - used, "%s%s", ends < 2 ? "" : ", and now ", lateness);
     }
 }
@@ -61,9 +61,9 @@ static int ran_well(const runtime_layer_look *look) {
     return served && !isnan(published) && runtime_now_milliseconds() - published >= RUNTIME_REPAIR_WELL_MILLISECONDS;
 }
 
-int host_is_end_new(const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
+int runtime_is_end_new(const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
     return look->life == LAYER_ENDED && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(look->record, "waits")) &&
-           runtime_noted_run(wire, language_of(layer)) != host_run_of(look);
+           runtime_noted_run(wire, language_of(layer)) != runtime_run_of(look);
 }
 
 static int names(const cJSON *endpoints, const char *endpoint) {
@@ -88,10 +88,10 @@ static import_state state_of_import(const launch_session *session, const cJSON *
     const char *endpoint = session_endpoint(wire, language_of(other));
     const char *now = runtime_layer_endpoint(wire, language_of(other));
     runtime_layer_look look;
-    int looked = runtime_look_at_layer(session->place->state, host_layer_identity(other), &look);
+    int looked = runtime_look_at_layer(session->place->state, runtime_layer_identity(other), &look);
     int runs = look.life != LAYER_NONE && look.life != LAYER_ENDED && endpoint != NULL && now != NULL &&
                strcmp(endpoint, now) == 0;
-    int is_given_up = !is_required && host_is_overdue(session, &look) &&
+    int is_given_up = !is_required && runtime_is_overdue(session, &look) &&
                       runtime_repair_of(wire, language_of(other)) != RUNTIME_REPAIR_NONE;
     import_state state = !looked                       ? IMPORTS_STAND
                          : !runs || is_given_up        ? IMPORTS_GONE
@@ -117,11 +117,11 @@ static import_state state_of_imports(const launch_session *session, const cJSON 
     return worst;
 }
 
-int host_waits_in_vain(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
+int runtime_waits_in_vain(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
     return look->life == LAYER_STARTING && state_of_imports(session, wire, layer, look) == IMPORTS_GONE;
 }
 
-int host_waits_for_another(const launch_session *session, const cJSON *wire, const cJSON *layer,
+int runtime_waits_for_another(const launch_session *session, const cJSON *wire, const cJSON *layer,
                            const runtime_layer_look *look) {
     return look->life == LAYER_STARTING && state_of_imports(session, wire, layer, look) == IMPORTS_START;
 }
@@ -137,16 +137,16 @@ static int names_run(const cJSON *session, const char *name, const cJSON *layer,
     return runtime_number_or_nan(cJSON_GetObjectItemCaseSensitive(session, name), language_of(layer)) == look->started;
 }
 
-int host_refused_for_silence(const runtime_layer_look *look) {
+int runtime_refused_for_silence(const runtime_layer_look *look) {
     const cJSON *session = cJSON_GetObjectItemCaseSensitive(look->record, "session");
     return runtime_json_text(look->record, "refused") != NULL &&
            (cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(session, "unreached")) > 0 ||
             cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(session, "unasked")) > 0);
 }
 
-layer_silence host_silence_of(const launch_session *session, const cJSON *layer, const runtime_layer_look *look) {
+layer_silence runtime_silence_of(const launch_session *session, const cJSON *layer, const runtime_layer_look *look) {
     runtime_layer_look front;
-    int looked = runtime_look_at_layer(session->place->state, host_layer_identity(session->layers->child), &front);
+    int looked = runtime_look_at_layer(session->place->state, runtime_layer_identity(session->layers->child), &front);
     int got_ready = looked && (look->life == LAYER_READY || look->life == LAYER_SILENT);
     int refused = got_ready && runtime_json_text(front.record, "refused") != NULL;
     const cJSON *told = refused ? cJSON_GetObjectItemCaseSensitive(front.record, "session") : NULL;
@@ -157,17 +157,17 @@ layer_silence host_silence_of(const launch_session *session, const cJSON *layer,
     return silence;
 }
 
-int host_forget_silences(const launch_session *session, cJSON *wire) {
+int runtime_forget_silences(const launch_session *session, cJSON *wire) {
     const cJSON *front = session->layers->child;
     runtime_layer_look look;
     int forgotten = 0;
-    int serves = runtime_look_at_layer(session->place->state, host_layer_identity(front), &look) && look.life == LAYER_READY;
+    int serves = runtime_look_at_layer(session->place->state, runtime_layer_identity(front), &look) && look.life == LAYER_READY;
     const cJSON *imports =
         cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(look.record, "session"), "imports");
     for (const cJSON *layer = front->next; serves && layer != NULL; layer = layer->next) {
         const char *language = language_of(layer);
         if (runtime_repair_of(wire, language) == RUNTIME_REPAIR_NONE && names(imports, session_endpoint(wire, language)) &&
-            !host_is_unreached_by(&look, language)) {
+            !runtime_is_unreached_by(&look, language)) {
             forgotten = runtime_forget_layer_missed(wire, language) || forgotten;
         }
     }
@@ -175,11 +175,11 @@ int host_forget_silences(const launch_session *session, cJSON *wire) {
     return forgotten;
 }
 
-int host_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
+int runtime_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
     const char *language = language_of(layer);
     const char *build = runtime_json_text(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "build");
     int other = runtime_is_other_build(wire, language, build);
-    if (other < 0 || !runtime_set_noted_run(wire, language, host_run_of(look))) {
+    if (other < 0 || !runtime_set_noted_run(wire, language, runtime_run_of(look))) {
         return 0;
     }
     if (other || ran_well(look)) {
@@ -204,7 +204,7 @@ static int keep_why(cJSON *wire, const char *language, const runtime_layer_look 
 
 static int set_away(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                     runtime_absence_cause cause, const char *why) {
-    char *text = host_absence_text(session, ABSENT_FOR_GOOD, language_of(layer), look->record, why);
+    char *text = runtime_absence_text(session, ABSENT_FOR_GOOD, language_of(layer), look->record, why);
     int set = text != NULL && runtime_set_layer_away(wire, language_of(layer), cause, text) &&
               keep_why(wire, language_of(layer), look, why);
     spisor_memory_release(text);
@@ -215,13 +215,13 @@ static int set_away(const launch_session *session, cJSON *wire, const cJSON *lay
 static int start_again_after_milliseconds(const launch_session *session, cJSON *wire, const cJSON *layer,
                                           const runtime_layer_look *look, double milliseconds, const char *why,
                                           cJSON **refusal) {
-    runtime_session_place place = host_session_place(session);
+    runtime_session_place place = runtime_place_of_session(session);
     int listens = runtime_layer_endpoint(wire, language_of(layer)) != NULL;
     char *endpoint = listens ? runtime_name_endpoint(&place, refusal) : NULL;
-    char *text = host_absence_text(session, ABSENT_FOR_NOW, language_of(layer), look->record, why);
+    char *text = runtime_absence_text(session, ABSENT_FOR_NOW, language_of(layer), look->record, why);
     int set = (!listens || endpoint != NULL) && text != NULL &&
               runtime_set_layer_again(wire, language_of(layer), endpoint, text,
-                                      runtime_clock_milliseconds() + host_wait_of(milliseconds)) &&
+                                      runtime_clock_milliseconds() + runtime_wait_of(milliseconds)) &&
               keep_why(wire, language_of(layer), look, why);
     spisor_memory_release(text);
     spisor_memory_release(endpoint);
@@ -246,9 +246,9 @@ static void remove_socket(const cJSON *wire, const cJSON *layer) {
     }
 }
 
-int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
+int runtime_note_beside_front(launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                            cJSON **refusal) {
-    int ends = host_note_end(session, wire, layer, look);
+    int ends = runtime_note_end(session, wire, layer, look);
     if (ends == 0) {
         return 0;
     }
@@ -256,17 +256,17 @@ int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *la
     describe_last_end(session, look, ends, why, sizeof why);
     remove_socket(wire, layer);
     if (ends > RUNTIME_REPAIR_MOST_ENDS) {
-        host_end_looked_at(look);
+        runtime_end_looked_at(look);
         return set_away(session, wire, layer, look, RUNTIME_ABSENT_GIVEN_UP, why);
     }
     return start_again(session, wire, layer, look, ends, why, refusal);
 }
 
-int host_await_settings(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
+int runtime_await_settings(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                         cJSON **refusal) {
     remove_socket(wire, layer);
-    return runtime_set_noted_run(wire, language_of(layer), host_run_of(look)) &&
-           start_again_after_milliseconds(session, wire, layer, look, HOST_SETTINGS_PAUSE_MILLISECONDS,
+    return runtime_set_noted_run(wire, language_of(layer), runtime_run_of(look)) &&
+           start_again_after_milliseconds(session, wire, layer, look, RUNTIME_SETTINGS_PAUSE_MILLISECONDS,
                                           "waits for its settings", refusal);
 }
 
@@ -280,16 +280,16 @@ static int let_back(cJSON *wire, const cJSON *layer, runtime_repair_state state)
 static int go_on_without(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                          cJSON **refusal);
 
-int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
+int runtime_note_with_front(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
     runtime_repair_state state = runtime_repair_of(wire, language_of(layer));
     runtime_layer_look look;
-    int noted = runtime_look_at_layer(session->place->state, host_layer_identity(layer), &look);
+    int noted = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look);
     if (noted && state != RUNTIME_REPAIR_NONE) {
-        noted = host_is_late(session, &look) || let_back(wire, layer, state);
-    } else if (noted && host_silence_of(session, layer, &look) != LAYER_ANSWERED) {
+        noted = runtime_is_late(session, &look) || let_back(wire, layer, state);
+    } else if (noted && runtime_silence_of(session, layer, &look) != LAYER_ANSWERED) {
         noted = go_on_without(session, wire, layer, &look, refusal);
-    } else if (noted && host_is_end_new(wire, layer, &look)) {
-        int ends = host_note_end(session, wire, layer, &look);
+    } else if (noted && runtime_is_end_new(wire, layer, &look)) {
+        int ends = runtime_note_end(session, wire, layer, &look);
         char why[128];
         describe_last_end(session, &look, ends, why, sizeof why);
         remove_socket(wire, layer);
@@ -304,41 +304,41 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
 /** Whether the front door is to be left alone for what it may be answering; -1 when memory runs out. */
 static int is_front_door_answering(const launch_session *session) {
     runtime_layer_look look;
-    int looked = runtime_look_at_layer(session->place->state, host_layer_identity(session->layers->child), &look);
-    int answers = !looked ? -1 : look.life == LAYER_READY ? host_has_open_requests(look.pid) : 0;
+    int looked = runtime_look_at_layer(session->place->state, runtime_layer_identity(session->layers->child), &look);
+    int answers = !looked ? -1 : look.life == LAYER_READY ? runtime_has_open_requests(look.pid) : 0;
     runtime_end_look(&look);
     return answers;
 }
 
-int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
+int runtime_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
     const char *language = language_of(layer);
     const char *endpoint = session_endpoint(wire, language);
     runtime_layer_look look;
     if (endpoint == NULL || runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
         return 1;
     }
-    int noted = runtime_look_at_layer(session->place->state, host_layer_identity(layer), &look);
+    int noted = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look);
     int runs = look.life == LAYER_READY || look.life == LAYER_STARTING;
-    if (noted && (look.life == LAYER_ENDED ? host_is_end_new(wire, layer, &look) : !runs)) {
+    if (noted && (look.life == LAYER_ENDED ? runtime_is_end_new(wire, layer, &look) : !runs)) {
         int is_first = ran_well(&look) || runtime_layer_ends(wire, language, runtime_now_milliseconds()) == 0;
         int answers = is_first ? is_front_door_answering(session) : 1;
-        noted = answers == 0 ? host_note_end(session, wire, layer, &look)
-                             : answers > 0 && host_note_beside_front(session, wire, layer, &look, refusal);
+        noted = answers == 0 ? runtime_note_end(session, wire, layer, &look)
+                             : answers > 0 && runtime_note_beside_front(session, wire, layer, &look, refusal);
     }
     runtime_end_look(&look);
     return noted;
 }
 
-int host_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
+int runtime_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
     const char *endpoint = session_endpoint(wire, language_of(layer));
     const char *listens = runtime_json_text(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "listens");
     int is_of_session = endpoint != NULL && listens != NULL && strcmp(endpoint, listens) == 0;
     runtime_session_layer read = {.pid = look->pid, .record = look->record};
     int is_lost = look->life == LAYER_NONE
-                      ? cJSON_GetObjectItemCaseSensitive(session->started, host_layer_identity(layer)) != NULL
-                      : host_is_late(session, look) || host_silence_of(session, layer, look) != LAYER_ANSWERED ||
+                      ? cJSON_GetObjectItemCaseSensitive(session->started, runtime_layer_identity(layer)) != NULL
+                      : runtime_is_late(session, look) || runtime_silence_of(session, layer, look) != LAYER_ANSWERED ||
                             (look->life == LAYER_READY && is_of_session && !runtime_is_layer_listening(&read));
-    return host_is_end_new(wire, layer, look) ||
+    return runtime_is_end_new(wire, layer, look) ||
            (is_lost && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE);
 }
 
@@ -347,7 +347,7 @@ static int leave_running(const launch_session *session, cJSON *wire, const cJSON
                          const char *why, double asked) {
     const char *language = language_of(layer);
     double now = runtime_clock_milliseconds();
-    char *text = host_absence_text(session, ABSENT_FOR_NOW, language, look->record, why);
+    char *text = runtime_absence_text(session, ABSENT_FOR_NOW, language, look->record, why);
     int left = text != NULL && runtime_set_layer_again(wire, language, session_endpoint(wire, language), text, now) &&
                keep_why(wire, language, look, why) &&
                runtime_set_repair_time(wire, language, "started", now) &&
@@ -356,32 +356,32 @@ static int leave_running(const launch_session *session, cJSON *wire, const cJSON
     return left;
 }
 
-int host_note_late(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
+int runtime_note_late(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
     char why[64];
-    host_describe_lateness(0, why, sizeof why);
+    runtime_describe_lateness(0, why, sizeof why);
     return leave_running(session, wire, layer, look, why, runtime_clock_milliseconds());
 }
 
 /** Has the session go on without a layer the front door got no answer of, which is not to be ended for that yet. */
 static int go_on_without_silent(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                                 int missed) {
-    double asked = runtime_clock_milliseconds() + host_wait_of(runtime_repair_pause(missed + 1));
+    double asked = runtime_clock_milliseconds() + runtime_wait_of(runtime_repair_pause(missed + 1));
     return missed > RUNTIME_REPAIR_MOST_ENDS ? set_away(session, wire, layer, look, RUNTIME_ABSENT_GIVEN_UP, UNREACHED)
                                              : leave_running(session, wire, layer, look, UNREACHED, asked);
 }
 
 /** @implNote Counted as what the front door lacked, since it says nothing of the layer, which is never ended for it. */
-int host_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *layer) {
+int runtime_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *layer) {
     const char *language = language_of(layer);
     runtime_layer_look front;
-    runtime_look_at_layer(session->place->state, host_layer_identity(session->layers->child), &front);
-    const char *why = host_is_unreached_by(&front, language) ? UNREACHED : UNJOINED;
-    double run = host_run_of(&front);
+    runtime_look_at_layer(session->place->state, runtime_layer_identity(session->layers->child), &front);
+    const char *why = runtime_is_unreached_by(&front, language) ? UNREACHED : UNJOINED;
+    double run = runtime_run_of(&front);
     runtime_end_look(&front);
     runtime_layer_look look;
-    int looked = runtime_look_at_layer(session->place->state, host_layer_identity(layer), &look);
-    int failed = looked ? runtime_note_layer_missed(wire, language, host_run_of(&look), 0, runtime_now_milliseconds()) : 0;
-    double asked = runtime_clock_milliseconds() + host_wait_of(JOINING_PAUSE_MILLISECONDS);
+    int looked = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look);
+    int failed = looked ? runtime_note_layer_missed(wire, language, runtime_run_of(&look), 0, runtime_now_milliseconds()) : 0;
+    double asked = runtime_clock_milliseconds() + runtime_wait_of(JOINING_PAUSE_MILLISECONDS);
     int noted = failed > RUNTIME_REPAIR_MOST_ENDS
                     ? set_away(session, wire, layer, &look, RUNTIME_ABSENT_GIVEN_UP, why)
                     : failed > 0 && leave_running(session, wire, layer, &look, why, asked) &&
@@ -393,33 +393,33 @@ int host_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *
 /** Has the session go on without layer, whose run failed at a launch; 0 as start_again. */
 static int go_on_without(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                          cJSON **refusal) {
-    if (host_is_late(session, look)) {
-        return host_note_late(session, wire, layer, look);
+    if (runtime_is_late(session, look)) {
+        return runtime_note_late(session, wire, layer, look);
     }
-    layer_silence silence = host_silence_of(session, layer, look);
+    layer_silence silence = runtime_silence_of(session, layer, look);
     int missed = silence == LAYER_ANSWERED ? 0
-                                           : runtime_note_layer_missed(wire, language_of(layer), host_run_of(look),
+                                           : runtime_note_layer_missed(wire, language_of(layer), runtime_run_of(look),
                                                                        silence == LAYER_UNREACHED,
                                                                        runtime_now_milliseconds());
     if (silence != LAYER_ANSWERED && (missed < 2 || silence == LAYER_UNASKED)) {
         return missed > 0 && go_on_without_silent(session, wire, layer, look, missed);
     }
-    int ends = host_note_end(session, wire, layer, look);
+    int ends = runtime_note_end(session, wire, layer, look);
     char why[128];
     describe_last_end(session, look, ends, why, sizeof why);
-    host_end_looked_at(look);
+    runtime_end_looked_at(look);
     remove_socket(wire, layer);
     return ends == 0                         ? 0
            : ends > RUNTIME_REPAIR_MOST_ENDS ? set_away(session, wire, layer, look, RUNTIME_ABSENT_GIVEN_UP, why)
                                              : start_again(session, wire, layer, look, ends, why, refusal);
 }
 
-int host_note_failed_launch(launch_session *session, cJSON *wire, cJSON **refusal) {
+int runtime_note_failed_launch(launch_session *session, cJSON *wire, cJSON **refusal) {
     int noted = 1;
     for (const cJSON *layer = session->layers->child->next; noted && layer != NULL; layer = layer->next) {
         runtime_layer_look look;
-        noted = runtime_look_at_layer(session->place->state, host_layer_identity(layer), &look);
-        if (noted && host_has_run_failed(session, wire, layer, &look)) {
+        noted = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look);
+        if (noted && runtime_has_run_failed(session, wire, layer, &look)) {
             noted = go_on_without(session, wire, layer, &look, refusal);
         }
         runtime_end_look(&look);
@@ -427,15 +427,15 @@ int host_note_failed_launch(launch_session *session, cJSON *wire, cJSON **refusa
     return noted;
 }
 
-int host_note_unstartable(launch_session *session, cJSON *wire, const cJSON *layer, const cJSON *problem,
+int runtime_note_unstartable(launch_session *session, cJSON *wire, const cJSON *layer, const cJSON *problem,
                           cJSON **refusal) {
     const char *language = language_of(layer);
     const char *parts[4] = {"did not start: ", runtime_json_text(problem, "message"), "; ",
                             runtime_json_text(problem, "fix")};
     runtime_layer_look look;
     char *why = spisor_joined_text(parts, 4);
-    int looked = runtime_look_at_layer(session->place->state, host_layer_identity(layer), &look) && why != NULL;
-    int ends = looked && runtime_set_noted_run(wire, language, host_run_of(&look))
+    int looked = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look) && why != NULL;
+    int ends = looked && runtime_set_noted_run(wire, language, runtime_run_of(&look))
                    ? runtime_note_layer_end(wire, language, runtime_now_milliseconds())
                    : 0;
     int noted = ends > 0 && (ends <= RUNTIME_REPAIR_MOST_ENDS
