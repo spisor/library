@@ -321,10 +321,12 @@ static cJSON *clean_install(const install_base *base, uint64_t *allocations) {
 /** Runs the install with allocation attempt failing; 1 when it left nothing live and answered OK or OUT_OF_MEMORY. */
 static allocation_failure_mode failure_mode = FAIL_ONE_ALLOCATION;
 
-static int fail_once(const install_base *base, uint64_t attempt, spisor_status *status) {
+static int fail_once(const install_base *base, uint64_t attempt, uint64_t allocations, spisor_status *status,
+                     int *ran_whole) {
     int64_t baseline = spisor_memory_live_blocks();
     fail_allocation(failure_mode, attempt);
     *status = install_ecosystem(base);
+    *ran_whole = ends_failure_loop("ecosystem", attempt, allocations, spisor_memory_failed());
     spisor_memory_fail_at(0);
     if (spisor_memory_live_blocks() != baseline) {
         fprintf(stderr, "ecosystem: failing allocation %llu left %lld blocks live\n", (unsigned long long)attempt,
@@ -353,10 +355,11 @@ static int repeats_cleanly(const install_base *base, const cJSON *clean, uint64_
  * Whether failing allocation attempt behaves as install.h promises: nothing left live, OK only when the install is
  * as complete as a clean one, and, where sampled, a repeat that completes it.
  */
-static int fails_as_promised(const install_base *base, const cJSON *clean, uint64_t attempt) {
+static int fails_as_promised(const install_base *base, const cJSON *clean, uint64_t allocations, uint64_t attempt,
+                             int *ran_whole) {
     fresh_places(base);
     spisor_status status = SPISOR_OK;
-    int kept = fail_once(base, attempt, &status);
+    int kept = fail_once(base, attempt, allocations, &status, ran_whole);
     if (kept && status == SPISOR_OK) {
         kept = matches_clean(base, clean, "ecosystem's OK answer", attempt);
     } else if (kept && asked->is_repeatable && attempt % REPEAT_EVERY == 0) {
@@ -371,18 +374,17 @@ static void every_ecosystem_failure_in_mode(uint64_t first, uint64_t last) {
     asked->prepare(&base);
     uint64_t allocations = 0;
     cJSON *clean = clean_install(&base, &allocations);
-    if (last == 0 || last > allocations) {
-        last = allocations;
-    }
-    for (uint64_t attempt = first; attempt <= last; attempt++) {
-        if (!fails_as_promised(&base, clean, attempt)) {
+    uint64_t attempt = first;
+    int failures_before = check_failures;
+    int ran_whole = 0;
+    for (; check_failures == failures_before && !ran_whole && (last == 0 || attempt <= last); attempt++) {
+        if (!fails_as_promised(&base, clean, allocations, attempt, &ran_whole)) {
             check_failures++;
-            break;
         }
     }
     printf("install's ecosystem%s: %llu allocations, failures %llu to %llu checked\n",
            allocation_failure_mode_name(failure_mode), (unsigned long long)allocations, (unsigned long long)first,
-           (unsigned long long)last);
+           (unsigned long long)(attempt - 1));
     cJSON_Delete(clean);
     finish_install_base(&base);
 }
@@ -398,11 +400,12 @@ static void every_ecosystem_failure(uint64_t first, uint64_t last) {
  * leaves nothing live, writes what a clean refusal writes and, refusing, refuses as it does.
  */
 static int refuses_as_promised(const install_base *base, const cJSON *clean, const char *clean_detail,
-                               uint64_t attempt) {
+                               uint64_t allocations, uint64_t attempt, int *ran_whole) {
     int64_t baseline = spisor_memory_live_blocks();
     fresh_places(base);
     fail_allocation(failure_mode, attempt);
     spisor_status status = install_from(base, "missing.json");
+    *ran_whole = ends_failure_loop("ecosystem refused", attempt, allocations, spisor_memory_failed());
     spisor_memory_fail_at(0);
     if (spisor_memory_live_blocks() != baseline) {
         fprintf(stderr, "ecosystem refused: failing allocation %llu left %lld blocks live\n",
@@ -435,15 +438,17 @@ static void every_refused_ecosystem_failure(void) {
         snprintf(clean_detail, sizeof clean_detail, "%s", refused_detail);
         CHECK(clean_detail[0] != '\0');
         cJSON *clean = snapshot_of(&base);
-        for (uint64_t attempt = 1; attempt <= allocations; attempt++) {
-            if (!refuses_as_promised(&base, clean, clean_detail, attempt)) {
+        uint64_t attempt = 1;
+        int failures_before = check_failures;
+        int ran_whole = 0;
+        for (; check_failures == failures_before && !ran_whole; attempt++) {
+            if (!refuses_as_promised(&base, clean, clean_detail, allocations, attempt, &ran_whole)) {
                 check_failures++;
-                break;
             }
         }
         printf("install's ecosystem refused%s: %llu allocations, failures 1 to %llu checked\n",
                allocation_failure_mode_name(failure_mode), (unsigned long long)allocations,
-               (unsigned long long)allocations);
+               (unsigned long long)(attempt - 1));
         cJSON_Delete(clean);
         finish_install_base(&base);
     }

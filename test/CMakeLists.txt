@@ -47,7 +47,7 @@ spisor_refuse_name_in_headers(public_headers_without_cjson NAME cJSON INCLUDE_DI
     HEADERS ${spisor_runtime_headers} ${PROJECT_SOURCE_DIR}/include/spisor/status.h
     ${PROJECT_SOURCE_DIR}/include/spisor/value.h ${PROJECT_SOURCE_DIR}/include/spisor/definition.h)
 
-foreach(name status_test value_test json_value_test file_memory_test joined_text_test)
+foreach(name status_test value_test json_value_test file_memory_test joined_text_test allocation_failure_test)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE spisor_library spisor_allocator_counting spisor_vector_reader naula)
     spisor_strict_warnings(${name})

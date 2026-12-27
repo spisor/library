@@ -82,17 +82,19 @@ static int failure_kept_nothing(allocation_failure_mode mode, uint64_t attempt, 
 
 static void every_failure_in_mode(allocation_failure_mode mode) {
     uint64_t allocations = 0;
-    uint64_t ignored = 0;
+    uint64_t made = 0;
+    int ran_whole = 0;
     uint64_t attempt = 1;
     start_empty_directory(base);
     CHECK(lay_out_failing(mode, 0, &allocations) == SPISOR_OK);
-    for (; check_failures == 0 && attempt <= allocations; attempt++) {
+    for (; check_failures == 0 && !ran_whole; attempt++) {
         int64_t baseline;
         start_empty_directory(base);
         baseline = spisor_memory_live_blocks();
-        if (!failure_kept_nothing(mode, attempt, lay_out_failing(mode, attempt, &ignored), baseline)) {
+        if (!failure_kept_nothing(mode, attempt, lay_out_failing(mode, attempt, &made), baseline)) {
             check_failures++;
         }
+        ran_whole = ends_failure_loop("lay_out_home", attempt, allocations, made >= attempt);
     }
     printf("lay_out_home%s: %llu allocations, failures 1 to %llu checked\n", allocation_failure_mode_name(mode),
            (unsigned long long)allocations, (unsigned long long)(attempt - 1));

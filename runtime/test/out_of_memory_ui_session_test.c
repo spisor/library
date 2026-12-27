@@ -173,7 +173,7 @@ static void every_failure_of(const char *label, const char *loader, spisor_statu
             int64_t baseline = spisor_memory_live_blocks();
             fail_allocation((allocation_failure_mode)mode, attempt);
             run_once(loader, &failed);
-            ran_whole = !spisor_memory_failed();
+            ran_whole = ends_failure_loop(label, attempt, allocations, spisor_memory_failed());
             spisor_memory_fail_at(0);
             if (spisor_memory_live_blocks() != baseline) {
                 fprintf(stderr, "%s: failing allocation %llu left %lld blocks live\n", label,
