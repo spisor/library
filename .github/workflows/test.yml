@@ -41,3 +41,15 @@ jobs:
       cmake_test: >-
         ctest --test-dir build -C Debug --output-on-failure --no-tests=error
         -R '^(host_progress_test)$'
+  place_taken_without:
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      timeout_minutes: 180
+      toolchains: cmake
+      runners: '["ubuntu-latest"]'
+      ref: d3835bc6e8afa4e889457db57c5c17d7a1029996
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug'
+      cmake_build: '--build build --config Debug --target host_progress_test'
+      cmake_test: >-
+        ctest --test-dir build -C Debug --output-on-failure --no-tests=error
+        -R '^(host_progress_test)$'
