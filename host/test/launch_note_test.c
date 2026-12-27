@@ -3,6 +3,7 @@
 
 #include "check.h"
 #include "launch_note.h"
+#include "told_note.h"
 #include "spisor/allocation.h"
 
 /**
@@ -29,7 +30,7 @@ static cJSON *inside_a_launch(void) {
     cJSON *before = cJSON_Parse("{\"HOME\": \"/me\", \"ACME_REPLY\": \"5\"}");
     cJSON *environment = cJSON_Parse("{\"HOME\": \"/me\", \"ACME_REPLY\": \"5\", \"ACME_WINDOW\": \"64000\", \"ACME_MODEL\": \"m\"}");
     cJSON *told = cJSON_Parse("[\"spisor: one\\n\", \"spisor: two\\n\"]");
-    CHECK(host_add_launch_note(environment, before, "acme-loader", told));
+    CHECK(host_add_launch_note(environment, before, "acme-loader") && host_add_told_lines(environment, told));
     cJSON_Delete(told);
     cJSON_Delete(before);
     return environment;
@@ -71,7 +72,7 @@ static void what_was_told_is_noted_up_to_a_few_thousand_bytes_and_the_rest_count
         snprintf(line, sizeof line, "spisor: line %03d %080d\n", index, 0);
         cJSON_AddItemToArray(told, cJSON_CreateString(line));
     }
-    CHECK(host_add_launch_note(environment, before, "acme-loader", told));
+    CHECK(host_add_launch_note(environment, before, "acme-loader") && host_add_told_lines(environment, told));
     CHECK(strlen(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, HOST_LAUNCH_NOTE))) < 5000);
     char *noted = host_told_at_launch(environment, "acme-loader");
     size_t lines = 0;
