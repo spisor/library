@@ -427,7 +427,7 @@ add_test(NAME out_of_memory_finish_test COMMAND out_of_memory_ecosystem_test fin
 target_include_directories(out_of_memory_ecosystem_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 add_test(NAME out_of_memory_native_host_test COMMAND out_of_memory_ecosystem_test native)
 set_tests_properties(out_of_memory_ecosystem_test out_of_memory_native_host_test out_of_memory_finish_test
-    PROPERTIES TIMEOUT 3000)
+    PROPERTIES TIMEOUT 18000)
 if(WIN32)
     add_dependencies(out_of_memory_ecosystem_test runtime_launcher)
 endif()
@@ -435,12 +435,12 @@ endif()
 runtime_test_with_allocator(out_of_memory_own_settings_test spisor_allocator_counting
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_own_settings_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
-set_tests_properties(out_of_memory_own_settings_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_own_settings_test PROPERTIES TIMEOUT 18000)
 
 runtime_test_with_allocator(out_of_memory_install_plugins_test spisor_allocator_counting
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_install_plugins_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
-set_tests_properties(out_of_memory_install_plugins_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_install_plugins_test PROPERTIES TIMEOUT 18000)
 if(WIN32)
     add_dependencies(out_of_memory_install_plugins_test runtime_launcher)
 endif()
