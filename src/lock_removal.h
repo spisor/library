@@ -10,6 +10,8 @@ typedef enum spisor_lock_removal {
     SPISOR_LOCK_HELD,
     /** It holds something, which no lock file does, so it was left. */
     SPISOR_LOCK_NOT_EMPTY,
+    /** A link stands there, which is no lock file and leads to one another may hold, so it was left. */
+    SPISOR_LOCK_IS_LINK,
     SPISOR_LOCK_NOT_REMOVED
 } spisor_lock_removal;
 

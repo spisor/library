@@ -242,6 +242,30 @@ static void a_link_to_the_settings_stays_and_ours_goes_from_behind_it(void) {
     finish_install_base(&base);
 }
 
+/** One may hold the lock of the file the link leads to, and the next writer would lock another once the link is gone. */
+static void a_link_in_the_place_of_the_lock_file_stays_and_is_named(void) {
+    install_base base;
+    prepare_world(&base, "linked-lock");
+    make_folder(&base, "dotfiles");
+    install_loader(&base);
+    char *lock = runtime_joined(base.user, LOCK);
+    char *kept = runtime_joined(base.user, "dotfiles/settings.lock");
+    CHECK(rename(lock, kept) == 0);
+    if (create_link_or_skip(lock, kept)) {
+        cJSON *drifted = remove_loader(&base);
+        const cJSON *named = cJSON_GetArrayItem(drifted, 0);
+        CHECK(check_text(runtime_json_text(named, "kind"), "file", "what is named first"));
+        const char *detail = runtime_json_text(named, "detail");
+        CHECK(detail != NULL && strstr(detail, ".settings.lock") != NULL && strstr(detail, "link") != NULL);
+        CHECK(is_link(lock) && exists_in(base.user, "dotfiles/settings.lock"));
+        cJSON_Delete(drifted);
+        CHECK(remove(lock) == 0);
+    }
+    spisor_memory_release(kept);
+    spisor_memory_release(lock);
+    finish_install_base(&base);
+}
+
 static void what_the_user_enabled_before_the_install_stays(void) {
     install_base base;
     prepare_world(&base, "enabled-before");
@@ -465,6 +489,7 @@ int main(void) {
     a_value_the_user_put_in_the_place_of_ours_stays("parent-false", "{\"plugins\": {\"wanted\": false}}");
     a_value_the_user_put_in_the_place_of_ours_stays("parent-null", "{\"plugins\": null}");
     a_link_to_the_settings_stays_and_ours_goes_from_behind_it();
+    a_link_in_the_place_of_the_lock_file_stays_and_is_named();
     what_the_user_enabled_before_the_install_stays();
     a_plugin_whose_setting_the_user_took_out_is_enabled_again_by_the_next_install();
     a_plugin_the_user_turned_off_and_then_installed_is_off_again_after_the_removal();

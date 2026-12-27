@@ -202,7 +202,8 @@ static int enable_locked(const runtime_own_settings *settings, const char *lock,
         *refusal = locked == SPISOR_OUT_OF_MEMORY
                        ? NULL
                        : runtime_refusal("the settings folder could not be locked for writing",
-                                         "check that the settings folder is writable, then try again");
+                                         "check that you may write to the settings folder and to .settings.lock in it, "
+                                         "then try again");
         return 0;
     }
     runtime_changes_settling settling = {
