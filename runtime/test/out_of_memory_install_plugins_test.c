@@ -9,6 +9,7 @@
 
 #include "allocation.h"
 #include "allocation_failure.h"
+#include "kept_tree.h"
 #include "runtime/install.h"
 #include "spisor/json_allocation.h"
 #include "timestamp_text.h"
@@ -26,6 +27,8 @@ static const char *const ROW_PLUGINS[2] = {"wanted", "other"};
 static const char *const UNLISTED_PLUGINS[2] = {"wanted", "ghost"};
 
 static char refused_detail[4096];
+/** The folders every attempt begins with. */
+static kept_tree world = {NULL, 0};
 
 static void place_binary(const install_base *base) {
 #if defined(_WIN32)
@@ -38,47 +41,17 @@ static void place_binary(const install_base *base) {
 #endif
 }
 
-static void copy_tree(const char *from, const char *to) {
-    spisor_directory_listing listing;
-    CHECK(spisor_make_directories(to) == SPISOR_OK);
-    CHECK(spisor_list_directory(from, &listing) == SPISOR_OK);
-    for (size_t index = 0; index < listing.count; index++) {
-        char *source = runtime_joined(from, listing.entries[index].name);
-        char *target = runtime_joined(to, listing.entries[index].name);
-        if (listing.entries[index].is_directory) {
-            copy_tree(source, target);
-        } else {
-            size_t length = 0;
-            uint8_t *bytes = spisor_read_file_reporting(source, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
-            CHECK(bytes != NULL || length == 0);
-            CHECK(spisor_replace_file(target, bytes, length) == SPISOR_OK);
-            spisor_memory_release(bytes);
-        }
-        spisor_memory_release(target);
-        spisor_memory_release(source);
-    }
-    spisor_free_directory_listing(&listing);
-}
-
-/** Copies each place between base's root and its pristine folder, in the direction `keep` says. */
-static void copy_places(const install_base *base, int keep) {
-    char *pristine = runtime_joined(base->root, "pristine");
-    for (size_t index = 0; index < 4; index++) {
+/** Keeps every folder a run may write to but the one of the programs, whose executable bit a kept tree does not hold. */
+static void keep_world(const install_base *base) {
+    for (size_t index = 0; index < sizeof PLACES / sizeof PLACES[0]; index++) {
         char *place = runtime_joined(base->root, PLACES[index]);
-        char *kept = runtime_joined(pristine, PLACES[index]);
-        if (keep) {
-            copy_tree(place, kept);
-        } else {
-            CHECK(runtime_remove_tree(place) == SPISOR_OK);
-            copy_tree(kept, place);
-        }
-        spisor_memory_release(kept);
+        keep_folder(&world, place);
         spisor_memory_release(place);
     }
-    spisor_memory_release(pristine);
+    keep_folder(&world, base->entries);
 }
 
-/** An installed ecosystem with one loader, its places kept to restore before every attempt. */
+/** An installed ecosystem with one loader, its folders kept to restore before every attempt. */
 static void prepare_world(install_base *base) {
     start_install_base(base, "out-of-memory", "install-plugins");
     list_foundation(base);
@@ -94,7 +67,7 @@ static void prepare_world(install_base *base) {
     spisor_memory_release(home);
     cJSON *report = expect_report(install_with(base, "{\"defaults\": [\"announcer\"]}", NULL), "the ecosystem");
     cJSON_Delete(report);
-    copy_places(base, 1);
+    keep_world(base);
 }
 
 static spisor_status install_plugins(const install_base *base, const char *const *plugins) {
@@ -175,7 +148,7 @@ static int matches(const install_base *base, const cJSON *expected, const char *
 static int fail_once(const install_base *base, const char *const *plugins, allocation_failure_mode mode,
                      uint64_t attempt, uint64_t allocations, spisor_status allowed, spisor_status *status,
                      int *ran_whole) {
-    copy_places(base, 0);
+    restore_kept_tree(&world);
     int64_t baseline = spisor_memory_live_blocks();
     fail_allocation(mode, attempt);
     *status = install_plugins(base, plugins);
@@ -197,7 +170,7 @@ static int fail_once(const install_base *base, const char *const *plugins, alloc
 /** A clean run's snapshot and its allocation count, checking it answers `expected` and leaves nothing live. */
 static cJSON *clean_run(const install_base *base, const char *const *plugins, spisor_status expected,
                         uint64_t *allocations) {
-    copy_places(base, 0);
+    restore_kept_tree(&world);
     int64_t baseline = spisor_memory_live_blocks();
     spisor_memory_fail_at(0);
     CHECK(install_plugins(base, plugins) == expected);
@@ -220,8 +193,11 @@ static int installs_as_promised(const install_base *base, const cJSON *clean, al
     return kept;
 }
 
-static void every_install_failure(install_base *base) {
+static void every_install_failure(install_base *base, failure_part part) {
     for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
+        if (!runs_in_part(part, (uint64_t)mode + 1)) {
+            continue;
+        }
         uint64_t allocations = 0;
         cJSON *clean = clean_run(base, ROW_PLUGINS, SPISOR_OK, &allocations);
         uint64_t attempt = 1;
@@ -240,9 +216,12 @@ static void every_install_failure(install_base *base) {
 }
 
 /** A refusal under any failing allocation refuses as a clean one does, or answers OOM, writing nothing either way. */
-static void every_refusal_failure(install_base *base) {
+static void every_refusal_failure(install_base *base, failure_part part) {
     static char clean_detail[sizeof refused_detail];
     for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
+        if (!runs_in_part(part, (uint64_t)mode + 1)) {
+            continue;
+        }
         uint64_t allocations = 0;
         cJSON *clean = clean_run(base, UNLISTED_PLUGINS, SPISOR_REFUSED, &allocations);
         snprintf(clean_detail, sizeof clean_detail, "%s", refused_detail);
@@ -269,14 +248,17 @@ static void every_refusal_failure(install_base *base) {
     }
 }
 
-int main(void) {
+/** Every failure of an install and of one refused, a mode in each part. */
+int main(int count, char **arguments) {
+    failure_part part = failure_part_named(&count, arguments, ALLOCATION_FAILURE_MODES);
     install_base base;
     spisor_json_use_library_allocator();
     prepare_world(&base);
     if (check_failures == 0) {
-        every_refusal_failure(&base);
-        every_install_failure(&base);
+        every_refusal_failure(&base, part);
+        every_install_failure(&base, part);
     }
+    release_kept_tree(&world);
     finish_install_base(&base);
     return check_summary("out_of_memory_install_plugins_test");
 }
