@@ -44,7 +44,8 @@ static void tell(pages_run *run, const char *page) {
     if (run->status != SPISOR_OK) {
         return;
     }
-    snprintf(asked, sizeof asked, "%s", page != NULL ? page : book->asked_count > 0 ? book->asked[0] : book->open[0]);
+    const char *next = page != NULL ? page : book->asked_count > 0 ? book->asked[0] : book->open[0];
+    CHECK((size_t)snprintf(asked, sizeof asked, "%s", next) < sizeof asked);
     book->asked_count = 0;
     book->id_count = 0;
     book->column_count = 0;
@@ -53,7 +54,7 @@ static void tell(pages_run *run, const char *page) {
     if (run->status == SPISOR_OK) {
         book_add(book->told, sizeof book->told, book->sheet);
     }
-    snprintf(book->open[0], sizeof book->open[0], "%s", asked);
+    CHECK((size_t)snprintf(book->open[0], sizeof book->open[0], "%s", asked) < sizeof book->open[0]);
 }
 
 static void fill(pages_run *run, const char *field, const char *value) {
@@ -84,14 +85,14 @@ static void use_the_pages(pages_run *run) {
     tell(run, "plugin/" EDITED);
     choose(run, "switch-off");
     tell(run, NULL);
-    snprintf(question, sizeof question, "%s", run->book.open[0]);
+    CHECK((size_t)snprintf(question, sizeof question, "%s", run->book.open[0]) < sizeof question);
     choose(run, "no");
     leave(run, question);
     leave(run, "plugin/" EDITED);
     tell(run, "plugin/" SWITCHED_OFF);
     choose(run, "switch-on");
     tell(run, NULL);
-    snprintf(question, sizeof question, "%s", run->book.open[0]);
+    CHECK((size_t)snprintf(question, sizeof question, "%s", run->book.open[0]) < sizeof question);
     choose(run, "yes");
     leave(run, question);
     tell(run, "plugin/" SWITCHED_OFF);

@@ -1510,7 +1510,7 @@ static void a_note_that_cannot_be_written_is_told_with_what_was_stored(void) {
     spisor_lock *held = NULL;
     fresh_home(&home, "map-unnoted");
     set_door(&home, "routes.map", CHOSEN_MAP);
-    snprintf(path, sizeof path, "%s/.settings.lock", home.portable);
+    CHECK((size_t)snprintf(path, sizeof path, "%s/.settings.lock", home.portable) < sizeof path);
     CHECK(spisor_lock_file(path, &held) == SPISOR_OK);
     const runtime_lock_wait wait = runtime_wait_for_no_lock(NULL);
     const runtime_config_terms terms = {NULL, &wait, 0};

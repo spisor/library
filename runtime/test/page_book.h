@@ -48,8 +48,7 @@ typedef struct page_book {
 
 static inline void book_add(char *kept, size_t size, const char *text) {
     size_t length = strlen(kept);
-    CHECK(length + strlen(text) + 1 < size);
-    snprintf(kept + length, size - length, "%s", text);
+    CHECK((size_t)snprintf(kept + length, size - length, "%s", text) < size - length);
 }
 
 /** Writes a line of the sheet: what, then each of the texts that is not NULL, between bars. */
@@ -76,7 +75,7 @@ static inline spisor_status book_changed(void *context) {
 static inline spisor_status book_go(void *context, const char *page) {
     page_book *book = context;
     CHECK(book->asked_count < BOOK_PAGES && page[0] != '\0');
-    snprintf(book->asked[book->asked_count++], BOOK_NAME_SIZE, "%s", page);
+    CHECK((size_t)snprintf(book->asked[book->asked_count++], BOOK_NAME_SIZE, "%s", page) < BOOK_NAME_SIZE);
     return SPISOR_OK;
 }
 
@@ -116,7 +115,7 @@ static inline void book_take_id(page_book *book, const char *id) {
         CHECK(strcmp(book->ids[index], id) != 0);
     }
     CHECK(book->id_count < BOOK_IDS);
-    snprintf(book->ids[book->id_count++], BOOK_NAME_SIZE, "%s", id);
+    CHECK((size_t)snprintf(book->ids[book->id_count++], BOOK_NAME_SIZE, "%s", id) < BOOK_NAME_SIZE);
 }
 
 /** @implNote What the terminal refuses is refused here too: a key twice on a row, and any on a row that only tells. */
@@ -223,7 +222,7 @@ static inline const char *book_page(const page_book *book) {
 /** Leaves the page seen. */
 static inline void book_leave(page_book *book) {
     char name[BOOK_NAME_SIZE];
-    snprintf(name, sizeof name, "%s", book_page(book));
+    CHECK((size_t)snprintf(name, sizeof name, "%s", book_page(book)) < sizeof name);
     book->open_count--;
     book_add(book->left, sizeof book->left, name);
     book_add(book->left, sizeof book->left, "\n");
@@ -240,7 +239,7 @@ static inline void book_open_page(page_book *book, const char *name) {
         }
     }
     CHECK(book->open_count < BOOK_PAGES);
-    snprintf(book->open[book->open_count++], BOOK_NAME_SIZE, "%s", name);
+    CHECK((size_t)snprintf(book->open[book->open_count++], BOOK_NAME_SIZE, "%s", name) < BOOK_NAME_SIZE);
 }
 
 static inline void book_follow(page_book *book) {
@@ -315,7 +314,7 @@ static inline void book_choose(page_book *book, const char *id) {
 /** Expects that the row id names keys, `<key> <label>` one after another with a comma between. */
 static inline void book_expect_keys(const page_book *book, const char *id, const char *keys) {
     char line[BOOK_NAME_SIZE * 2];
-    snprintf(line, sizeof line, "%s: %s\n", id, keys);
+    CHECK((size_t)snprintf(line, sizeof line, "%s: %s\n", id, keys) < sizeof line);
     if (strstr(book->keys, line) == NULL) {
         fprintf(stderr, "no row names `%s: %s`:\n%s", id, keys, book->keys);
         check_failures++;

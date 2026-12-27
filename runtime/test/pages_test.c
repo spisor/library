@@ -373,7 +373,7 @@ static void install_under_another_name(void) {
                           served_reference("tool", "1.0.0", "plugin.json", "{}", "{}"));
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(LANGUAGE));
     mark_installed("bundles", folder, "1.0.0");
-    snprintf(rest, sizeof rest, "bundles/%s/1.0.0/plugin.json", folder);
+    CHECK((size_t)snprintf(rest, sizeof rest, "bundles/%s/1.0.0/plugin.json", folder) < sizeof rest);
     write_in(cache, rest, "{\"id\":\"tool\",\"version\":\"1.0.0\",\"language\":\"" LANGUAGE "\",\"displayName\":\"Tool\","
                           "\"capabilities\":{\"provides\":[],\"consumes\":[]},\"settings\":{\"mode\":{\"type\":\"text\"}},"
                           "\"actions\":{\"greet\":{" CHILD_CALL ",\"label\":\"Greet\"}}}");
