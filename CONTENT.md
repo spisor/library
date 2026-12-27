@@ -1088,7 +1088,8 @@ equal so, ignoring ASCII case on Windows:
 | `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it |
 | `path-entry` | `directory`, `home`, `shell`?, `place`? | Windows: `directory`, `home`, `place`?, `entry`, `separated`, `created`; POSIX: `directory`, `home`, `place`?, and a `profile-line` child per profile | Windows: removes the exact entry it added to the `Path` it went to, and the value or file when it created it; POSIX: its children do |
 
-A `json-key` edits its file in place: every byte it does not own is kept, a present key has only
+A `json-key` edits its file in place, which may hold `//` and `/* */` comments and a comma after a last member or element:
+every byte it does not own is kept, a comment too unless it stands inside the value replaced, a present key has only
 its value's bytes replaced, and a missing one is added as the last member of its object (inside any
 objects it has to create) in that object's own indentation, line ending and spacing, or compact on
 one line when the object is on one line or nothing in the file shows a style. A `file` is refused
