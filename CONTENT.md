@@ -638,6 +638,8 @@ library hears the signals itself from the moment such a run starts, beside the p
 only with `stop`, after the plugins left; the 10 seconds of a request heard before the run exists begin once it does. An
 in-process run never ends its application, and an ACTION run is given no such time, since its action may take long: it
 holds no port and no ready record, and its run record goes with the next look at a process that is gone.
+A process forked during a run uses nothing of `weivel.host` until it is another program (exec): it has a copy of the
+run, which is its parent's, so its own `start` is refused as a second one.
 Each failed turn, a refused check and each version a
 check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
 `stop` ends the scopes, removes the run record and answers the exit code: 0 for a SERVE run that ends on a stop request
