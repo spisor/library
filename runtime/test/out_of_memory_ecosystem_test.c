@@ -13,6 +13,7 @@
 #include "hosts_native.h"
 #include "install_definition.h"
 #include "install_finish.h"
+#include "kept_tree.h"
 #include "recorded_hints.h"
 #include "runtime/changes.h"
 #include "runtime/install.h"
@@ -603,14 +604,25 @@ static int finishes_as_promised(const finish_request *request, finisher run, con
     return is_right;
 }
 
+/**
+ * Fails run allocation by allocation, each time from the folders as they are now.
+ *
+ * @implNote What one attempt leaves is work the next no longer has, so without the folders it had the loop would end
+ * long before the last allocation of the first run.
+ */
 static void every_failure_of(const finish_request *request, finisher run, const char *label) {
+    kept_tree before = {NULL, 0};
+    keep_folder(&before, request->base.state);
+    keep_folder(&before, request->base.user);
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        restore_kept_tree(&before);
         stop_after_the_switch(request);
         spisor_memory_fail_at(0);
         CHECK(run(request) == SPISOR_OK && !has_row(request));
         uint64_t allocations = spisor_memory_attempts();
         ran_whole = 0;
         for (uint64_t attempt = 1; !ran_whole; attempt++) {
+            restore_kept_tree(&before);
             if (!finishes_as_promised(request, run, label, attempt) || is_whole_too_early(attempt, allocations)) {
                 check_failures++;
                 break;
@@ -619,6 +631,14 @@ static void every_failure_of(const finish_request *request, finisher run, const 
         printf("%s%s: %llu allocations checked\n", label, allocation_failure_mode_name(failure_mode),
                (unsigned long long)allocations);
     }
+    restore_kept_tree(&before);
+    release_kept_tree(&before);
+}
+
+/** The folders as run leaves them when nothing fails, from which it then has only little to do. */
+static void run_whole(const finish_request *request, finisher run) {
+    stop_after_the_switch(request);
+    CHECK(run(request) == SPISOR_OK && !has_row(request));
 }
 
 static void every_finish_failure(void) {
@@ -631,6 +651,9 @@ static void every_finish_failure(void) {
     prepare_request(&request);
     every_failure_of(&request, register_itself, "a native host that registers itself");
     every_failure_of(&request, finish_everything, "a command that finishes everything");
+    run_whole(&request, register_itself);
+    every_failure_of(&request, register_itself, "a native host that registers itself again");
+    every_failure_of(&request, finish_everything, "a command that finishes everything again");
     release_request(&request);
 }
 
