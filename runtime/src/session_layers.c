@@ -81,21 +81,10 @@ cJSON *runtime_read_ready_record(const char *state, const char *identity, int *o
     return head;
 }
 
-/**
- * When the process holders name last said that it runs: in its stamp there, or in record, by publishing it.
- *
- * @implNote It has its first turn, which stamps, only once it is ready, so the stamp is then as old as its start.
- */
-static double last_said_alive(const cJSON *holders, const cJSON *record) {
-    double stamped = runtime_number_or_nan(holders, "aliveAt");
-    int is_own = runtime_number_or_nan(record, "pid") == runtime_number_or_nan(holders, "pid");
-    return is_own ? fmax(stamped, runtime_number_or_nan(record, "publishedAt")) : stamped;
-}
-
-static double running_pid(const cJSON *holders, const cJSON *record) {
+static double running_pid(const cJSON *holders) {
     runtime_holders_record named = runtime_no_holders();
     named.pid = runtime_number_or_nan(holders, "pid");
-    named.alive_at = last_said_alive(holders, record);
+    named.alive_at = runtime_number_or_nan(holders, "aliveAt");
     named.check_milliseconds = runtime_number_or_nan(holders, "checkMilliseconds");
     named.process_start = runtime_number_or_nan(holders, "started");
     return runtime_is_recorded_host_running(&named, runtime_now_milliseconds()) ? named.pid : NAN;
@@ -105,11 +94,11 @@ int runtime_read_session_layer(const char *state, const char *identity, runtime_
     int out_of_memory = 0;
     cJSON *holders = read_holders(state, identity, &out_of_memory);
     int is_held_newer = runtime_is_newer_running(holders);
-    layer->record = out_of_memory ? NULL : runtime_read_ready_record(state, identity, &out_of_memory);
-    layer->pid = is_held_newer ? runtime_number_or_nan(holders, "pid") : running_pid(holders, layer->record);
+    layer->pid = is_held_newer ? runtime_number_or_nan(holders, "pid") : running_pid(holders);
     layer->named = runtime_number_or_nan(holders, "pid");
     layer->started = runtime_number_or_nan(holders, "started");
     layer->since = runtime_number_or_nan(holders, "aliveAt");
+    layer->record = out_of_memory ? NULL : runtime_read_ready_record(state, identity, &out_of_memory);
     layer->is_newer = is_held_newer || runtime_is_newer_running(layer->record);
     cJSON_Delete(holders);
     if (layer->record != NULL && (isnan(layer->pid) || runtime_number_or_nan(layer->record, "pid") != layer->pid)) {
