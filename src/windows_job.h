@@ -18,8 +18,6 @@ typedef struct spisor_windows_job {
     spisor_windows_ending first[SPISOR_WINDOWS_JOB_ROOM];
     spisor_windows_ending *more;
     size_t count;
-    /** Whether one was told to end that cannot be waited for. */
-    int is_unsure;
 } spisor_windows_job;
 
 /**
@@ -41,7 +39,8 @@ void spisor_windows_job_stop(spisor_windows_job *job, UINT exit_code);
  * and 0 when that is not known by `until`, a GetTickCount64.
  *
  * @implNote The processes are waited for by handles taken before they are stopped: a job counts a process as gone while
- * its memory is still being given back.
+ * its memory is still being given back. For one that lets nobody open it, or past SPISOR_WINDOWS_JOB_ROOM without memory
+ * for more, the job's count is all there is.
  */
 int spisor_windows_job_end(spisor_windows_job *job, ULONGLONG until);
 

@@ -4,6 +4,8 @@
 
 #include "allocation.h"
 
+#define LONGEST_WAIT_MILLISECONDS 10
+
 /** Room for processes that join the job between the question how many there are and the one which. */
 #define SPARE_PROCESSES 16
 
@@ -66,7 +68,7 @@ static int has_room(spisor_windows_job *job) {
     return grown != NULL;
 }
 
-/** Keeps a handle of the process with this id, unless it has ended or the id has passed to one outside the job. */
+/** Keeps a handle of the process with this id where it can be had, unless the id has passed to one outside the job. */
 static void keep(spisor_windows_job *job, DWORD id) {
     BOOL is_member = FALSE;
     if (is_kept(job, id)) {
@@ -74,13 +76,9 @@ static void keep(spisor_windows_job *job, DWORD id) {
     }
     HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
     if (process == NULL) {
-        job->is_unsure = job->is_unsure || GetLastError() != ERROR_INVALID_PARAMETER;
         return;
     }
-    if (IsProcessInJob(process, job->handle, &is_member) && !is_member) {
-        CloseHandle(process);
-    } else if (!has_room(job)) {
-        job->is_unsure = 1;
+    if ((IsProcessInJob(process, job->handle, &is_member) && !is_member) || !has_room(job)) {
         CloseHandle(process);
     } else {
         *ending_at(job, job->count++) = (spisor_windows_ending){id, process};
@@ -101,18 +99,16 @@ static void keep_listed(spisor_windows_job *job, const JOBOBJECT_BASIC_PROCESS_I
 
 static void keep_running(spisor_windows_job *job) {
     job_ids few;
-    int is_whole = read_ids(job->handle, &few.list, sizeof few);
-    if (!is_whole) {
+    if (read_ids(job->handle, &few.list, sizeof few)) {
+        keep_listed(job, &few.list);
+    } else {
         size_t bytes = sizeof few + ((size_t)few.list.NumberOfAssignedProcesses + SPARE_PROCESSES) * sizeof(ULONG_PTR);
         JOBOBJECT_BASIC_PROCESS_ID_LIST *many = spisor_memory_allocate(bytes);
-        is_whole = many != NULL && read_ids(job->handle, many, bytes);
         if (many != NULL) {
-            keep_listed(job, many);
+            read_ids(job->handle, many, bytes);
         }
+        keep_listed(job, many != NULL ? many : &few.list);
         spisor_memory_release(many);
-        job->is_unsure = job->is_unsure || !is_whole;
-    } else {
-        keep_listed(job, &few.list);
     }
 }
 
@@ -127,25 +123,37 @@ void spisor_windows_job_stop(spisor_windows_job *job, UINT exit_code) {
     TerminateJobObject(job->handle, exit_code);
 }
 
-static int have_all_ended(spisor_windows_job *job) {
+/** The first that has not ended of those a handle was kept of; NULL when all have. */
+static HANDLE first_running(spisor_windows_job *job) {
     for (size_t index = 0; index < job->count; index++) {
-        if (WaitForSingleObject(ending_at(job, index)->process, 0) != WAIT_OBJECT_0) {
-            return 0;
+        HANDLE process = ending_at(job, index)->process;
+        if (WaitForSingleObject(process, 0) != WAIT_OBJECT_0) {
+            return process;
         }
     }
-    return running_processes(job->handle) == 0;
+    return NULL;
+}
+
+/** @implNote A process is waited for itself where one is known, since a sleep takes a whole tick of the system's clock. */
+static void wait_a_moment(HANDLE running) {
+    if (running != NULL) {
+        WaitForSingleObject(running, LONGEST_WAIT_MILLISECONDS);
+    } else {
+        Sleep(1);
+    }
 }
 
 int spisor_windows_job_end(spisor_windows_job *job, ULONGLONG until) {
     for (;;) {
         spisor_windows_job_stop(job, 1);
-        if (have_all_ended(job)) {
-            return !job->is_unsure;
+        HANDLE running = first_running(job);
+        if (running == NULL && running_processes(job->handle) == 0) {
+            return 1;
         }
         if (GetTickCount64() >= until) {
             return 0;
         }
-        Sleep(1);
+        wait_a_moment(running);
     }
 }
 
