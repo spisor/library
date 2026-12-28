@@ -29,7 +29,10 @@ static const cJSON *change_of(const cJSON *changed, const char *name) {
     return NULL;
 }
 
-/** Whether value is what the launch left, where an empty variable and none are one: a system may pass on the first as the second. */
+/**
+ * Whether value is what the launch left, where an empty variable and none are one: a system may pass on the first as
+ * the second.
+ */
 static int is_as_launched(const cJSON *change, const char *value) {
     const char *set = cJSON_GetStringValue(member(change, "set"));
     return strcmp(set == NULL ? "" : set, value == NULL ? "" : value) == 0;
@@ -76,7 +79,8 @@ cJSON *runtime_users_environment(const cJSON *environment) {
 
 static int add_change(cJSON *changed, const char *name, const char *set, const char *before) {
     cJSON *change = cJSON_AddObjectToObject(changed, name);
-    return change != NULL && runtime_json_add_text(change, "set", set) && runtime_json_add_text(change, "before", before);
+    return change != NULL && runtime_json_add_text(change, "set", set) &&
+           runtime_json_add_text(change, "before", before);
 }
 
 /** Adds every variable in which environment differs from before; 0 when memory runs out. */

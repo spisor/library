@@ -37,7 +37,9 @@ static cJSON *layers_or_report(const runtime_launch_place *place, const runtime_
     return layers;
 }
 
-/** The starts of the layers of a loader that requires plugins, which cannot run without them; NULL with *refusal set. */
+/**
+ * The starts of the layers of a loader that requires plugins, which cannot run without them; NULL with *refusal set.
+ */
 static cJSON *layers_or_refuse(const runtime_launch_place *place, const char *loader_id, cJSON **refusal) {
     cJSON *layers = runtime_session_layers(place, loader_id, refusal);
     if (layers == NULL && *refusal != NULL) {

@@ -132,7 +132,8 @@ static char *joined_names(const cJSON *plugins, const char *without) {
     return joined;
 }
 
-char *runtime_absence_text(const launch_session *session, layer_absence absence, const char *language, const cJSON *record,
+char *runtime_absence_text(const launch_session *session, layer_absence absence, const char *language,
+                           const cJSON *record,
                         const char *why) {
     const char *refused = runtime_json_text(record, "refused");
     char *names = joined_names(plugins_of(session, language, record), "some of its plugins");
@@ -146,7 +147,8 @@ char *runtime_absence_text(const launch_session *session, layer_absence absence,
     return text;
 }
 
-void runtime_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out) {
+void runtime_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record,
+                             const char *way_out) {
     char *names = joined_names(plugins_of(session, runtime_json_text(layer, "language"), record), "a plugin");
     const char *parts[7] = {"spisor: waiting for ", names == NULL ? "a plugin" : names, " of ", session->loader_id,
                             " to end, up to 10 seconds, as it may be saving something", "; Ctrl+C ", way_out};
@@ -159,7 +161,10 @@ static int is_told(const launch_session *session, const char *language, const ch
     return said != NULL && strcmp(said, text) == 0;
 }
 
-/** parts joined, every fix in them as the user can run it and with nothing a terminal acts on; freed, NULL out of memory. */
+/**
+ * parts joined, every fix in them as the user can run it and with nothing a terminal acts on; freed, NULL out of
+ * memory.
+ */
 static char *shown_text(const launch_session *session, const char *const *parts, size_t count) {
     char *text = spisor_joined_text(parts, count);
     char *named = text == NULL ? NULL : runtime_runnable_text(session->place, text);
@@ -249,7 +254,8 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
     double now = runtime_clock_milliseconds();
     double due = runtime_repair_time(wire, language, "due");
     double ready = runtime_repair_time(wire, language, "ready");
-    double trial = runtime_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds())));
+    double trial = runtime_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language,
+                                                                               runtime_now_milliseconds())));
     double left = isnan(ready) ? trial : ready + trial - now;
     double asked = runtime_repair_time(wire, language, "asked");
     if (asked > now) {
@@ -297,7 +303,8 @@ static void tell_of_next_try(launch_session *session, const cJSON *wire, const c
 /** Whether language's layer has been ready for a moment and only waits for the front door to be left alone. */
 static int is_held_back(const cJSON *wire, const char *language) {
     double ready = runtime_repair_time(wire, language, "ready");
-    double trial = runtime_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds())));
+    double trial = runtime_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language,
+                                                                               runtime_now_milliseconds())));
     return runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN &&
            runtime_clock_milliseconds() - ready > trial + HELD_BACK_MILLISECONDS;
 }

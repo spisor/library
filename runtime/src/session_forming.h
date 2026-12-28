@@ -9,8 +9,8 @@
 /**
  * @file
  * Making a session whole: a launch joins every layer that runs, so none leaves for want of a holder, then keeps each
- * that still belongs to the session and starts the others, the front door first and each once the one before has planned
- * its run. A living front door is never replaced for a layer it was started without: that one is left out.
+ * that still belongs to the session and starts the others, the front door first and each once the one before has
+ * planned its run. A living front door is never replaced for a layer it was started without: that one is left out.
  */
 
 /** Whether the session is being closed, which ends every wait of its watch. */
@@ -32,9 +32,9 @@ int runtime_join_layers(launch_session *session, double holder, cJSON **refusal)
 int runtime_hold_layer(launch_session *session, const cJSON *layer, double replaced, cJSON **refusal);
 
 /**
- * With the launch lock held and every layer that runs joined: takes what ended from the wire record, leaves out what the
- * session goes on without, and starts the rest, each once the one before has planned; 0 with *refusal set, or stopped or
- * out of memory.
+ * With the launch lock held and every layer that runs joined: takes what ended from the wire record, leaves out what
+ * the session goes on without, and starts the rest, each once the one before has planned; 0 with *refusal set, or
+ * stopped or out of memory.
  */
 int runtime_form_layers(launch_session *session, double deadline, cJSON **refusal);
 
@@ -58,7 +58,9 @@ int runtime_has_new_end(const launch_session *session, const cJSON *wire);
  */
 int runtime_starts_in_vain(const launch_session *session, const cJSON *wire, const runtime_layer_look *look);
 
-/** Forms the session as a launch does, waiting for it whole; the front door's environment, NULL as runtime_form_layers. */
+/**
+ * Forms the session as a launch does, waiting for it whole; the front door's environment, NULL as runtime_form_layers.
+ */
 cJSON *runtime_launch_layers(launch_session *session, cJSON **refusal);
 
 #endif

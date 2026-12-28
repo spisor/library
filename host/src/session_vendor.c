@@ -37,7 +37,10 @@ static int has_any(const cJSON *list, const char *capability) {
     return 0;
 }
 
-/** Sets *names to the missing plugins of list that settings enable and that are not installed yet; 0 when memory runs out. */
+/**
+ * Sets *names to the missing plugins of list that settings enable and that are not installed yet; 0 when memory runs
+ * out.
+ */
 static int name_missing(const cJSON *list, const loader_start *loader, const cJSON *settings, char **names) {
     cJSON *enabled = runtime_chosen_plugins(settings);
     int named = enabled != NULL;
@@ -135,12 +138,14 @@ int host_warn_of_vendor(const launch_session *session, const loader_start *loade
     const char *capability =
         runtime_json_text(member(member(loader->standard, "application"), "proxy"), "providerCapability");
     int out_of_memory = 0;
-    cJSON *list = capability == NULL ? NULL : runtime_session_list(session->place->state, session->loader_id, &out_of_memory);
+    cJSON *list = capability == NULL
+                  ? NULL : runtime_session_list(session->place->state, session->loader_id, &out_of_memory);
     char *missing = NULL;
     char *installed_since = NULL;
     char *enabled_since = NULL;
     int warned = !out_of_memory && (list == NULL || (name_missing(list, loader, settings, &missing) &&
-                                                     name_installed_since(session->place->cache, list, capability, &installed_since) &&
+                                                     name_installed_since(session->place->cache, list, capability,
+                                                                          &installed_since) &&
                                                      name_enabled_since(session, list, loader, capability, &enabled_since)));
     if (warned && missing != NULL) {
         warned = warn_of_missing(warnings, missing, session->loader_id);
