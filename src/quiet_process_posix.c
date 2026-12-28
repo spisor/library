@@ -350,8 +350,11 @@ static spisor_quiet_end run_child(posix_run *run) {
 }
 
 spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
-    posix_run run = {asked, {{-1, -1, NULL}, {-1, -1, NULL}}, asked->stop, asked->is_grouped || asked->stop != NULL, 0, 0, 0, 0,
-                     {0, -1, 0}};
+    posix_run run = {.asked = asked,
+                     .kept = {{-1, -1, NULL}, {-1, -1, NULL}},
+                     .stop = asked->stop,
+                     .is_grouped = asked->is_grouped || asked->stop != NULL,
+                     .watcher = {0, -1, 0}};
     spisor_quiet_end end = run_child(&run);
     close_end(&run.kept[0].read_end);
     close_end(&run.kept[1].read_end);
