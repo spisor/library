@@ -15,13 +15,15 @@
 
 /**
  * What a start applies: settings, the host's settings values or NULL; defaults, an object of binding to plugin or
- * NULL; and running, an object of the ids the start runs beside its plugins to their versions, or NULL.
+ * NULL; running, an object of the ids the start runs beside its plugins to their versions, or NULL; and version, the one
+ * the host's own program runs already, NULL for a host that is started at the version in use only after this.
  */
 typedef struct runtime_updates_apply_request {
     runtime_updates_target target;
     const cJSON *settings;
     const cJSON *defaults;
     const cJSON *running;
+    const char *version;
 } runtime_updates_apply_request;
 
 /**
@@ -32,7 +34,8 @@ typedef struct runtime_updates_apply_request {
  * runRecord}. A plugin whose version changed keeps the one it ran before as its rollback too, and a plugin a rollback
  * moved away from a version keeps the version rolled back to while that one is still what resolves. unrecorded lists,
  * as {message, fix}, what the start could not record without that stopping it, such as an active set that could not be
- * written. running names the other versions the start runs beside its plugins, such as the libraries it loaded.
+ * written. running names the other versions the start runs beside its plugins, such as the libraries it loaded. Refused with
+ * nothing recorded, to be started again, once another version than one of those or than `version` is in use.
  *
  * @implNote The references are read, changed and written under the registry lock (cache.sweep holds the
  * same one), so a concurrent check's next is never lost. A fetched version switches on the next start,
