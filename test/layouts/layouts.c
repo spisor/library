@@ -14,6 +14,7 @@
 #include "runtime/identity.h"
 #include "runtime/install.h"
 #include "runtime/item_version.h"
+#include "runtime/layers.h"
 #include "runtime/lists.h"
 #include "runtime/log.h"
 #include "runtime/marketplace.h"
@@ -1559,6 +1560,78 @@ static void print_boot_layouts(void) {
     SIZE(runtime_boot_definition);
 }
 
+static void print_layers_layouts(void) {
+    FIELD(runtime_layers_caller, size);
+    FIELD(runtime_layers_caller, context);
+    FIELD(runtime_layers_caller, say);
+    FIELD(runtime_layers_caller, asks_to_stop);
+    SIZE(runtime_layers_caller);
+    FIELD(runtime_layers_open_argument, size);
+    FIELD(runtime_layers_open_argument, loader);
+    FIELD(runtime_layers_open_argument, version);
+    FIELD(runtime_layers_open_argument, portable);
+    FIELD(runtime_layers_open_argument, state);
+    FIELD(runtime_layers_open_argument, cache);
+    FIELD(runtime_layers_open_argument, environment);
+    FIELD(runtime_layers_open_argument, environment_count);
+    FIELD(runtime_layers_open_argument, is_kept);
+    SIZE(runtime_layers_open_argument);
+    FIELD(runtime_layers_front_door, is_missing);
+    FIELD(runtime_layers_front_door, why_missing);
+    FIELD(runtime_layers_front_door, address);
+    FIELD(runtime_layers_front_door, asked_address);
+    FIELD(runtime_layers_front_door, authorization);
+    SIZE(runtime_layers_front_door);
+    FIELD(runtime_layers_open_answer, size);
+    FIELD(runtime_layers_open_answer, is_stopped);
+    FIELD(runtime_layers_open_answer, session);
+    FIELD(runtime_layers_open_answer, front_door);
+    FIELD(runtime_layers_open_answer, storage);
+    SIZE(runtime_layers_open_answer);
+    FIELD(runtime_layers_plugin, id);
+    FIELD(runtime_layers_plugin, standing);
+    FIELD(runtime_layers_plugin, is_known);
+    FIELD(runtime_layers_plugin, offers);
+    FIELD(runtime_layers_plugin, offer_count);
+    SIZE(runtime_layers_plugin);
+    FIELD(runtime_layers_layer, language);
+    FIELD(runtime_layers_layer, run);
+    SIZE(runtime_layers_layer);
+    FIELD(runtime_layers_look_answer, size);
+    FIELD(runtime_layers_look_answer, layers);
+    FIELD(runtime_layers_look_answer, layer_count);
+    FIELD(runtime_layers_look_answer, plugins);
+    FIELD(runtime_layers_look_answer, plugin_count);
+    FIELD(runtime_layers_look_answer, storage);
+    SIZE(runtime_layers_look_answer);
+    FIELD(runtime_layers_environment_answer, size);
+    FIELD(runtime_layers_environment_answer, variables);
+    FIELD(runtime_layers_environment_answer, variable_count);
+    FIELD(runtime_layers_environment_answer, storage);
+    SIZE(runtime_layers_environment_answer);
+    FIELD(runtime_layers_note_argument, size);
+    FIELD(runtime_layers_note_argument, loader);
+    FIELD(runtime_layers_note_argument, given);
+    FIELD(runtime_layers_note_argument, given_count);
+    FIELD(runtime_layers_note_argument, users);
+    FIELD(runtime_layers_note_argument, users_count);
+    SIZE(runtime_layers_note_argument);
+    FIELD(runtime_layers_definition, size);
+    FIELD(runtime_layers_definition, context);
+    FIELD(runtime_layers_definition, open);
+    FIELD(runtime_layers_definition, hold_for);
+    FIELD(runtime_layers_definition, look);
+    FIELD(runtime_layers_definition, close);
+    FIELD(runtime_layers_definition, users_environment);
+    FIELD(runtime_layers_definition, add_note);
+    FIELD(runtime_layers_definition, release_session);
+    FIELD(runtime_layers_definition, release_open_answer);
+    FIELD(runtime_layers_definition, release_look_answer);
+    FIELD(runtime_layers_definition, release_environment_answer);
+    FIELD(runtime_layers_definition, release_refusal);
+    SIZE(runtime_layers_definition);
+}
+
 static void print_loader_layouts(void) {
     FIELD(runtime_loader_check_argument, size);
     FIELD(runtime_loader_check_argument, standard);
@@ -2062,6 +2135,7 @@ int main(void) {
     print_boot_layouts();
     print_processes_layouts();
     print_hosts_layouts();
+    print_layers_layouts();
     print_loader_layouts();
     print_ui_layouts();
     return 0;

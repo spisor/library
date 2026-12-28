@@ -184,10 +184,11 @@ static parameter_rule answer_rule_of(uint32_t kind) {
     return RULE_UNREADABLE;
 }
 
-/** An input passed NULL, with any count of it 0: a handle, a text, texts, bytes, an array, or a value node. */
+/** An input passed NULL, with any count of it 0: a handle, a definition, a text, texts, bytes, an array or a node. */
 static int is_null_input(const weivel_standard_described_parameter *parameter) {
     switch (parameter->kind) {
     case WEIVEL_STANDARD_DESCRIBED_HANDLE:
+    case WEIVEL_STANDARD_DESCRIBED_DEFINITION:
     case WEIVEL_STANDARD_DESCRIBED_TEXT:
     case WEIVEL_STANDARD_DESCRIBED_TEXTS:
     case WEIVEL_STANDARD_DESCRIBED_BYTES:
