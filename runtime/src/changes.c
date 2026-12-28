@@ -1155,15 +1155,11 @@ static int settled_pending(apply_session *session) {
 
 /** Deletes what stopped writes of the files changes are about left beside them; 0 having concluded the session. */
 static int removed_abandoned(apply_session *session, const cJSON *changes) {
-    const cJSON *change;
-    cJSON_ArrayForEach(change, changes) {
-        const char *place = runtime_entry_place(change);
-        if (place != NULL && !runtime_remove_abandoned_writes(place)) {
-            conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
-            return 0;
-        }
+    int is_removed = runtime_remove_abandoned_writes_of(changes);
+    if (!is_removed) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
     }
-    return 1;
+    return is_removed;
 }
 
 static runtime_changes_outcome apply_locked(const char *state, const char *host, const cJSON *change,

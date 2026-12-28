@@ -545,6 +545,46 @@ static void what_a_refused_enabling_could_not_undo_goes_with_the_loader(void) {
 }
 #endif
 
+/** What a process that is gone leaves beside a file it was about to replace. */
+#define ABANDONED SETTINGS ".7ffffffe00000001.tmp"
+
+static void a_write_of_the_settings_a_crash_stopped_goes_with_the_loader(void) {
+    install_base base;
+    prepare_world(&base, "stopped-write");
+    char *before = tree_snapshot(base.user, NULL);
+    install_loader(&base);
+    write_in(base.user, ABANDONED, "{\"plugins\": {\"wan");
+    expect_removed_leaving_nothing_named(&base);
+    expect_as_before(&base, before);
+    finish_install_base(&base);
+}
+
+/** The crash came before the settings held ours, so the disk says that nothing was written. */
+static void a_first_write_a_crash_stopped_goes_with_what_was_recorded_for_it(void) {
+    install_base base;
+    prepare_world(&base, "stopped-first-write");
+    make_folder(&base, HOME "/config");
+    write_in(base.user, SETTINGS, "{\"theme\": \"dark\"}\n");
+    char *before = tree_snapshot(base.user, NULL);
+    cJSON *refusal = NULL;
+    register_loader(&base);
+    CHECK(enable_in_settings(&base, "[\"first\"]", &refusal) && refusal == NULL);
+    cJSON *registration = json_in(base.state, "hosts/" LOADER ".json");
+    cJSON *change;
+    cJSON_ArrayForEach(change, cJSON_GetObjectItemCaseSensitive(registration, "changes")) {
+        if (strcmp(runtime_json_text(change, "kind"), "json-key") == 0) {
+            CHECK(cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(change, "state"), "pending") != NULL);
+        }
+    }
+    CHECK(runtime_registry_store(base.state, registration) == RUNTIME_REGISTRY_OK);
+    write_in(base.user, SETTINGS, "{\"theme\": \"dark\"}\n");
+    write_in(base.user, ABANDONED, "{\"theme\": \"da");
+    take_back_what_is_recorded(&base);
+    expect_as_before(&base, before);
+    cJSON_Delete(registration);
+    finish_install_base(&base);
+}
+
 /** Two locks one after the other: the registry for longer than a wait for the settings lasts, and then the settings. */
 typedef struct both_locks {
     spisor_lock *registry;
@@ -629,6 +669,8 @@ int main(void) {
 #if defined(_WIN32)
     what_a_refused_enabling_could_not_undo_goes_with_the_loader();
 #endif
+    a_write_of_the_settings_a_crash_stopped_goes_with_the_loader();
+    a_first_write_a_crash_stopped_goes_with_what_was_recorded_for_it();
     the_settings_are_waited_for_from_when_the_registry_is_held();
     expect_user_path_unchanged(&guard);
     return summary_with_links("own_settings_test");
