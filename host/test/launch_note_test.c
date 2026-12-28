@@ -45,6 +45,26 @@ static void what_a_launch_set_is_not_the_users_own_inside_it(void) {
     cJSON_Delete(inside);
 }
 
+/** Else a launch inside a launch passes over what the user set, as a proxy they need or headers of their own. */
+static void what_a_launch_replaced_is_the_users_own_again_inside_it(void) {
+    cJSON *before = cJSON_Parse("{\"NO_PROXY\": \"intra\", \"ACME_HEADERS\": \"mine\", \"ACME_KEY\": \"k\", "
+                                "\"ACME_GONE\": \"g\", \"ACME_EMPTY\": \"\"}");
+    cJSON *inside = cJSON_Parse("{\"NO_PROXY\": \"intra,local\", \"ACME_HEADERS\": \"ours\", \"ACME_KEY\": \"\", "
+                                "\"ACME_EMPTY\": \"full\"}");
+    CHECK(runtime_add_launch_note(inside, before, "acme-loader") && runtime_add_launch_note(inside, before, "acme-loader"));
+    expect_users(inside, "{\"NO_PROXY\": \"intra\", \"ACME_HEADERS\": \"mine\", \"ACME_KEY\": \"k\", "
+                         "\"ACME_GONE\": \"g\", \"ACME_EMPTY\": \"\"}",
+                 "what the launch replaced, emptied and took out");
+    cJSON_DeleteItemFromObject(inside, "ACME_KEY");
+    cJSON_ReplaceItemInObject(inside, "ACME_HEADERS", cJSON_CreateString("changed inside"));
+    cJSON_AddStringToObject(inside, "ACME_GONE", "set inside");
+    expect_users(inside, "{\"NO_PROXY\": \"intra\", \"ACME_HEADERS\": \"changed inside\", \"ACME_KEY\": \"k\", "
+                         "\"ACME_GONE\": \"set inside\", \"ACME_EMPTY\": \"\"}",
+                 "an emptied variable the system passed on as none, and two changed since");
+    cJSON_Delete(inside);
+    cJSON_Delete(before);
+}
+
 static void an_environment_without_a_note_or_with_a_broken_one_is_the_users(void) {
     cJSON *plain = cJSON_Parse("{\"ACME_WINDOW\": \"64000\"}");
     expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", "no note");
@@ -92,6 +112,7 @@ static void what_was_told_is_noted_up_to_a_few_thousand_bytes_and_the_rest_count
 int main(void) {
     what_was_told_is_noted_up_to_a_few_thousand_bytes_and_the_rest_counted();
     what_a_launch_set_is_not_the_users_own_inside_it();
+    what_a_launch_replaced_is_the_users_own_again_inside_it();
     an_environment_without_a_note_or_with_a_broken_one_is_the_users();
     what_a_launch_told_is_read_by_its_own_loader_alone();
     return check_summary("launch_note_test");
