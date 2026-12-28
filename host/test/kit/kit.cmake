@@ -43,6 +43,18 @@ else()
     set(old_starter_path $<TARGET_FILE:old_starter>)
 endif()
 
+# What a program's pages are drawn by in a test, in place of a library that needs a terminal.
+add_library(stand_in_terminal SHARED ${host_test_directory}/stand_in_terminal.c)
+target_include_directories(stand_in_terminal PRIVATE ${host_test_directory} ${spisor_library_SOURCE_DIR}/include)
+target_compile_definitions(stand_in_terminal PRIVATE $<$<PLATFORM_ID:Windows>:_CRT_SECURE_NO_WARNINGS>)
+set_target_properties(stand_in_terminal PROPERTIES SPISOR_TEST_ONLY TRUE C_VISIBILITY_PRESET hidden)
+spisor_strict_warnings(stand_in_terminal)
+weivel_contract(stand_in_terminal terminal.pages.0 DEFINITION terminal_pages ANSWERED_BY terminal_pages_table
+    HEADERS ${spisor_library_SOURCE_DIR}/include/spisor/status.h ${spisor_library_SOURCE_DIR}/include/terminal/pages.h
+    STATUS spisor_status REFUSAL spisor_refusal)
+weivel_carry_contracts(stand_in_terminal FUNCTION terminal_pages_contracts
+    EXPORT STAND_IN_TERMINAL_API INCLUDE ${host_test_directory}/stand_in_terminal.h)
+
 # A C plugin links weivel/c's shared layer, which the c-host bundle carries beside weivel-host.
 add_library(c_fixture_plugin SHARED ${host_test_directory}/c_fixture_plugin.c)
 target_link_libraries(c_fixture_plugin PRIVATE weivel_c_shared)
@@ -100,7 +112,10 @@ set(host_proof_definitions SPISOR_HOST_PATH="$<TARGET_FILE:spisor_host_test>"
     LAYER_FIXTURE_PATH="$<TARGET_FILE:layer_fixture>" STAGED_BUNDLES_PATH="${host_test_bundles}"
     C_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_fixture_plugin>" RUNTIME_BINARY_NAME="$<TARGET_FILE_NAME:runtime>"
     STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>" PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}"
-    FIXTURE_LANGUAGE_HOSTS_PATH="${fixture_language_hosts}" OLD_STARTER_PATH="${old_starter_path}")
+    FIXTURE_LANGUAGE_HOSTS_PATH="${fixture_language_hosts}" OLD_STARTER_PATH="${old_starter_path}"
+    STAND_IN_TERMINAL_PATH="$<TARGET_FILE:stand_in_terminal>"
+    STAND_IN_TERMINAL_NAME="$<TARGET_FILE_NAME:stand_in_terminal>"
+    STAND_IN_TERMINAL_DECLARATION_PATH="${host_test_directory}/stand_in_terminal.json")
 if(WIN32)
     list(APPEND host_proof_definitions RUNTIME_LAUNCHER_PATH="$<TARGET_FILE:runtime_launcher>")
 endif()
@@ -134,7 +149,8 @@ function(spisor_add_host_proof)
     target_compile_definitions(${PROOF_NAME} PRIVATE ${definitions}
         RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}" TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
     add_dependencies(${PROOF_NAME} spisor_host_test spisor_boot fake_application layer_fixture
-        spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle spisor_fixture_languages)
+        spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle spisor_fixture_languages
+        stand_in_terminal)
     if(TARGET old_starter)
         add_dependencies(${PROOF_NAME} old_starter)
     endif()
