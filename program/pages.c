@@ -8,7 +8,6 @@
 #include "program/state.h"
 #include "spisor/definition.h"
 
-#define DRAWING "terminal.pages.0"
 #define DRAWING_REVISION 1
 #define SIGNAL_CODE 128
 
@@ -61,7 +60,7 @@ spisor_program_pages_outcome spisor_program_show_pages(spisor_program *program, 
     if (!is_drawable(spisor_program_environment(program))) {
         return SPISOR_PROGRAM_PAGES_UNSEEN;
     }
-    program->drawing = spisor_program_pages(program, DRAWING, DRAWING_REVISION, refusal);
+    program->drawing = spisor_program_pages(program, "terminal.pages.0", DRAWING_REVISION, refusal);
     if (program->drawing == NULL) {
         return program_has_drawing(program) ? SPISOR_PROGRAM_PAGES_FAILED : SPISOR_PROGRAM_PAGES_UNSEEN;
     }
