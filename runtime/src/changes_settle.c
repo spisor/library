@@ -163,6 +163,7 @@ void runtime_changes_settle_undo(runtime_changes_settling *settling, cJSON **ref
     if (runtime_changes_take_back(settling->state, settling->host, &settling->journal, &out_of_memory)) {
         return;
     }
+    settling->is_left = 1;
     if (out_of_memory) {
         cJSON_Delete(*refusal);
         *refusal = NULL;

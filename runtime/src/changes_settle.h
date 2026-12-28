@@ -18,6 +18,8 @@ typedef struct runtime_changes_settling {
     int is_asked_for;
     runtime_changes_journal journal;
     cJSON *sequences;
+    /** 1 once an undo left something on the disk, with its record. */
+    int is_left;
     /** What the user is told of beside what stayed. */
     runtime_changes_named named;
     runtime_entry_leftovers leftovers;

@@ -42,7 +42,10 @@ int runtime_hold_own_settings(const runtime_own_settings *settings, const runtim
 /** runtime_enable_in_own_settings for settings that are held. */
 int runtime_enable_in_held_settings(runtime_held_settings *held, const cJSON *ids, cJSON **refusal);
 
-/** Takes back the folders and the lock file when nothing was enabled; *refusal then as runtime_changes_settle_undo. */
+/**
+ * Takes back the folders and the lock file when nothing was enabled and nothing of a refused enabling had to stay;
+ * *refusal then as runtime_changes_settle_undo.
+ */
 void runtime_let_go_of_own_settings(runtime_held_settings *held, cJSON **refusal);
 
 /**
