@@ -30,7 +30,7 @@ runtime_pages_run *runtime_pages_run_start(const terminal_writer *writer, const 
         started->work = *work;
         started->lock = (spisor_mutex)SPISOR_MUTEX_INIT;
     }
-    if (started == NULL || !runtime_thread_start(&started->thread, run, started)) {
+    if (started == NULL || !runtime_thread_start_beside_signals(&started->thread, run, started)) {
         work->release(work->context);
         spisor_memory_release(started);
         return NULL;

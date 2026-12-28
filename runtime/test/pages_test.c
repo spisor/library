@@ -5,6 +5,11 @@
 #include "identity.h"
 #include "pages_world.h"
 
+#if !defined(_WIN32)
+#include <signal.h>
+#include <unistd.h>
+#endif
+
 /**
  * @file
  * What the shared pages say and do, told to a stand-in for the terminal: every action's run is a real child.
@@ -620,6 +625,35 @@ static void stops_an_action_that_has_not_started_yet(void) {
     close_world(world);
 }
 
+#if !defined(_WIN32)
+static volatile sig_atomic_t is_signal_taken;
+
+static void take_the_signal(int number) {
+    (void)number;
+    is_signal_taken = 1;
+}
+
+/** So a program that waits for the user's Ctrl+C is the one it wakes, though a page has something running. */
+static void a_signal_is_left_to_the_program_while_an_action_runs(void) {
+    struct sigaction action = {.sa_handler = take_the_signal};
+    struct sigaction before;
+    sigset_t held;
+    sigset_t pending;
+    pages_world *world = open_world("pages-signal");
+    start_hanging(world);
+    wait_until_it_hangs();
+    sigemptyset(&held);
+    sigaddset(&held, SIGUSR1);
+    CHECK(sigaction(SIGUSR1, &action, &before) == 0 && pthread_sigmask(SIG_BLOCK, &held, NULL) == 0);
+    CHECK(kill(getpid(), SIGUSR1) == 0);
+    runtime_pause_milliseconds(200);
+    CHECK(!is_signal_taken && sigpending(&pending) == 0 && sigismember(&pending, SIGUSR1) == 1);
+    pthread_sigmask(SIG_UNBLOCK, &held, NULL);
+    sigaction(SIGUSR1, &before, NULL);
+    close_world(world);
+}
+#endif
+
 static void leaving_an_action_s_page_stops_its_run(void) {
     pages_world *world = open_world("pages-leave");
     page_book *book = &world->book;
@@ -692,6 +726,7 @@ static void says_what_a_stopped_action_could_not_take_back(void) {
     wait_until_it_hangs();
     spisor_lock *held = hold_the_places();
     book_choose(book, "stop");
+    book_expect(book, "status Stopping...\n");
     book_wait(book);
     book_expect(book, "status Stopped before it finished. But what it added to the setting places stays there, since the "
                       "settings folder is locked by another program; take it out of that setting yourself\n");
@@ -990,6 +1025,9 @@ int main(void) {
     starts_nothing_on_a_page_opened_by_name();
     stops_a_hung_action_and_all_it_started();
     stops_an_action_that_has_not_started_yet();
+#if !defined(_WIN32)
+    a_signal_is_left_to_the_program_while_an_action_runs();
+#endif
     leaving_an_action_s_page_stops_its_run();
     closing_waits_for_every_run_it_stops();
     closing_waits_for_a_run_that_has_not_started_yet();
