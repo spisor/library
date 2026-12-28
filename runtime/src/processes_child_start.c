@@ -30,8 +30,6 @@
 #define PLACES_FIX "pass the cache and state that places' resolve answers for the same environment"
 #define UNREADABLE_RESULT_MESSAGE "the result the action's run wrote could not be read as JSON"
 #define CANCELLED_FAILURE "the action was cancelled before it finished"
-#define STILL_RUNS_MESSAGE "something it started may still run, since it did not end in five seconds"
-#define STILL_RUNS_FIX "look for it and end it yourself"
 #define CANCEL_HELD_MESSAGE "the cancel is given to another action that is still running"
 #define CANCEL_HELD_FIX "open a cancel for each action that runs at the same time"
 #define EXIT_SENTENCE_SIZE 96
@@ -231,7 +229,7 @@ static cJSON *answer_of(int64_t exit_code, const char *text, const char *errors,
 /** Has told name text in `kept`, behind what it names there already; 0 when memory runs out. */
 static int add_kept(cJSON *told, const char *text) {
     const char *before = runtime_json_text(told, "kept");
-    const char *parts[] = {before == NULL ? "" : before, before == NULL ? "" : ". And ", text};
+    const char *parts[] = {before == NULL ? "" : before, before == NULL ? "" : RUNTIME_KEPT_JOINT, text};
     char *joined = spisor_joined_text(parts, 3);
     cJSON *kept = joined == NULL ? NULL : cJSON_CreateString(joined);
     int is_added = kept != NULL && (before == NULL ? cJSON_AddItemToObject(told, "kept", kept)
@@ -247,11 +245,11 @@ static int add_kept(cJSON *told, const char *text) {
 static cJSON *telling_what_runs(cJSON *answer, cJSON **refusal) {
     const char *message = runtime_json_text(*refusal, "message");
     if (answer == NULL && message != NULL) {
-        const char *parts[] = {message, "; ", STILL_RUNS_MESSAGE};
-        cJSON *both = spisor_refusal_json(parts, 3, STILL_RUNS_FIX);
+        const char *parts[] = {message, "; ", RUNTIME_STILL_RUNS_MESSAGE};
+        cJSON *both = spisor_refusal_json(parts, 3, RUNTIME_STILL_RUNS_FIX);
         cJSON_Delete(*refusal);
         *refusal = both;
-    } else if (answer != NULL && !add_kept(answer, STILL_RUNS_MESSAGE "; " STILL_RUNS_FIX)) {
+    } else if (answer != NULL && !add_kept(answer, RUNTIME_STILL_RUNS)) {
         cJSON_Delete(answer);
         return NULL;
     }

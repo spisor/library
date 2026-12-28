@@ -30,11 +30,20 @@ static int put_text(cJSON *object, const char *name, const char *text) {
     return 1;
 }
 
+/** What says of kept, in as little as can be said, what it speaks of. */
+static const char *shortest_of(const char *kept) {
+    if (strncmp(kept, RUNTIME_STILL_RUNS, sizeof RUNTIME_STILL_RUNS - 1) != 0) {
+        return RUNTIME_STAYS;
+    }
+    return kept[sizeof RUNTIME_STILL_RUNS - 1] == '\0' ? RUNTIME_STILL_RUNS
+                                                      : RUNTIME_STILL_RUNS RUNTIME_KEPT_JOINT RUNTIME_STAYS;
+}
+
 /** Puts kept behind the text object holds as name, or behind without where it holds none. */
 static int tell_in(cJSON *object, const char *name, const char *without, const char *kept) {
     const char *text = runtime_json_nonempty_text(object, name);
     char *told = runtime_text_with_kept(text == NULL ? without : text, kept);
-    int is_told = (told != NULL && put_text(object, name, told)) || put_text(object, name, RUNTIME_STAYS);
+    int is_told = (told != NULL && put_text(object, name, told)) || put_text(object, name, shortest_of(kept));
     spisor_memory_release(told);
     return is_told;
 }

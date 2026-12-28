@@ -1,6 +1,7 @@
 #include "action_stays.h"
 #include "allocation_failure.h"
 #include "child_start_fixture.h"
+#include "json_members.h"
 #include "spisor/json_allocation.h"
 
 /**
@@ -125,6 +126,29 @@ static void every_failure_of(const tried_run *tried, allocation_failure_mode mod
            (unsigned long long)(attempt - 1));
 }
 
+static cJSON *stopped_with(const char *kept) {
+    cJSON *answer = cJSON_CreateObject();
+    CHECK(cJSON_AddStringToObject(answer, "failure", "stopped") != NULL &&
+          cJSON_AddStringToObject(answer, "kept", kept) != NULL);
+    return answer;
+}
+
+/** With every allocation failed once, what is told names each thing kept speaks of and no other. */
+static void tells_only_what_was_kept(const char *kept, int still_runs, int stays) {
+    int has_failed = 1;
+    for (uint64_t attempt = 1; has_failed; attempt++) {
+        cJSON *answer = stopped_with(kept);
+        spisor_memory_fail_at(attempt);
+        int is_told = runtime_tell_kept(answer);
+        has_failed = spisor_memory_failed();
+        spisor_memory_fail_at(0);
+        const char *failure = runtime_json_text(answer, "failure");
+        CHECK(!is_told || (strstr(failure, RUNTIME_STILL_RUNS_MESSAGE) != NULL) == still_runs);
+        CHECK(!is_told || (strstr(failure, RUNTIME_STAYS_MESSAGE) != NULL) == stays);
+        cJSON_Delete(answer);
+    }
+}
+
 int main(void) {
     static const char SECRETS[] = "{\"endpoint\":\"mine\",\"key\":\"sk-not-a-real-key\"}";
     static const tried_run TRIED[] = {
@@ -137,6 +161,9 @@ int main(void) {
         {"spoil-place", "{\"name\":\"fail\",\"url\":\"https://a.test\"}", 1},
     };
     spisor_json_use_library_allocator();
+    tells_only_what_was_kept(RUNTIME_STILL_RUNS, 1, 0);
+    tells_only_what_was_kept(RUNTIME_STAYS, 0, 1);
+    tells_only_what_was_kept(RUNTIME_STILL_RUNS RUNTIME_KEPT_JOINT RUNTIME_STAYS, 1, 1);
     start_child_world("out-of-memory");
     for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
         for (size_t index = 0; index < sizeof TRIED / sizeof *TRIED; index++) {

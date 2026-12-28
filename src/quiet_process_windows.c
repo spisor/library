@@ -381,7 +381,7 @@ void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_R
                                                               : "Windows did not say how it ended";
     const char *behind = end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : "";
     if (end->outcome == SPISOR_QUIET_NOT_STARTED) {
-        snprintf(reason, SPISOR_QUIET_REASON_BYTES, "Windows error %lu", end->error);
+        snprintf(reason, SPISOR_QUIET_REASON_BYTES, "Windows error %lu%s", end->error, behind);
     } else {
         snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s%s", said, behind);
     }
