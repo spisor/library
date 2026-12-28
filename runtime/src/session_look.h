@@ -39,13 +39,14 @@ typedef enum layer_absence { ABSENT_FOR_GOOD, ABSENT_FOR_NOW } layer_absence;
  * What the user is told of a session that goes on without language's layer, whose last record is record, NULL for none:
  * its plugins, and why, with the reason record names when it refused to serve; freed, NULL when memory runs out.
  */
-char *runtime_absence_text(const launch_session *session, layer_absence absence, const char *language, const cJSON *record,
+char *runtime_absence_text(const launch_session *session, layer_absence absence, const char *language,
+                           const cJSON *record,
                         const char *why);
 
 /**
- * Says the parts to the session's caller as one line, what in them could move the cursor or break the line made visible,
- * as they can hold a plugin's own words, and keeps it: one from before the application runs for its launch note
- * (launch_note.h), with its line end, and those since for runtime_tell_again, as it may draw over both.
+ * Says the parts to the session's caller as one line, what in them could move the cursor or break the line made
+ * visible, as they can hold a plugin's own words, and keeps it: one from before the application runs for its launch
+ * note (launch_note.h), with its line end, and those since for runtime_tell_again, as it may draw over both.
  */
 void runtime_tell(const launch_session *session, const char *const *parts, size_t count);
 
@@ -59,9 +60,12 @@ void runtime_tell_for_now(const launch_session *session, const char *const *part
  * Tells for now that layer, whose last record is record, is waited for while it leaves, and, unless the session is kept
  * for another's application, what Ctrl+C does: way_out.
  */
-void runtime_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out);
+void runtime_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record,
+                             const char *way_out);
 
-/** Says once more, in order, what runtime_tell kept while the application ran, for a session whose is_told_again is set. */
+/**
+ * Says once more, in order, what runtime_tell kept while the application ran, for a session whose is_told_again is set.
+ */
 void runtime_tell_again(const launch_session *session);
 
 /** Says what the user was not yet told of the layers wire says stay away from the session. */

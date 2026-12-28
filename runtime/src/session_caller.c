@@ -19,7 +19,8 @@ void runtime_say(const runtime_caller *caller, const char *const *parts, size_t 
     spisor_memory_release(text);
 }
 
-void runtime_say_refusal(const runtime_launch_place *place, const runtime_caller *caller, const char *const *parts, size_t count,
+void runtime_say_refusal(const runtime_launch_place *place, const runtime_caller *caller, const char *const *parts,
+                         size_t count,
                       const cJSON *refusal) {
     const char *message = runtime_json_text(refusal, "message");
     const char *fix = runtime_json_text(refusal, "fix");

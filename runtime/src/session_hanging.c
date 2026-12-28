@@ -84,7 +84,8 @@ static void end_whole(const launch_session *session, const cJSON *wire, const cJ
 
 /** Whether the layer last seen as look has its holders name nobody and runs on, ending its plugins or hanging. */
 static int is_leaving(const runtime_layer_look *look) {
-    return look->life == LAYER_SILENT && look->is_leaving && runtime_is_process(runtime_process_of(look), look->started);
+    return look->life == LAYER_SILENT && look->is_leaving &&
+           runtime_is_process(runtime_process_of(look), look->started);
 }
 
 int runtime_is_to_leave_in_peace(const launch_session *session, const runtime_layer_look *look) {
@@ -130,7 +131,8 @@ static void give_time_to_leave(const launch_session *session) {
     double since = runtime_clock_milliseconds();
     double until = since + 2 * RUNTIME_LEAVING_MILLISECONDS;
     cJSON *told = cJSON_CreateObject();
-    while (!runtime_asks_to_stop(session->caller, RUNTIME_WAIT_LEAVING) && runtime_is_session_held_by_others(session) == 0 &&
+    while (!runtime_asks_to_stop(session->caller, RUNTIME_WAIT_LEAVING) &&
+           runtime_is_session_held_by_others(session) == 0 &&
            is_any_still_leaving(session) && runtime_clock_milliseconds() < until) {
         runtime_tell_who_leaves(session, since, "ends the wait and leaves it to itself", told);
         runtime_pause_milliseconds(LEAVING_POLL_MILLISECONDS);
@@ -153,7 +155,9 @@ int runtime_end_starting(const launch_session *session, const cJSON *wire) {
     return ended;
 }
 
-/** @implNote Under the launch lock, so no launch is about to join what is ended; one that forms the session meets it. */
+/**
+ * @implNote Under the launch lock, so no launch is about to join what is ended; one that forms the session meets it.
+ */
 void runtime_end_unready(launch_session *session) {
     runtime_session_place place = runtime_place_of_session(session);
     int out_of_memory = 0;

@@ -32,8 +32,9 @@
 
 /**
  * @file
- * What a session tells and asks whom it is opened for: every line goes to it and none to a stream, and a stop it answers,
- * first given by another thread, ends each wait. The layers are this process, or a program that only stands there.
+ * What a session tells and asks whom it is opened for: every line goes to it and none to a stream, and a stop it
+ * answers, first given by another thread, ends each wait. The layers are this process, or a program that only stands
+ * there.
  */
 
 #define STAND "stand"
@@ -45,8 +46,8 @@
 static runtime_launch_place place;
 
 /**
- * What the caller heard, `<line>` or `<line>|<fix>`, and after it `|passing` for what is over once it was read, which waits it wants ended, and who ran the front door when it ended
- * the opening.
+ * What the caller heard, `<line>` or `<line>|<fix>`, and after it `|passing` for what is over once it was read, which
+ * waits it wants ended, and who ran the front door when it ended the opening.
  */
 typedef struct listener {
     cJSON *lines;
@@ -317,7 +318,8 @@ static void every_line_goes_to_the_caller_and_none_to_a_stream(void) {
     check_text(line_of(&told, 0), "spisor: the key is old\\x1b[31m", "a layer's warning");
     check_text(line_of(&told, 1), parts[0], "a line said while the application runs");
     check_text(line_of(&told, 2), WITH_FIX, "one with what to do about it, as one entry");
-    check_text(line_of(&told, 3), "spisor: said while the application runs|passing", "one that is over once it was read");
+    check_text(line_of(&told, 3), "spisor: said while the application runs|passing",
+               "one that is over once it was read");
     check_text(line_of(&told, 4), parts[0], "the first line once more after it");
     check_text(line_of(&told, 5), WITH_FIX, "and the entry, still one");
     runtime_withdraw_ready(state, FRONT, (double)current_process_id());

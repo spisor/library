@@ -23,7 +23,8 @@ int runtime_note_beside_front(launch_session *session, cJSON *wire, const cJSON 
  * Has a layer beside the front door, which refused to start as its settings cannot be read, started again after a
  * pause, no end of it noted; 0 as runtime_note_beside_front.
  */
-int runtime_await_settings(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
+int runtime_await_settings(const launch_session *session, cJSON *wire, const cJSON *layer,
+                           const runtime_layer_look *look,
                         cJSON **refusal);
 
 /** Notes what became of layer before a new front door starts, which every layer that was not given up joins again. */
@@ -31,8 +32,8 @@ int runtime_note_with_front(launch_session *session, cJSON *wire, const cJSON *l
 
 /**
  * Notes, for a launch joining a front door that is connected to its layers, a layer of them that ended: one its callers
- * need is started with a new front door at once, since the window waits for it, unless it ended before or the front door
- * is answering someone, which that would cut.
+ * need is started with a new front door at once, since the window waits for it, unless it ended before or the front
+ * door is answering someone, which that would cut.
  */
 int runtime_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal);
 
@@ -40,18 +41,20 @@ int runtime_note_at_launch(launch_session *session, cJSON *wire, const cJSON *la
 typedef enum layer_silence {
     LAYER_ANSWERED,
     /**
-     * That run took no connection, or listed nothing in time: left out and asked again, it is ended the second time, and
-     * at once when it has not said for long that it runs either.
+     * That run took no connection, or listed nothing in time: left out and asked again, it is ended the second time,
+     * and at once when it has not said for long that it runs either.
      */
     LAYER_UNREACHED,
     /**
-     * The front door had no thread or memory to ask with, which says nothing of the layer: it is never ended for it, but
-     * may be for not having said for long that it runs.
+     * The front door had no thread or memory to ask with, which says nothing of the layer: it is never ended for it,
+     * but may be for not having said for long that it runs.
      */
     LAYER_UNASKED
 } layer_silence;
 
-/** Whether the front door last seen as look refused to serve for another layer's silence, no matter what became of that. */
+/**
+ * Whether the front door last seen as look refused to serve for another layer's silence, no matter what became of that.
+ */
 int runtime_refused_for_silence(const runtime_layer_look *look);
 
 layer_silence runtime_silence_of(const launch_session *session, const cJSON *layer, const runtime_layer_look *look);
@@ -62,7 +65,9 @@ layer_silence runtime_silence_of(const launch_session *session, const cJSON *lay
  */
 int runtime_forget_silences(const launch_session *session, cJSON *wire);
 
-/** Whether look finds layer ended by a run whose end wire has not noted yet; one that only came too late did not end. */
+/**
+ * Whether look finds layer ended by a run whose end wire has not noted yet; one that only came too late did not end.
+ */
 int runtime_is_end_new(const cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
 
 /**
@@ -73,15 +78,16 @@ int runtime_is_end_new(const cJSON *wire, const cJSON *layer, const runtime_laye
 int runtime_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
 
 /** Whether layer waits where one it imports from listens no more, so it has to be started again to go on. */
-int runtime_waits_in_vain(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
+int runtime_waits_in_vain(const launch_session *session, const cJSON *wire, const cJSON *layer,
+                          const runtime_layer_look *look);
 
 /** Whether layer waits for one it imports from that is still starting, so the time it takes is not its own. */
 int runtime_waits_for_another(const launch_session *session, const cJSON *wire, const cJSON *layer,
                            const runtime_layer_look *look);
 
 /**
- * Has the session go on without a layer that has not joined (session_joining.h), which goes on running: it is tried again
- * after a pause, and given up once that failed too often; 0 when memory runs out.
+ * Has the session go on without a layer that has not joined (session_joining.h), which goes on running: it is tried
+ * again after a pause, and given up once that failed too often; 0 when memory runs out.
  */
 int runtime_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *layer);
 
@@ -92,15 +98,16 @@ int runtime_note_unjoined(const launch_session *session, cJSON *wire, const cJSO
 int runtime_note_late(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
 
 /**
- * Whether layer ended by a run wire has not noted, one this launch started also when it left no record, is about to end,
- * as it listens no more where the session has it or could not be reached, or is late.
+ * Whether layer ended by a run wire has not noted, one this launch started also when it left no record, is about to
+ * end, as it listens no more where the session has it or could not be reached, or is late.
  */
-int runtime_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
+int runtime_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer,
+                           const runtime_layer_look *look);
 
 /**
  * Has the session go on without every layer beside the front door that ended, refused to serve or was late as a launch
- * failed: one the front door needs is started again while the application runs, unless it ended too often; 0 with *refusal set or
- * out of memory.
+ * failed: one the front door needs is started again while the application runs, unless it ended too often; 0 with
+ * *refusal set or out of memory.
  */
 int runtime_note_failed_launch(launch_session *session, cJSON *wire, cJSON **refusal);
 
