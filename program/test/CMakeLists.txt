@@ -14,8 +14,10 @@ quill_loader(quill_loader spisor_program)
 quill_loader(quill_loader_held spisor_program_test_hooks)
 target_compile_definitions(quill_loader_held PRIVATE QUILL_IS_HELD)
 quill_loader(quill_loader_stopped spisor_program_test_hooks)
+quill_loader(quill_loader_drawn spisor_program)
+target_sources(quill_loader_drawn PRIVATE $<TARGET_OBJECTS:cli_terminal_attached_test_hook>)
 
-foreach(name environment_test answer_test running_process_test said_lines_test)
+foreach(name environment_test answer_test running_process_test said_lines_test page_table_test service_refusal_test)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE spisor_program spisor_allocator_counting)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/src
@@ -35,10 +37,12 @@ foreach(part RANGE 2 8)
 endforeach()
 target_compile_definitions(program_test PRIVATE QUILL_LOADER_PATH="$<TARGET_FILE:quill_loader>"
     QUILL_LOADER_HELD_PATH="$<TARGET_FILE:quill_loader_held>"
+    QUILL_LOADER_DRAWN_PATH="$<TARGET_FILE:quill_loader_drawn>"
     QUILL_LOADER_STOPPED_PATH="$<TARGET_FILE:quill_loader_stopped>" WEIVEL_CORE_PATH="$<TARGET_FILE:weivel_core_shared>"
     WEIVEL_CORE_NAME="$<TARGET_FILE_NAME:weivel_core_shared>" RUNTIME_PATH="$<TARGET_FILE:runtime>"
     RUNTIME_DECLARATION_PATH="${PROJECT_SOURCE_DIR}/runtime/library.json"
     PAGES_PATH="$<TARGET_FILE:runtime_testing>" PAGES_NAME="$<TARGET_FILE_NAME:runtime_testing>"
     PAGES_DECLARATION_PATH="${PROJECT_SOURCE_DIR}/runtime/testing/library.json")
-add_dependencies(program_test quill_loader quill_loader_held quill_loader_stopped weivel_core_shared runtime runtime_testing)
+add_dependencies(program_test quill_loader quill_loader_held quill_loader_stopped quill_loader_drawn
+    weivel_core_shared runtime runtime_testing)
 set_tests_properties(program_test_1 PROPERTIES TIMEOUT 1200)

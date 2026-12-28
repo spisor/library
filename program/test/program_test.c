@@ -67,18 +67,31 @@ static void list_layer_program(install_base *base) {
                                       LAYER_FIXTURE_PATH));
 }
 
-static void start_program_world(host_world *world, const char *label, const char *program) {
+/** The library that draws, as this build knows it. */
+typedef struct drawing_library {
+    const char *declaration;
+    const char *path;
+    const char *name;
+} drawing_library;
+
+static void start_program_world_drawn_by(host_world *world, const char *label, const char *program,
+                                         const drawing_library *drawing) {
     start_world_at(world, "program", label);
     expect_scratch_places(world);
     make_home(world, QUILL_ID);
     list_native_world(&world->base);
     list_layer_program(&world->base);
     list_built_library(&world->base, "runtime", "1.0.0", RUNTIME_DECLARATION_PATH, RUNTIME_PATH, RUNTIME_BINARY_NAME);
-    list_built_library(&world->base, QUILL_PAGES, "1.0.0", PAGES_DECLARATION_PATH, PAGES_PATH, PAGES_NAME);
+    list_built_library(&world->base, QUILL_PAGES, "1.0.0", drawing->declaration, drawing->path, drawing->name);
     list_plugin(&world->base, QUILL_FRONT_DOOR, "1.0.0", "fixture-one");
     list_plugin(&world->base, QUILL_PLUGIN, "1.0.0", "fixture-one");
     list_quill_loader(&world->base, "1.0.0", program);
     write_catalog(&world->base);
+}
+
+static void start_program_world(host_world *world, const char *label, const char *program) {
+    static const drawing_library PAGES = {PAGES_DECLARATION_PATH, PAGES_PATH, PAGES_NAME};
+    start_program_world_drawn_by(world, label, program, &PAGES);
 }
 
 /** expect_install under environment, which is freed. */
@@ -442,6 +455,83 @@ static void its_plugins_are_shown_on_a_page_of_the_runtime(void) {
     expect_contains(run.out, "title Plugins", "the page");
     expect_contains(run.out, QUILL_PLUGIN, "the plugin it requires");
     program_free(&run);
+    finish_world(&world);
+}
+
+static void start_drawn_world(host_world *world, const char *label) {
+    static const drawing_library STAND_IN = {STAND_IN_TERMINAL_DECLARATION_PATH, STAND_IN_TERMINAL_PATH, STAND_IN_TERMINAL_NAME};
+    start_program_world_drawn_by(world, label, QUILL_LOADER_DRAWN_PATH, &STAND_IN);
+    expect_install(world, 0, NULL, label);
+}
+
+static void forget_signal(const host_world *world, const char *name) {
+    char *path = runtime_joined(world->signals, name);
+    (void)remove(path);
+    spisor_memory_release(path);
+}
+
+/**
+ * Has Quill show its pages in a terminal of kind, NULL for none, where keys, `<row> <key>` a line, are pressed. Expects it to
+ * end with code, having printed printed and told told of its pages, NULL for no terminal that was opened.
+ */
+static void expect_shown(host_world *world, const char *kind, const char *keys, int code, const char *printed, const char *told) {
+    program run;
+    forget_signal(world, "pages.log");
+    write_in(world->signals, "pages.keys", keys);
+    world->terminal = kind;
+    world->terminal_attached = kind != NULL;
+    start_program(world, &run, "1.0.0", "show");
+    if (program_finish(&run, WAIT_MILLISECONDS) != code || strstr(run.out, printed) == NULL) {
+        fprintf(stderr, "Quill answered %d, expected %d and \"%s\": %s\n%s\n", run.exit_code, code, printed, run.out, run.err);
+        check_failures++;
+    }
+    char *shown = text_in(world->signals, "pages.log");
+    check_text(shown == NULL ? "none" : shown, told == NULL ? "none" : told, printed);
+    spisor_memory_release(shown);
+    program_free(&run);
+}
+
+/** Expects Quill to print printed and to end as refused with said, its pages having told told. */
+static void expect_not_shown(host_world *world, const char *signal, const char *printed, const char *said, const char *told) {
+    program run;
+    write_in(world->signals, signal, "");
+    expect_shown(world, "xterm", "", 1, printed, told);
+    start_program(world, &run, "1.0.0", "show");
+    expect_ended(&run, 1, said, signal);
+    program_free(&run);
+    forget_signal(world, signal);
+}
+
+#define HOME_TOLD "home: plugins write\n"
+
+static void its_pages_are_shown_beside_those_of_a_service(void) {
+    host_world world;
+    start_drawn_world(&world, "shown");
+    expect_shown(&world, "xterm", "plugins enter\n", 0, "prepares, closes in the terminal, ended",
+                 HOME_TOLD "quill/plugins: plugin/" QUILL_PLUGIN " plugin/" QUILL_FRONT_DOOR "\n" HOME_TOLD "closed\n");
+    expect_shown(&world, "xterm", "write enter\n", OPENED, "prepares, closes in the terminal, asked", HOME_TOLD "closed\n");
+    expect_shown(&world, "xterm", "write interrupt\n", 130, "prepares, closes in the terminal by a signal, ended",
+                 HOME_TOLD "closed\n");
+    finish_world(&world);
+}
+
+static void pages_nobody_would_see_are_not_prepared(void) {
+    host_world world;
+    start_drawn_world(&world, "unseen");
+    expect_shown(&world, NULL, "", 0, "unseen", NULL);
+    expect_shown(&world, "dumb", "", 0, "unseen", NULL);
+    set_portable(&world.base, "interface", cJSON_CreateString("none"));
+    expect_install(&world, 0, NULL, "without pages");
+    expect_shown(&world, "xterm", "", 0, "unseen", NULL);
+    finish_world(&world);
+}
+
+static void pages_that_fail_are_closed_and_say_why(void) {
+    host_world world;
+    start_drawn_world(&world, "unshown");
+    expect_not_shown(&world, "show.lacks", "prepares, closes without a terminal", "offers the service quill.nothing", NULL);
+    expect_not_shown(&world, "pages.refuses", "prepares, closes without a terminal", "of no kind that can be drawn on", NULL);
+    expect_not_shown(&world, "show.unnamed", "prepares, closes in the terminal", "fix: ", "closed\n");
     finish_world(&world);
 }
 
@@ -1188,6 +1278,9 @@ int main(int count, char **arguments) {
         CASE(one_killed_hard_leaves_nothing_that_counts),
         CASE(the_library_that_draws_is_the_one_the_user_chose),
         CASE(its_plugins_are_shown_on_a_page_of_the_runtime),
+        CASE(its_pages_are_shown_beside_those_of_a_service),
+        CASE(pages_nobody_would_see_are_not_prepared),
+        CASE(pages_that_fail_are_closed_and_say_why),
         CASE(it_runs_an_action_of_one_of_its_plugins),
         CASE(an_install_killed_anywhere_is_finished_by_the_command),
         CASE(one_killed_between_two_hosts_is_finished_by_either),

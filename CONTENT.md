@@ -1596,6 +1596,11 @@ includes nothing but the headers in `program/` named here and the public ones of
   `settled`. It is a test-only target, so `spisor_refuse_test_only_links` refuses a release that reaches it.
 - `spisor_program_service` finds a table in the libraries of its `host.json`, `spisor_program_pages` in the one that draws,
   which is loaded only then.
+- `spisor_program_show_pages`, in `program/pages.h`, shows the program's pages in its terminal: it sees whether anybody would
+  see them, opens the terminal, runs it and closes the pages and the terminal in that order. What they are, the program
+  says with three calls. `program/page_table.h` passes each page on to who makes it by what its name begins with, so
+  the pages of `pages.0` stand beside the program's own, and `program/service_refusal.h` tells the user why a service
+  declined. The proof kit has `stand_in_terminal`, which draws nothing and presses the keys a test wrote down.
 - `spisor_program_action` runs an action of one of its plugins in the terminal. `spisor-host action` is the same code,
   `program/action.c`.
 - `spisor_program_say` writes a message and what to do about it, with nothing in them that could command a terminal, from

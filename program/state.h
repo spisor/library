@@ -9,6 +9,7 @@
 #include "program/said_lines.h"
 #include "runtime/places.h"
 #include "run_stamper.h"
+#include "terminal/pages.h"
 
 /** The revision of runtime's `changes` the frame is built for. */
 #define CHANGES_REVISION 2
@@ -51,6 +52,9 @@ struct spisor_program {
     program_library *opened;
     size_t opened_count;
     program_library pages;
+    /** What draws and the terminal it opened, while pages are shown. */
+    const terminal_pages *drawing;
+    terminal_opened *terminal;
     program_said said;
 };
 
