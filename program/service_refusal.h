@@ -6,8 +6,9 @@
 
 /**
  * The {message, fix} for the user of a service that declined with status, why it did in refusal, which stays the caller's
- * to release; NULL when memory ran out, there or here.
+ * to release; NULL when memory ran out, there or here. Where the service left something unsaid, `name`, the command the
+ * user typed, is named.
  */
-cJSON *spisor_program_service_refusal(spisor_status status, const spisor_refusal *refusal);
+cJSON *spisor_program_service_refusal(const char *name, spisor_status status, const spisor_refusal *refusal);
 
 #endif
