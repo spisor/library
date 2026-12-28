@@ -9,13 +9,13 @@
 #include "cache_folders.h"
 #include "cache_place.h"
 #include "refusal_json.h"
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "host_references.h"
 #include "identity.h"
 #include "node_json_file.h"
-#include "user_home.h"
+#include "environment_names.h"
 #include "spisor/file.h"
 #include "spisor/json_write.h"
 #include "host_path.h"
@@ -130,7 +130,7 @@ static int has_suffix(const char *text, binary_suffix suffix) {
         return 0;
     }
     const char *tail = text + length - suffix_length;
-    return suffix.ignores_case ? runtime_equal_ignoring_ascii_case(tail, suffix.text) : strcmp(tail, suffix.text) == 0;
+    return suffix.ignores_case ? spisor_equal_ignoring_ascii_case(tail, suffix.text) : strcmp(tail, suffix.text) == 0;
 }
 
 /** The suffix a binary for platform carries; a Windows file name is matched in any case, as Windows matches it. */
@@ -179,8 +179,8 @@ typedef struct binary_search {
 static int search_binaries(const char *directory, binary_suffix suffix, binary_search *search, char **problem) {
     search->first_name = NULL;
     search->count = 0;
-    runtime_directory_listing listing;
-    spisor_status listed = runtime_list_directory(directory, &listing);
+    spisor_directory_listing listing;
+    spisor_status listed = spisor_list_directory(directory, &listing);
     if (listed != SPISOR_OK) {
         const char *parts[2] = {"could not list ", directory};
         *problem = listed == SPISOR_OUT_OF_MEMORY ? NULL : spisor_joined_text(parts, 2);
@@ -188,14 +188,14 @@ static int search_binaries(const char *directory, binary_suffix suffix, binary_s
     }
     int searched = 1;
     for (size_t index = 0; searched && index < listing.count; index++) {
-        const runtime_directory_entry *entry = &listing.entries[index];
+        const spisor_directory_entry *entry = &listing.entries[index];
         if (entry->is_file && has_suffix(entry->name, suffix) && search->count++ == 0) {
             const char *parts[1] = {entry->name};
             search->first_name = spisor_joined_text(parts, 1);
             searched = search->first_name != NULL;
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return searched;
 }
 
@@ -357,6 +357,7 @@ int runtime_forget_boot_hint(const char *cache, const char *host_id, char **prob
     cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "items"), host_id);
     forget_unfinished(set, "loaders", host_id);
     forget_unfinished(set, "background", host_id);
+    forget_unfinished(set, "nativeHosts", host_id);
     if (strcmp(host_id, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
         cJSON_DeleteItemFromObjectCaseSensitive(set, "host");
     }

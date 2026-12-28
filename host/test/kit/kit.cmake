@@ -57,7 +57,6 @@ add_custom_target(plain_http_runtime_bundle
     VERBATIM)
 add_dependencies(plain_http_runtime_bundle stage_bundle runtime_plain_http spisor_host_test)
 
-find_package(Threads REQUIRED)
 set(fixture_language_hosts $<TARGET_FILE_DIR:spisor_host_test>/fixture-languages)
 add_custom_target(spisor_fixture_languages)
 set_property(GLOBAL PROPERTY SPISOR_FIXTURE_LANGUAGE_HOSTS "${fixture_language_hosts}")
@@ -66,6 +65,7 @@ set_property(GLOBAL PROPERTY SPISOR_FIXTURE_LANGUAGE_HOSTS "${fixture_language_h
 # offering that language's contract in place of C's. Its libraries stand beside it, since stage-bundle copies an entry and
 # its files from one folder.
 function(spisor_add_fixture_languages)
+    find_package(Threads REQUIRED)
     get_property(hosts GLOBAL PROPERTY SPISOR_FIXTURE_LANGUAGE_HOSTS)
     get_target_property(sources weivel-host SOURCES)
     get_target_property(directory weivel-host SOURCE_DIR)
@@ -107,11 +107,11 @@ endif()
 set_property(GLOBAL PROPERTY SPISOR_HOST_PROOF_DEFINITIONS "${host_proof_definitions}")
 set_property(GLOBAL PROPERTY SPISOR_HOST_PROOF_RUNTIME_OBJECTS "${host_test_runtime_objects}")
 
-# spisor_add_host_proof(NAME <target> [TEST_NAME <test>] SOURCES <file>...) builds a proof that runs worlds through
-# the kit's host, with the fixtures under host/test and runtime/test, the loopback server and proxies among them, and
-# registers it as TEST_NAME, else NAME.
+# spisor_add_host_proof(NAME <target> [TEST_NAME <test>] SOURCES <file>... [ARGUMENTS <word>...]) builds a proof that
+# runs worlds through the kit's host, with the fixtures under host/test and runtime/test, the loopback server and proxies
+# among them, and registers it as TEST_NAME, else NAME, started with ARGUMENTS.
 function(spisor_add_host_proof)
-    cmake_parse_arguments(PARSE_ARGV 0 PROOF "" "NAME;TEST_NAME" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 PROOF "" "NAME;TEST_NAME" "SOURCES;ARGUMENTS")
     if(NOT PROOF_NAME OR NOT PROOF_SOURCES)
         message(FATAL_ERROR "spisor_add_host_proof needs NAME and SOURCES")
     endif()
@@ -138,6 +138,6 @@ function(spisor_add_host_proof)
     if(TARGET old_starter)
         add_dependencies(${PROOF_NAME} old_starter)
     endif()
-    add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME})
+    add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME} ${PROOF_ARGUMENTS})
     set_tests_properties(${PROOF_TEST_NAME} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()

@@ -26,8 +26,17 @@ typedef struct runtime_interface_choice {
     cJSON *listed;
 } runtime_interface_choice;
 
-/** The choice spisor-host's settings `values` and `catalog`, {items}, make; `id` points into either. */
+/**
+ * The choice spisor-host's settings `values` and `catalog`, {items}, make; `id` points into either. A setting that
+ * names a library names the pages of the native hosts and no interface item, so it counts as unset here.
+ */
 runtime_interface_choice runtime_choose_interface(const cJSON *values, const cJSON *catalog);
+
+/**
+ * The library that draws the pages of the native host manifest describes: the one the setting names, else the one
+ * manifest names; NULL for none, as when the setting says none. Points into values or manifest.
+ */
+const char *runtime_choose_pages(const cJSON *values, const cJSON *catalog, const cJSON *manifest);
 
 void runtime_free_interface_choice(runtime_interface_choice *choice);
 

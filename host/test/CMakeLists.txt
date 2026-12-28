@@ -169,6 +169,22 @@ foreach(part joining unstartable optional needed)
         set_tests_properties(out_of_memory_launch_session_${part}_${mode}_test PROPERTIES TIMEOUT 3000)
     endforeach()
 endforeach()
+if(WIN32)
+    add_executable(out_of_memory_npm_shim_test out_of_memory_npm_shim_test.c $<TARGET_OBJECTS:host_objects>
+        ${host_runtime_objects})
+    target_link_libraries(out_of_memory_npm_shim_test PRIVATE spisor_cli runtime_objects spisor_allocator_counting
+        ${launch_session_libraries})
+    runtime_link_naula(out_of_memory_npm_shim_test)
+    target_include_directories(out_of_memory_npm_shim_test PRIVATE ${PROJECT_SOURCE_DIR}/test
+        ${PROJECT_SOURCE_DIR}/runtime/test ${PROJECT_SOURCE_DIR}/host/src ${PROJECT_SOURCE_DIR}/runtime/src
+        ${PROJECT_SOURCE_DIR}/src)
+    target_compile_definitions(out_of_memory_npm_shim_test PRIVATE
+        RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+    spisor_strict_warnings(out_of_memory_npm_shim_test)
+    add_test(NAME out_of_memory_npm_shim_test COMMAND out_of_memory_npm_shim_test)
+    set_tests_properties(out_of_memory_npm_shim_test PROPERTIES TIMEOUT 300)
+endif()
+
 # Calls between a TypeScript and a C layer, on the typescript-host the shipped script stages from the weivel/typescript
 # test/bindings built, and on a library that only publishes the contract the two fixture plugins share.
 get_property(typescript_unavailable GLOBAL PROPERTY SPISOR_TYPESCRIPT_UNAVAILABLE)
@@ -233,6 +249,9 @@ host_test(install_command_test)
 host_test(boot_stub_test)
 host_test(starter_replaced_test)
 host_test(lifecycle_command_test)
+host_test(native_host_install_test)
+# It runs some thirty installs, 170 s under the sanitizer on Linux, and a Mac is slower.
+set_tests_properties(host_native_host_install_test PROPERTIES TIMEOUT 900)
 host_test(profile_test)
 host_test(command_line_test)
 host_test(child_test)
@@ -259,8 +278,7 @@ add_dependencies(hook_without_javascript javascript_trap)
 set_tests_properties(host_hook_without_javascript PROPERTIES RUN_SERIAL TRUE)
 target_compile_definitions(install_script_test PRIVATE INSTALL_SCRIPTS_PATH="${PROJECT_SOURCE_DIR}/install"
     CATALOG_SCHEMA_PATH="${PROJECT_SOURCE_DIR}/runtime/schema/catalog.schema.json")
-# Windows PowerShell runs take up to 631 s on a windows-latest runner, against 28 s on a workstation.
-set(install_script_timeout_seconds 1200)
+set(install_script_timeout_seconds 600)
 set_tests_properties(host_install_script_test PROPERTIES TIMEOUT ${install_script_timeout_seconds})
 if(WIN32)
     find_program(SPISOR_PWSH pwsh)

@@ -2,20 +2,11 @@
 #define HOST_TEST_C_PLUGIN_FIXTURE_H
 
 #include "host_fixture.h"
+#include "directory_listing.h"
 #include "manifest_fixture.h"
 #include "process_image.h"
+#include "shared_library.h"
 #include "spisor/allocation.h"
-
-#if defined(_WIN32)
-#define SHARED_LIBRARY_PREFIX ""
-#define SHARED_LIBRARY_ENDING ".dll"
-#elif defined(__APPLE__)
-#define SHARED_LIBRARY_PREFIX "lib"
-#define SHARED_LIBRARY_ENDING ".dylib"
-#else
-#define SHARED_LIBRARY_PREFIX "lib"
-#define SHARED_LIBRARY_ENDING ".so"
-#endif
 
 /** The file names the c-host bundle carries beside weivel-host, which a second staging of the program carries too. */
 #define WEIVEL_HOST_FILE "weivel-host" EXECUTABLE_ENDING
@@ -38,8 +29,8 @@ static inline const char *file_name_of(const char *path) {
 /** Lists every file below folder, at its path relative to the item, as the platform files of version of item. */
 static inline void list_tree(install_base *base, cJSON *item, const char *id, const char *version, const char *folder,
                              const char *prefix) {
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(folder, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
         const char *name = listing.entries[index].name;
         char key[256];
@@ -56,7 +47,7 @@ static inline void list_tree(install_base *base, cJSON *item, const char *id, co
         }
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 /** The language host of language staged into folder, listed at its host.json's version as the catalog item it is. */

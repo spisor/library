@@ -1,12 +1,12 @@
 # The command line library, for a program written in C to link: its options, its refusals, its questions, its terminal and
 # the programs it starts. It needs spisor_library alone and nothing of runtime, which test/ holds. Its headers are
 # included as "cli/<name>.h" and offered to no other repository yet.
-set(cli_sources answer.c options.c output.c own_executable.c refusal.c secret_question.c terminal_attached.c
+set(cli_sources answer.c npm_shim.c options.c output.c own_executable.c quiet_run.c refusal.c secret_question.c terminal_attached.c
     terminal_look.c terminal_question.c terminal_state.c text_width.c windows_command.c words.c)
 if(WIN32)
-    list(APPEND cli_sources arguments.c child_windows.c)
+    list(APPEND cli_sources arguments.c child_windows.c stops_windows.c windows_line.c)
 else()
-    list(APPEND cli_sources child_posix.c)
+    list(APPEND cli_sources child_posix.c stops_posix.c)
 endif()
 
 add_library(spisor_cli_objects OBJECT ${cli_sources})

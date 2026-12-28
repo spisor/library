@@ -25,6 +25,13 @@ FILE *spisor_windows_open(const char *path, int writing, int *out_of_memory);
 unsigned long spisor_windows_attributes(const wchar_t *path);
 
 /**
+ * CreateFileW's handle for path, sharing everything, tried for a second while another program holds the file without
+ * sharing, as a scanner or a backup does for a moment, or while it is being replaced; the last error is as
+ * spisor_windows_attributes leaves it.
+ */
+void *spisor_windows_handle(const wchar_t *path, unsigned long access, unsigned long disposition, unsigned long flags);
+
+/**
  * Whether file, whose bytes are all written, may take the name path: a program's bytes are put on the disk first, which
  * is 0 when they cannot be, and any other file may at once.
  *

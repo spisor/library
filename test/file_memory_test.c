@@ -84,12 +84,36 @@ static void a_link_question_answers_or_reports_memory(allocation_failure_mode mo
     CHECK(0);
 }
 
+static void a_missing_file_is_missing_or_memory_is_answered(allocation_failure_mode mode) {
+    char file[600];
+    snprintf(file, sizeof file, "%s/missing", base);
+    for (uint64_t attempt = 1; attempt < 100; attempt++) {
+        size_t length = 0;
+        spisor_read_outcome outcome;
+        fail_allocation(mode, attempt);
+        spisor_file_presence presence = spisor_probe_file(file);
+        int probe_failed = spisor_memory_failed();
+        fail_allocation(mode, attempt);
+        uint8_t *bytes = spisor_read_file_reporting(file, &length, &outcome);
+        int read_failed = spisor_memory_failed();
+        spisor_memory_fail_at(0);
+        CHECK(presence == (probe_failed ? SPISOR_FILE_OUT_OF_MEMORY : SPISOR_FILE_MISSING));
+        CHECK(bytes == NULL && outcome == (read_failed ? SPISOR_READ_OUT_OF_MEMORY : SPISOR_READ_FAILED));
+        CHECK(spisor_memory_live_blocks() == 0);
+        if (!probe_failed && !read_failed) {
+            return;
+        }
+    }
+    CHECK(0);
+}
+
 int main(void) {
     spisor_memory_fail_at(0);
     snprintf(base, sizeof base, SPISOR_SCRATCH_PATH "/file-memory-%d", (int)process_number());
     CHECK(spisor_make_directories(base) == SPISOR_OK);
     in_every_failure_mode(folders_are_made_or_memory_is_answered_with_none_made);
     in_every_failure_mode(an_append_writes_or_memory_is_answered_with_nothing_made);
+    in_every_failure_mode(a_missing_file_is_missing_or_memory_is_answered);
     in_every_failure_mode(a_link_question_answers_or_reports_memory);
     return check_summary("file_memory_test");
 }

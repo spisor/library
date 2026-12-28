@@ -25,6 +25,28 @@ cmake --build build --config Debug
 ctest --test-dir build --output-on-failure -C Debug
 ```
 
+### Compiling for Linux and macOS on another system
+
+Before a push, compile what you changed for the systems you are not on. [Zig](https://ziglang.org/download/) is a C
+compiler that brings the headers of both. In a POSIX shell, at the root of the repository, with the files as arguments:
+
+```
+for target in x86_64-linux-gnu.2.35 aarch64-macos; do for file in "$@"; do
+    zig cc -target $target -std=c11 -Wall -Wextra -Wpedantic -Werror -DSPISOR_TESTING \
+        $(printf -- '-I%s ' . include src runtime/src runtime/test runtime/testing runtime/testing/include host/src \
+            host/test program test testing siblings/*/include siblings/*/docs/source/include siblings/download/src \
+            siblings/naula/vendor/cjson) \
+        -c $file -o build/check.o || echo "$target: $file"
+done; done
+```
+
+- It only compiles. What a program is linked with, and what it does, is seen on that system alone.
+- A call that needs `_POSIX_C_SOURCE` is refused when a header came before the macro: include the fixture that sets it
+  first.
+- `SPISOR_TESTING` declares what only a test may call, so leave it out for a file that is shipped. The paths CMake gives
+  a test (`<NAME>_PATH`) and headers the build writes are missing here; those messages mean nothing.
+- Leave out the files that end in `_windows.c`, and `secret_macos.c`: the headers of the frameworks are not in Zig.
+
 ## Reference
 
 The rest is for people who work on this repository or build on it.
@@ -133,7 +155,7 @@ the library's text to its declaration first.
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.7.1, each service a definition,
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.9.0, each service a definition,
 and names `runtime_contracts`, the exported function answering the text of its contracts. The build writes that text with
 the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header, or for a standard service
 from the standard's headers, so a language that cannot read a C header binds a definition from it. It names the function
@@ -169,7 +191,7 @@ off the include path.
 | `log` | `include/runtime/log.h` | `write` |
 | `secrets` | `include/runtime/secrets.h` | `get`, `set`, `remove`, `clear`, `reconcile` |
 | `registry` | `include/runtime/registry.h` | `register_host`, `get`, `list`, `forget` |
-| `changes` | `include/runtime/changes.h` | `apply`, `reverse` |
+| `changes` | `include/runtime/changes.h` | `apply`, `reverse`, `settle`, `look` |
 | `commands` | `include/runtime/commands.h` | `request`, `rename`, `remove`, `add` |
 | `install` | `include/runtime/install.h` | `warnings`, `packages`, `plan`, `detect`, `entry`, `runtime`, `application`, `register_loader`, `by_id`, `ecosystem`, `plugins` |
 | `fetch` | `include/runtime/fetch.h` | `get` |
@@ -528,7 +550,7 @@ user shows the lines its own screen drew over.
 
 On Windows an application npm installed is a batch file, `<name>.cmd`, and the command shell that runs one cuts a
 command at a line break and takes 8,191 characters. Launch therefore starts the program such a shim names itself
-(`host/src/npm_shim.h`), with the interpreter beside the shim or on the PATH, when the file is word for word what npm
+(`cli/npm_shim.h`), with the interpreter beside the shim or on the PATH, when the file is word for word what npm
 writes, the program is an `.exe` or `.com` and the interpreter is not `cmd`. Any other batch file still runs in the
 command shell, and an argument holding a line break or one of `" % ! & | < > ^` is refused with its reason: a batch file
 that starts another one, calls it or sets a variable to its arguments has them read once more than they can be escaped
@@ -980,7 +1002,7 @@ equal so, ignoring ASCII case on Windows:
 
 | kind | the change carries | the record keeps | reversal |
 |---|---|---|---|
-| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes | deletes what stands at `path`, a link itself and never its target; a directory there is left and reported |
+| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes, `executable`?, and while it is rewritten `writing`, the digest of the new ones | deletes what stands at `path`, a link itself and never its target; a directory there, or a file whose content the user changed, is left and reported |
 | `moved-file` | `path`, `aside`, `stays` (optional) | `path`, `aside`, `stays` | moves the file back from `aside`; when another file stands at `path` by then, or the record `stays`, it is left aside and reported. Only `commands` makes one |
 | `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
 | `json-key` | `file`, `key` (array of strings), `value`, `create`? | `file`, `key`, `value`, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
@@ -1004,6 +1026,72 @@ key, or the same target of a shared kind) is answered with that record's sequenc
 false`, and nothing is recorded, so a host may apply its changes on every start. A `file` asked
 for again with different content is rewritten in place under the same record (created again if it
 is gone, refused if a directory or link stands there) and answered the same way.
+
+`changes.settle` makes a host's whole entry in an application what a list of changes says: all of them stand or none
+does, a file rewritten on the way getting its earlier bytes back, and the registration its earlier content. It then
+takes back what the host recorded at or beneath `root`, the folder that belongs to the entry alone, and the list no
+longer names, a setting of its own as well as a file, and answers in `left` what stays there, with the reason and what
+to do: what the user changed, and what could not be deleted. A folder or file of the entry the user deleted is written
+anew, so starting or installing again brings the whole entry back; who wants it gone removes the host. A file they
+changed stays theirs until the entry asks for other content, and is then kept beside it. Where undoing a refused entry
+fails, the refusal names what stays written, the record says no more than what is on the disk, and the next one puts
+it right. Without a `root` nothing is taken back. An install writes a loader's entry through the same code.
+
+`changes.look` takes the same argument and writes nothing: it answers whether `settle` could make the changes as the disk
+stands, with the reason and the fix `settle` would refuse with, also for a host that is not registered yet. What only
+shows in writing it cannot know, a file that cannot be written or a full disk.
+
+#### An entry from one version to the next
+
+Two rules stand above everything below. **Text the user wrote is never gone without a word**: it stays where it is, or
+it is kept and named. **What the record says is what lies on the disk**, after an entry that stands, after one that
+was refused, and after the first one that follows a process stopped anywhere in between. The one exception is what
+lies outside `root` and the entry no longer wants: nothing tells it from what a plugin recorded under the same id, and
+its drive may only not be connected, so it stays recorded until the host is removed.
+
+**A path is of one kind for good**: a file the host writes whole, a file it sets members of (`json-key`), a file it
+puts lines into (`profile-line`), or a folder. An entry that wants two kinds at one path, one file written twice, one
+member set to two values or a member and one that lies in it is refused before anything is written, and so is one that
+wants another kind than the version before left there; the refusal names the path. The way is another path, or
+removing the host first. The reason: whatever turned one kind into another would have to throw away or take over text
+the user may have written there in between. What a loader sets in a file of its own it writes into the whole file.
+
+What becomes of a path is decided in one place, `runtime/src/entry_places.c`, by what the version before had there,
+what this one wants, and what lies on the disk. *As left* means the bytes the host wrote, or for a folder nothing in
+it that no record names. A link counts as changed, and so does a file for members that is no JSON object any more.
+What is gone is made anew, what was changed stays: who wants a part of an entry gone for good removes the host. "Goes"
+and "made" are said of the disk and of the record alike.
+
+| before | now | as left | changed by the user | deleted by the user |
+|---|---|---|---|---|
+| nothing | a file | made; refused where another stands | | |
+| nothing | a member or line | set, what else is in the file stays; a missing file is made with `create`, else refused | | |
+| nothing | a folder | made; one that stands is the user's and not recorded; refused over a file | | |
+| a file | nothing | goes | stays and is named | the record goes |
+| a file | the same | stays | stays, theirs | made anew |
+| a file | other content | written over | theirs is kept beside it as `<name>.yours` and named, then written over; a link of theirs in its place is named and left alone, and so is what it points to | made anew |
+| a member or line | nothing | goes, with the file once nothing else is in one made for it | the same; a value they set there themselves stays | a value of theirs that was replaced is put back, else the record goes |
+| a member or line | the same | stays | another value stays, theirs | set anew; when the whole file is gone, made anew with `create`, else nothing |
+| a member | another value | set | set; a value they set there themselves is named once, without the value, and kept in the record as `previous`, which is put back when ours goes | as above |
+| a folder | nothing | goes | stays and is named | the record goes |
+| a folder | the same | stays | stays | made anew |
+| any | another kind | refused | refused | refused |
+
+*Nothing now* is looked at only beneath `root`. *Refused* means the whole entry, which is then as it was, record and
+disk. *Named* means listed in `left`, at each settle until it is gone, and what is kept beside a file as long as the
+entry has that file. The same entry again changes neither record nor disk. A `file` keeps the rights the user gave it
+on POSIX, but for the right to run it once an entry asks for another `executable` than the last.
+
+**What a user meets.** A setting of ours they take out of an application's file is put back the next time the loader
+is installed or updated. To switch it off they give it another value, which stays until a version of the loader sets
+another one itself; that one replaces theirs and says so. Or they remove the host, which puts back what stood there
+before it. Removing it leaves and names a file they changed.
+
+A stop is found from the record: a change is noted `pending` before it is made or reversed, a rewrite notes the digest
+of what it writes as `writing`, and the next settle goes by what is on the disk. It also deletes what a stopped
+process left beside a file it was replacing. `changes_settle_test` in `runtime/test` walks the table, and
+`changes_invented_test` runs invented versions, edits, deletions and stops against the two rules, from a seed it
+prints when it fails.
 
 A `path-entry` puts `directory` on the user's PATH, or, with a `place`, on the PATH that folder stands for. On
 Windows it is one entry of the `Path` value under `HKCU\Environment`, read unexpanded and written back with its type
@@ -1031,7 +1119,7 @@ each change, so an interrupted removal resumes where it stopped and reverses not
 2)` with its original final newline.
 
 Every read-modify-write of a registration (`registry.register_host`, `registry.forget`, `changes.apply`,
-and each step of `changes.reverse`, from its holder check to its store) holds one OS file lock on
+`changes.settle`, and each step of `changes.reverse`, from its holder check to its store) holds one OS file lock on
 `<state>/hosts/.lock`, so two hosts racing on a shared line or directory, or a host registering while
 another call records its change, never lose or orphan anything. The OS releases the lock when a
 process exits, so a crash never leaves it held. A `commands` call holds it once for the whole call
@@ -1184,7 +1272,7 @@ A library reads every JSON file it keeps (a registry file, say) through naula's
   iteration over the tree sees what JavaScript sees.
 - **Environment names are case-sensitive, except on Windows**, where they match ordinally ignoring
   case, as Windows compares them: every check, read and block C makes of an environment matches names
-  through `runtime_environment_names_match`, so `Path` beside `PATH` is one variable given twice there
+  through `spisor_environment_names_match`, so `Path` beside `PATH` is one variable given twice there
   and refused, and two variables elsewhere.
 
 ## The one command
@@ -1213,10 +1301,26 @@ there, never the newest on disk. An install works in three parts:
    stays as it was, and the report names the part.
 3. It does what is left: the catalog put first in `catalog.sources`, since an earlier source wins an item and the next
    update would else go back to an older one; the plugins enabled; the hosts registered with their commands and entries.
-   The record keeps what is left as `unfinished` until it is done, so whatever starts next, a command or an
-   application's own entry, finishes an install that was stopped, without the network (`runtime/src/install_finish.h`).
-   The commands and entries of the version before stand until theirs are replaced, and `spisor-host update` tries again
-   what was refused.
+   The record keeps what is left as `unfinished` until it is done, so whatever starts next finishes an install that was
+   stopped, without the network (`runtime/src/install_finish.h`). The commands and entries of the version before stand
+   until theirs are replaced, and `spisor-host update` tries again what was refused.
+
+Who does which part of `unfinished` (`runtime/src/unfinished.h`), so that nobody starts a program for somebody else:
+
+| who | does |
+|---|---|
+| a command of `spisor-host` | everything; for each native host left it starts that host's `register` |
+| a native host's own program | its own registration and entry, no other host's |
+| a layer that starts | the shared parts: sources, plugins switched on, Node, `spisor-host`'s own record; it registers no native host |
+
+Several may finish at the same moment, and an update may come in between. The shared parts are done under the registry
+lock, which an install takes to switch, from what the set in use keeps then, and are taken out in the same hold. So
+whoever was held brings back neither an older Node nor an older order of the catalogs, and a plugin added meanwhile
+keeps nothing undone. A native host's row goes out once its entry stands, by the `settle` that wrote it, and not
+before. What was done for a loader of the older form at another version than the one now in use is put back to be done
+again. The names the user agreed to give up stay in the record until the last host is registered. A layer compares its
+host's registered version with the one in use whatever finishing came to, and is refused with "the last update is not
+finished" when they differ. `spisor-host`'s own references name no native host, which records its own.
 
 **`<cache>/boot/spisor-boot` is replaced by the one of the `spisor-host` about to be used**, when its bytes differ
 (`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not
@@ -1245,15 +1349,15 @@ so one opened in the last half second before the switch is not seen: both script
 to be closed and none opened until they have ended. A start that began before a switch and records its
 run after it is refused, to be started again.
 
-**A library and a program loading it have to be of one library form** (`runtime/src/library_form.h`), the number that says
-how a library offers itself: 1 is a library carrying the text of its contracts. `library.json` and the `host.json` of a
-language host and of an interface state it as `libraryForm`, and a catalog lists it at each version. Right before a set
-would come into use, by an install or because a plugin brings the first host of its language, each host it would start is
-compared with the libraries it boots: one stating none, or another number, keeps the whole set out of use, and what is
-installed runs on unchanged, its spisor-boot too. What the catalog lists and nobody uses is not compared, and a version it
-lists no more is read from its manifest on the disk. The versions fetched by then stay beside the installed ones, so that
-the next install fetches none of them again, until a newer one is there and the sweep takes them. `catalog build` leaves
-out every version of another form than its own and names it on stderr.
+**A library and a program loading it have to be of one library form** (`runtime/src/library_form.h`), the number that
+says how a library offers itself: 1 is a library carrying the text of its contracts. `library.json` and the `host.json`
+of a language host, of an interface and of a native host state it as `libraryForm`, and a catalog lists it at each
+version. Right before a set would come into use, by an install or because a plugin brings the first host of its
+language, each host it would start is compared with the libraries it boots: one stating none, or another number, keeps
+the whole set out of use, and what is installed runs on unchanged, its spisor-boot too. What the catalog lists and
+nobody uses is not compared, and a version it lists no more is read from its manifest on the disk. The versions fetched
+by then stay beside the installed ones, so that the next install fetches none of them again, until a newer one is there
+and the sweep takes them. `catalog build` leaves out every version of another form than its own and names it on stderr.
 
 **Whoever pinned a language host before this number existed takes the pin out** (`plugins.<language>-host.pin`), then
 runs `spisor-host update` again. A spisor-host before 0.7.0 keeps the pinned one beside the new libraries, which it
@@ -1280,32 +1384,146 @@ sh install/install.sh <path to catalog.json> [install options]
 powershell -ExecutionPolicy Bypass -File install/install.ps1 <path to catalog.json> [install options]
 ```
 
-A language's host item and an interface item are staged by `stage-bundle`, which names no language and no item:
+A language's host item, an interface item and a native host are staged by `stage-bundle`, which names no language and no
+item:
 
 ```
 stage-bundle language-host <directory> <version> <language> <runtime> <entry> <host-data json> <weivel_core> <weivel_standard> [<file or directory>...]
 stage-bundle interface <directory> <version> <interface id> <binary> <weivel_core> <weivel_standard>
+stage-bundle native-host <directory> <host.json> <program> <weivel_core> <weivel_standard> [<file or directory>...]
 ```
 
-`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version",
-"libraryForm", "language", "runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file or
-directory and the build's `weivel_core` and `weivel_standard` into the bundle. The host-data file is trusted build
+`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version", "libraryForm",
+"language", "runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file
+or directory and the build's `weivel_core` and `weivel_standard` into the bundle. The host-data file is trusted build
 input, written by the build that stages the item: it must be a JSON object naming each member once, and neither
 `application` nor any of those seven. The entry and the files are relative paths read from the working directory and
 keep that path in the bundle, under `<platform>/` for a `native` runtime, whose entry `host.json` then names as
 `<platform>/<entry>`. Every source must be a real file or folder: a link, or on Windows any reparse point, is refused
-wherever it stands, at the top of an argument or inside a folder. `interface`
-writes `{"kind": "interface", "id", "version", "libraryForm", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the
-binary and both libraries under `<platform>/`; the binary's name must be one a catalog can list and neither library's.
-Both modes check every argument before writing anything. `<directory>` loses its trailing separators and must name a
-folder of its own, never a root, a drive, `.` or `..`. The item is staged in the sibling `<directory>.staging` and, once
-every file is in it, swapped in: the bundle before moves aside to the sibling `<directory>.previous`, the staging folder
-is renamed into place, and the previous folder is removed, or renamed back when the staging folder could not be. A
-staging or previous folder left by an earlier run is removed first. `<directory>`, the staging folder and the previous
-folder are replaced only when each is missing, empty, or a real folder holding a top-level `host.json`; anything else,
-a link, a file or a folder that is no bundle, is refused by name and left as it is. So a
-refusal at any step leaves the bundle staged before as it was. `stage-bundle platform` prints the platform key a
-bundle staged here is for. `spisor-host catalog build --host <bundle>@<platform>` lists each under the kind its `host.json` names.
+wherever it stands, at the top of an argument or inside a folder. `interface` writes `{"kind": "interface", "id",
+"version", "libraryForm", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the binary and both
+libraries under `<platform>/`; the binary's name must be one a catalog can list and neither library's. `native-host` is
+told of below. Every mode checks its arguments before writing anything. `<directory>` loses its trailing separators and
+must name a folder of its own, never a root, a drive, `.` or `..`. The item is staged in the sibling
+`<directory>.staging` and, once every file is in it, swapped in: the bundle before moves aside to the sibling
+`<directory>.previous`, the staging folder is renamed into place, and the previous folder is removed, or renamed back
+when the staging folder could not be. A staging or previous folder left by an earlier run is removed first.
+`<directory>`, the staging folder and the previous folder are replaced only when each is missing, empty, or a real
+folder holding a top-level `host.json`; anything else, a link, a file or a folder that is no bundle, is refused by name
+and left as it is. So a refusal at any step leaves the bundle staged before as it was. `stage-bundle platform` prints
+the platform key a bundle staged here is for. `spisor-host catalog build --host <bundle>@<platform>` lists each under
+the kind its `host.json` names.
+
+**A native host is a program of its own that an install stores and starts**, such as a loader written in C. Its author
+writes one `host.json` (`runtime/src/native_host.h`), here that of an invented one:
+
+```json
+{
+  "id": "quill-loader",
+  "version": "2.0.0",
+  "label": "Quill",
+  "commands": ["quill"],
+  "frontDoor": "quill-proxy",
+  "requires": ["quill-notes"],
+  "libraries": ["runtime", "quill-library"],
+  "pages": "quill-pages",
+  "closing": "close every Quill window",
+  "servesInside": false
+}
+```
+
+`label` is what the user knows it by. `frontDoor` is the one plugin that holds the front door and `requires` lists the
+others the host cannot run without. `libraries` are stored with it, and `pages` is the library that draws, without which
+it runs too. All but the first three may be left out, and a member that is none of these is refused by its name.
+`stage-bundle native-host` adds `kind`, `libraryForm`, `runtime` and `entry`, which the author may not name, and puts
+the program under `<platform>/` as `<id>`, beside both libraries and the files. A catalog lists it as a `host` of that
+platform, called by its label.
+
+An install takes a native host only when the user chose it, or when it is in use already
+(`runtime/src/install_native_hosts.h`). On a terminal `spisor-host install` asks for each of the others by its label,
+and `--host <id>`, as often as wanted, answers beforehand. Without a terminal they are left out, each named on standard
+error with that flag, and the install still exits 0. `update` names none. A `--host` that names no native host of the
+catalog is a misuse, refused with those there are before anything is installed. With the host come its plugins, its
+libraries and its pages, and the record says for it where each of the libraries lies. The setting `interface` names the
+library that draws in place of the one in `pages`, and with `none` there is no such library. A catalog does not say
+which of its libraries draw, so any of them is taken at its word, and one it lists no more leaves the host its own
+`pages`. A plugin or a library that no catalog lists, or a `host.json` that is wrong, leaves the set in use as it is,
+and a first install goes without that host.
+
+**A native host registers itself**, since only its own program knows the application. An install, or a command that
+finishes one, starts it (`runtime/src/install_register_native.h`) as
+
+```
+<program> register --result <file> --portable <folder> --state <folder> --cache <folder>
+```
+
+The three folders are those the install works in. The program goes by them alone: without one it writes a refusal and
+ends, and it never looks into its environment or for the places of the machine instead, since those may be another
+installation. It calls `hosts.register_host` with them and no commands, then `changes.settle` for its entry with the
+same `cache` and its own `version`, writes `{home, commands, refusedCommands, entry}` to the file and ends with 0.
+Where the application is not there it writes `{missing: {message, fix}}`, which counts as done until the next install;
+what it refuses it writes as `{refused: {message, fix}}` and ends with something else. `said: [{message}]` beside either
+of the first two is what it told the user meanwhile. The report's row of the host tells all of that in its `entry`: why
+there is none, each file that was left as the user changed it, and what was said. An install, an update and any command
+that finishes one write it on standard error too. One that crashes, writes
+nothing or takes longer than two minutes is named by its label, the set in use stays, and the next command starts it
+again.
+
+`register_host` takes what the program need not know from the `host.json` of the version in use: the label, `closing`,
+the words an install shows while its windows are open, `frontDoor`, `requires` and `servesInside`, whether the host
+runs inside its application. It asks for the commands, each of which starts the program with `open`, references and
+enables the plugins, and takes over the names the user agreed to give up. A program an update overtook is refused with
+"start it again": the version is compared under the registry lock at every write, of the references, the registration,
+each command and the entry, so an older program writes nothing over what a newer one wrote. Folders that hold no such
+host are refused too, and so is a call without folders, of `register_host` or `settle`, from a program that lies in
+the bundle of the native host it is for.
+
+**The frame of a native host**, `program/`, does all of this for a program written in C, linked into it as the CMake
+target `spisor_program` beside `spisor_allocator`; everything else it needs comes with the target. A project that adds this one turns the target on with
+`set(SPISOR_PROGRAM ON)` before its `add_subdirectory`, and pins `weivel/c` beside `weivel/core` and `weivel/standard`;
+nothing of a test comes with it. `spisor/loader-stub` is such a project. `program/test/quill_loader.c` is one here, and
+includes nothing but the headers in `program/` named here and the public ones of `cli/` and `runtime`.
+
+- `spisor_program_open` finds the program's id, version and cache from where its file lies, and refuses one that lies
+  anywhere but in the cache its environment names. **It is recorded as running before it reads what is in use**, and its
+  libraries before the first of them is loaded, so no sweep takes a file it runs from and no install replaces one while it
+  is open. That record is stamped again soon after a sleep of the machine or a change of its clock, or it would look like
+  that of a program gone. One an update overtook in between is told to start again. A library cut short is refused before it is loaded.
+- Started with `register` it goes by the folders it was handed, and what refuses it is written to the result too.
+  `spisor_program_environment` names them as well, and `spisor_program_state` and `spisor_program_cache` answer the two
+  a program needs, so it never asks `places` where things lie.
+- `spisor_program_register` calls `register_host` and `settle` with those folders and its version, and answers the
+  install. `spisor_program_finish_registration` is for every other start: it does the same when this version is not
+  registered or its entry is still to be written, says which command names another program holds and which files it left as
+  the user had changed them, and goes on with a word about it, at every start, when that is refused again but this version
+  is registered. `register_host` notes in the set in use that the entry is still to be written, and
+  only `settle` takes that out, so a start with nothing to do reads two files and takes no lock. The entry itself is not
+  compared at a start: one that changes without a new version cannot be released, since the check `released-numbers`
+  refuses a program that changed and kept its number, and a new version registers anew.
+- **An install whose entry is refused says what became of the registration.** The fix names the file to repair. A first
+  registration asks `changes.look` before it writes anything, so while a file is broken no command registers the program
+  only to take it back. One refused later all the same is taken back: its commands go, a name taken over is given back, and only the settings of its plugins stay.
+  It is left where an earlier version was registered, whose command would go with it, and where the program also runs
+  elsewhere, and where undoing it fails, which the refusal says. The program stays installed either way, so whatever
+  starts next tries again.
+- `program/environment.h` reads an environment as the system does, in UTF-8 on Windows too, where `getenv` answers in
+  the code page. `spisor_program_find_home` takes the application's home from a list of places: variables in their order,
+  then folders in the user's own, of which the first that is there counts. A relative path is refused by the name of its
+  variable, and the install shows that refusal and its fix as its own reason. A list is data of the loader, so its test
+  hands `spisor_program_home` the same list and any environment.
+- `spisor_program_refuse` answers an install with what else a program refuses. One that ends without an answer is told as a
+  program that broke, with the advice to update or report it.
+- `program/cache_files.h` names what an entry may run or read: the starter, the file of the set in use, and the sentence that
+  says how to mend an install.
+- With the proof kit on, `spisor_program_test_hooks` is the frame for a loader's tests: linked in place of
+  `spisor_program`, it ends the program at the step `SPISOR_TEST_STOP` names, `recorded`, `read`, `registered` or
+  `settled`. It is a test-only target, so `spisor_refuse_test_only_links` refuses a release that reaches it.
+- `spisor_program_service` finds a table in the libraries of its `host.json`, `spisor_program_pages` in the one that draws,
+  which is loaded only then.
+- `spisor_program_action` runs an action of one of its plugins in the terminal. `spisor-host action` is the same code,
+  `program/action.c`.
+- `spisor_program_say` writes a line with nothing in it that could command a terminal, from any thread, and
+  `spisor_program_say_again` repeats them once an application has drawn over them.
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into
@@ -1368,8 +1586,8 @@ A command name another program holds is left out of an install and named in its 
 standard error, with the file that starts it. On a terminal `spisor-host install` asks for each such name whether to take
 it over, naming every file it would rename, and only a yes does; `--take-command <name>` says so without a terminal. A
 folder the PATH names twice, however each is written or linked, counts once (`runtime/src/same_place.h`), and one the
-user's own Path names with a variable is known by what that stands for. A name given there that no loader of the catalog
-asks for is a misuse, refused with the commands there are before anything is installed. It
+user's own Path names with a variable is known by what that stands for. A name given there that no loader or native host
+of the catalog asks for is a misuse, refused with the commands there are before anything is installed. It
 asks only where its standard output is a terminal, since a program run without a window has a console nobody sees, and
 what was typed before the question answers nothing.
 
@@ -1432,9 +1650,27 @@ name, is linked from its every object without `runtime`, so what needs more does
   that is cut ends in "...", the column named as the vital one is never cut, and where the columns find no room side by side
   each row is written whole, one line for each column. `spisor-host status` answers this way.
 - **Exit codes** (`cli/output.h`): 0 done, 1 refused, 2 misused.
+- **Quiet runs** (`cli/quiet_run.h`): a program is asked something while this one goes on. It has no window, its standard
+  input is at its end, and its output, up to what the caller allows, and the end of its standard error are answered with
+  the exit code; what was cut is said. The timeout, a stop from another thread and the end of this process end it with
+  every program it started, except one that left its process group or its job. What it leaves behind when it ends by
+  itself goes on, so asking a program that starts a service leaves the service running. On Windows the program behind the
+  batch file npm wrote is started itself (`cli/npm_shim.h`).
+- **A child in the terminal** (`cli/child.h`): one that stops itself with Ctrl+Z has this program and the rest of its
+  group stop too, so the shell has its prompt, and `fg` has all of them go on; one that stops its whole group is not
+  stopped a second time. When a signal ended it, or on Windows it ended with any code but 0, and it left the terminal
+  set otherwise, the settings from before are put back, the second screen, the mouse, the focus, marked pastes and the key
+  protocols are ended and the cursor is shown. After any other end nothing is written, nor in a terminal
+  of another session. Windows does not say that a program was killed: who ends one chooses its code.
+- **Stops** (`cli/stops.h`): Ctrl+C, a closed terminal and a request to end are taken as a question a program asks when it
+  is ready to end, so it can put away what it opened first.
+
+Below both is one silent run, `src/quiet_process.h`, which `runtime` uses for `tar`, a runtime's `--version`, an action's
+layer and a native host's `register`.
 
 Its headers are included as
-`cli/<name>.h` and are offered to no other repository yet.
+`cli/<name>.h` and are offered to no other repository yet. What stands on `runtime` as well is the frame of a native host,
+`program/`.
 
 ## Path vectors
 

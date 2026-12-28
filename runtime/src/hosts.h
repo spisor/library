@@ -2,6 +2,7 @@
 #define RUNTIME_HOSTS_H
 
 #include "cJSON.h"
+#include "hosts_lock.h"
 
 /**
  * @file
@@ -15,11 +16,17 @@ typedef struct runtime_hosts_registration_request {
     const cJSON *identity;
     const cJSON *provenance;
     const cJSON *environment;
+    /** What has to hold at each of its writes, or NULL. */
+    const runtime_lock_condition *condition;
+    /** Whether the caller holds runtime_hosts_lock; the identity then asks for no commands. */
+    int is_lock_held;
 } runtime_hosts_registration_request;
 
 /**
  * hosts' register: answering { provenance, commands, refusedCommands }, what every start of a host does. identity is
- * { id, version, home?, application?, requiresCommand, commands: [{ name, target, arguments }], start? },
+ * { id, version, home?, application?, requiresCommand, commands: [{ name, target, arguments, takeOver?,
+ * launcher? }], start? },
+ * with what runtime_registry_copy_host_facts copies,
  * start being { runtime, entry }, how a launcher starts the host from its bundle. The host is registered
  * keeping the provenance of its first start, then each command is requested; commands answers the
  * names it holds, and refusedCommands { name, detail, fix } the requests refused for a host that does

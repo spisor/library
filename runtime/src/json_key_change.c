@@ -399,6 +399,15 @@ runtime_change_presence runtime_json_key_is_on_disk(const cJSON *record) {
     return on_disk ? RUNTIME_CHANGE_PRESENT : RUNTIME_CHANGE_ABSENT;
 }
 
+int runtime_json_key_is_taken_out(const cJSON *record, int *out_of_memory) {
+    spisor_json_file_state state;
+    cJSON *root = spisor_read_json_file(runtime_json_text(record, "file"), &state);
+    int is_taken_out = cJSON_IsObject(root) && value_at(root, key_of(record)) == NULL;
+    cJSON_Delete(root);
+    *out_of_memory = state == SPISOR_JSON_FILE_OUT_OF_MEMORY;
+    return is_taken_out;
+}
+
 static void key_text(const cJSON *key, char *text, size_t size) {
     size_t used = 0;
     text[0] = '\0';
@@ -410,6 +419,33 @@ static void key_text(const cJSON *key, char *text, size_t size) {
         }
         used += (size_t)wrote;
     }
+}
+
+void runtime_json_key_name(const cJSON *record, char *name, size_t size) {
+    key_text(key_of(record), name, size);
+}
+
+runtime_change_step runtime_json_key_set_again(const cJSON *record, runtime_change_note *note) {
+    const char *path = runtime_json_text(record, "file");
+    file_bytes current = read_bytes(path);
+    if (current.bytes == NULL) {
+        return current.out_of_memory ? runtime_change_out_of_memory(note)
+                                     : fail(note, "the JSON file could not be read", path);
+    }
+    json_edit_text edited = {NULL, 0, {0, 0, 0}};
+    json_edit_outcome outcome = json_edit_set(current.bytes, current.length, key_of(record), value_of(record), &edited);
+    spisor_status written = outcome == JSON_EDIT_DONE
+                                ? spisor_replace_file(path, (const uint8_t *)edited.bytes, edited.length)
+                                : SPISOR_OK;
+    spisor_memory_release(edited.bytes);
+    spisor_memory_release(current.bytes);
+    if (outcome == JSON_EDIT_OUT_OF_MEMORY || written == SPISOR_OUT_OF_MEMORY) {
+        return runtime_change_out_of_memory(note);
+    }
+    if (outcome != JSON_EDIT_DONE) {
+        return refuse(note, "a key on the path is not an object, so the key cannot be set", path);
+    }
+    return written == SPISOR_OK ? RUNTIME_CHANGE_DONE : fail(note, "the key could not be written", path);
 }
 
 static runtime_change_reversal drifted_key(const cJSON *record, const char *why, runtime_change_note *note) {
@@ -522,6 +558,18 @@ static runtime_change_reversal undo_member(const cJSON *record, const file_bytes
     return reversal;
 }
 
+/** Sets the previous value again where the user took the host's out, since it was kept to come back. */
+static runtime_change_reversal give_back(const cJSON *record, const file_bytes *current, runtime_change_note *note) {
+    json_edit_text edited = {NULL, 0, {0, 0, 0}};
+    json_edit_outcome outcome = json_edit_set(current->bytes, current->length, key_of(record),
+                                              cJSON_GetObjectItemCaseSensitive(record, "previous"), &edited);
+    runtime_change_reversal reversal = outcome == JSON_EDIT_OUT_OF_MEMORY ? reversal_out_of_memory(note)
+                                       : outcome == JSON_EDIT_DONE        ? write_back(record, &edited, note)
+                                                                          : drifted_key(record, "has no place", note);
+    spisor_memory_release(edited.bytes);
+    return reversal;
+}
+
 static runtime_change_reversal reverse_drifted_file(const cJSON *record, const file_bytes *current,
                                                     runtime_change_note *note) {
     int out_of_memory_reading = 0;
@@ -538,8 +586,8 @@ static runtime_change_reversal reverse_drifted_file(const cJSON *record, const f
     runtime_change_reversal reversal;
     if (now != NULL && cJSON_Compare(now, value_of(record), 1)) {
         reversal = undo_member(record, current, note);
-    } else if (now == NULL && previous == NULL) {
-        reversal = undo_member(record, current, note);
+    } else if (now == NULL) {
+        reversal = previous == NULL ? undo_member(record, current, note) : give_back(record, current, note);
     } else if (now != NULL && previous != NULL && cJSON_Compare(now, previous, 1)) {
         reversal = RUNTIME_CHANGE_REVERSED;
     } else {

@@ -14,7 +14,8 @@ typedef spisor_status (*runtime_install_ecosystem_taker)(const cJSON *report, vo
  * What install's ecosystem installs from: sources, an array of catalog sources; places, { portable, state, cache };
  * environment, an object of variable names to values; choices, an object of application to method; defaults and
  * requested, arrays of plugin ids, or NULL; platform, a platform key, or NULL for this build's; approved_commands, an
- * array of the command names the user approved taking over, or NULL.
+ * array of the command names the user approved taking over, or NULL; hosts, an array of the ids of the native hosts the
+ * user chose, or NULL.
  */
 typedef struct runtime_install_ecosystem_request {
     const cJSON *sources;
@@ -25,11 +26,12 @@ typedef struct runtime_install_ecosystem_request {
     const cJSON *requested;
     const char *platform;
     const cJSON *approved_commands;
+    const cJSON *hosts;
 } runtime_install_ecosystem_request;
 
 /**
  * install's ecosystem: installs the ecosystem from catalog sources and answers the report
- * { installed, cached, unavailable, enabled, applications, loaders, missing, javascript? }.
+ * { installed, cached, unavailable, enabled, applications, loaders, missing, javascript?, offeredHosts? }.
  *
  * Every source is checked now. Each catalog application is settled into applications: installed or
  * detected as it is found, installed through the method choices names (or skipped for "skip"), missing
@@ -50,16 +52,20 @@ typedef struct runtime_install_ecosystem_request {
  * Node the language hosts pin is acquired (javascript) only when a language host or background host this install
  * would start runs on JavaScript.
  *
+ * A native host is installed when it is chosen or in use already, as install_native_hosts.h says, and each other one
+ * is named in offeredHosts.
+ *
  * An item that cannot be installed is reported under unavailable and the rest still install. A choice
- * naming an unknown application, or a method that is not offered, is refused before anything is
+ * naming an unknown application or host, or a method that is not offered, is refused before anything is
  * installed.
  *
  * @implNote No install or download runs under the registry lock: each version is recorded as a
  * reference first under a short lock, then stored unlocked, so a sweep running meanwhile keeps
  * it and two installs at once end with one consistent registry and cache.
  *
- * Hands the finished report to `take` before the running versions are recorded, and again when that record's
- * refusal adds to it; NULL with no refusal when `take` runs out of memory.
+ * Hands the report to `take` before the parts that are no host's are taken out of the set in use, and again once a
+ * host was registered or something was refused after that; NULL with no refusal when `take` runs out of memory. The
+ * first time the registry lock is held, so `take` never takes that lock: it would wait for itself for ever.
  */
 cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *request,
                                  runtime_install_ecosystem_taker take, void *taken, cJSON **refusal);

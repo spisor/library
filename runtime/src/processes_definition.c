@@ -543,7 +543,7 @@ static spisor_status open_run_action(const runtime_processes_run_action_argument
     spisor_status status = check_run_action(argument, refusal);
     *environment = NULL;
     if (status == SPISOR_OK && argument->environment == NULL) {
-        *environment = runtime_process_environment();
+        *environment = spisor_process_environment();
         status = *environment == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
     } else if (status == SPISOR_OK) {
         status = runtime_environment_json(argument->environment, argument->environment_count, environment);
@@ -637,15 +637,13 @@ static spisor_status request_cancel(void *context, runtime_processes_cancel *can
     if (cancel == NULL) {
         return runtime_refuse_member(refusal, "cancel", HEADER);
     }
-    runtime_cancel_request(cancel);
+    spisor_process_stop_request(&cancel->stop);
     return SPISOR_OK;
 }
 
 static void release_cancel(void *context, runtime_processes_cancel *cancel) {
     (void)context;
-    if (cancel != NULL) {
-        runtime_cancel_free(cancel);
-    }
+    runtime_cancel_free(cancel);
 }
 
 static void release_hold_answer(void *context, runtime_processes_hold_answer *answer) {

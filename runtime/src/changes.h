@@ -73,29 +73,84 @@ typedef struct runtime_changes_journal {
     size_t capacity;
     int begun;
     int whole;
+    /** Whether the call names each file a link of the user's stands in for, and so leaves it instead of refusing. */
+    int names_links;
 } runtime_changes_journal;
 
 /** runtime_changes_apply_held, keeping in journal the undo of each change it records. */
 runtime_changes_outcome runtime_changes_apply_journaled(const char *state, const char *host, const cJSON *change,
                                                         runtime_changes_journal *journal);
 
+/** What a call has to name to the user, two arrays of its owner's. */
+typedef struct runtime_changes_named {
+    /** The path of each file that keeps what the user made of one written anew. */
+    cJSON *asides;
+    /** {path, reason, fix} of each other thing. */
+    cJSON *told;
+} runtime_changes_named;
+
+/**
+ * Begins a call that applies every one of changes, a host's whole entry, through journal, as runtime_entry_step_of
+ * decides with root, NULL for none: what is gone leaves the record, and what the user made of a file that is written
+ * anew is kept beside it. named gets each such file, also of an earlier call's, which stays until the user deletes
+ * it, and each file that is left to a link of theirs. UNNEEDED, or REFUSED, FAILED or OUT_OF_MEMORY as an apply
+ * answers, what was done by then being for the journal to undo.
+ */
+runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
+                                              const char *root, runtime_changes_journal *journal,
+                                              runtime_changes_named *named);
+
+/**
+ * Adds {path, reason, fix} to told, an array, for each member of a JSON file that had a value the host did not set
+ * until a journaled apply replaced it, once for each; the value itself is never named, since it may be a secret. 0
+ * when memory runs out.
+ *
+ * @implNote The record says that it is untold until this has read it, so a call stopped before is made up for by the
+ * next one.
+ */
+int runtime_changes_tell_replaced(const char *state, const char *host, cJSON *told);
+
+/** What undoing a journal came to. Whatever stayed, the record never says more than what is on the disk. */
+typedef enum runtime_changes_undoing {
+    RUNTIME_CHANGES_UNDONE,
+    /** Something stayed, and the registration still records every change, a rewritten file with its new content. */
+    RUNTIME_CHANGES_STILL_RECORDED,
+    /** The registration is as before, but a rewritten file still has its new content. */
+    RUNTIME_CHANGES_REWRITTEN_ANEW
+} runtime_changes_undoing;
+
 /**
  * Undoes, newest first, every change journal kept, and writes the registration back as the call found it, allocating
- * nothing, under runtime_hosts_lock still held since the call's first apply: 1 when the call left nothing.
+ * nothing, under runtime_hosts_lock still held since the call's first apply.
  *
  * @implNote The sequences the undone changes took are handed out again, since no answer ever named them. It stops at
  * an undo that fails, and writes nothing back when one of the call's changes stayed on the disk unkept, since that
- * would drop the record of what stayed.
+ * would drop the record of what stayed. A rewritten file gets its earlier bytes only once the registration has its
+ * earlier digest: the other way round a stop in between would leave old bytes the record calls new, which nothing
+ * would ever write again.
  */
-int runtime_changes_undo_journal(const runtime_changes_journal *journal);
+runtime_changes_undoing runtime_changes_undo_journal(runtime_changes_journal *journal);
 
 /**
- * runtime_changes_undo_journal, and when that leaves something, every change journal kept reversed through its
+ * runtime_changes_undo_journal, and when changes are still recorded, every one journal kept reversed through its
  * record, which allocates: 1 when the call left nothing; *out_of_memory set when memory ran out, the rest then left
  * recorded. Defined in change_reversal.c.
  */
-int runtime_changes_take_back(const char *state, const char *host, const runtime_changes_journal *journal,
+int runtime_changes_take_back(const char *state, const char *host, runtime_changes_journal *journal,
                               int *out_of_memory);
+
+/**
+ * Has the registration trust no content of a file journal could not give its earlier bytes. 0 when memory runs out,
+ * the record then as before the call, as also when it cannot be written, so that only an apply asking for other content
+ * than that writes the file.
+ */
+int runtime_changes_distrust_rewritten(const char *state, const char *host, const runtime_changes_journal *journal);
+
+/** Whether journal kept a file the call rewrote. */
+int runtime_changes_has_rewritten(const runtime_changes_journal *journal);
+
+/** The paths of what runtime_changes_take_back left changed, an array of texts; NULL when memory runs out. */
+cJSON *runtime_changes_left_by(const char *state, const char *host, const runtime_changes_journal *journal);
 
 /** Releases what journal holds, the changes it kept staying as they are; it is empty again afterwards. */
 void runtime_changes_end_journal(runtime_changes_journal *journal);
@@ -109,6 +164,21 @@ void runtime_changes_end_journal(runtime_changes_journal *journal);
  */
 runtime_change_reversal runtime_changes_reverse_entry(const char *state, const char *host, cJSON *registration,
                                                       cJSON *entry, runtime_change_note *note, int *failed);
+
+/**
+ * Has the oldest record in force about the file entry was put into say that the host made it, as entry, on its way out,
+ * did, so that the file goes with the last of them; 0 when memory runs out.
+ */
+int runtime_changes_hand_over_created(cJSON *registration, const cJSON *entry);
+
+/**
+ * Has entry, about to be reversed, say that what it records may or may not be on the disk, so that a stop in between is
+ * settled by the disk; 0 when memory runs out.
+ */
+int runtime_changes_note_reversing(cJSON *entry);
+
+/** Takes back what runtime_changes_note_reversing had entry say, allocating nothing. */
+void runtime_changes_end_reversing(cJSON *entry);
 
 /**
  * Settles every pending record in registration against the disk, under runtime_hosts_lock held by
@@ -131,6 +201,21 @@ typedef struct runtime_changes_holders {
  */
 runtime_changes_holders runtime_changes_find_holder(const char *state, const char *host, const cJSON *registration,
                                                     const cJSON *record);
+
+/**
+ * Whether changes, host's next entry with root, want another kind of thing at a path than its records have there,
+ * without writing anything: REFUSED as runtime_changes_begin answers then, UNNEEDED when none does, OUT_OF_MEMORY. The
+ * caller holds runtime_hosts_lock.
+ */
+runtime_changes_outcome runtime_changes_look_at_kinds(const char *state, const char *host, const cJSON *changes,
+                                                      const char *root);
+
+/**
+ * Whether change, which runtime_change_defect accepted, could be made as the disk stands, without writing anything:
+ * REFUSED or FAILED as an apply answers before it writes, else UNNEEDED, or OUT_OF_MEMORY. A change host already holds
+ * is not looked at, and a host with no registration that can be read holds none. The caller holds runtime_hosts_lock.
+ */
+runtime_changes_outcome runtime_changes_look_at(const char *state, const char *host, const cJSON *change);
 
 /**
  * The {message, fix} refusal a REFUSED or FAILED outcome of runtime_changes_apply answers; NULL for any other outcome,

@@ -8,7 +8,7 @@
 #include "json_members.h"
 #include "paths.h"
 #include "spisor/allocation.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 /** What a conversation may hold for a model to take it over, and how the application is told. */
 typedef struct shortening {
@@ -27,7 +27,7 @@ static double number(const cJSON *object, const char *name) {
 }
 
 static int is_set(const cJSON *environment, const char *name) {
-    return runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
+    return spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
 }
 
 static int add_count(cJSON *environment, const char *name, double count) {

@@ -1,18 +1,15 @@
 #include "install_fixture.h"
+#include "directory_listing.h"
 #include "spisor/allocation.h"
 #include "install_call.h"
 
 #include "boot_stub.h"
+#include "held_file.h"
 #include "hosts.h"
 #include "hosts_call.h"
 #include "links.h"
 #include "install_entries.h"
 #include "tree_snapshot.h"
-#include "wide_path.h"
-
-#if !defined(_WIN32)
-#include <sys/stat.h>
-#endif
 
 #define LOADER_ID "entry-loader"
 #define ENTRY_TREE                                                                                              \
@@ -87,8 +84,8 @@ static const char *const HAND_WRITTEN_SETTINGS =
 
 /** Every name under directory relative to it, joined with /, depth first in name order, as one JSON array. */
 static void add_names(cJSON *names, const char *directory, const char *relative) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(directory, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(directory, &listing) != SPISOR_OK) {
         return;
     }
     for (size_t index = 0; index < listing.count; index++) {
@@ -101,7 +98,7 @@ static void add_names(cJSON *names, const char *directory, const char *relative)
             spisor_memory_release(child);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 static void expect_tree(const char *directory, const char *expected_json, const char *label) {
@@ -619,48 +616,21 @@ static void takes_nothing_from_behind_a_link(void) {
     }
 }
 
-/** Has the system refuse to delete the file at path until let_go. */
-#if defined(_WIN32)
-static HANDLE held_file;
-
-static int hold_file(const char *path) {
-    wchar_t *wide = spisor_wide_path(path);
-    held_file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    spisor_memory_release(wide);
-    return held_file != INVALID_HANDLE_VALUE;
-}
-
-static void let_go(const char *folder) {
-    (void)folder;
-    CloseHandle(held_file);
-}
-#else
-static int hold_file(const char *path) {
-    char folder[2048];
-    snprintf(folder, sizeof folder, "%s", path);
-    *strrchr(folder, '/') = 0;
-    return geteuid() != 0 && chmod(folder, 0500) == 0;
-}
-
-static void let_go(const char *folder) {
-    CHECK(chmod(folder, 0700) == 0);
-}
-#endif
-
 static void says_what_it_cannot_take_back_and_takes_it_back_the_next_time(void) {
     install_base base;
     char *home;
     char *root = start_with_a_command(&base, "undeclared-held", &home);
     char *command = runtime_joined(root, "commands/show.md");
     char *folder = runtime_joined(root, "commands");
-    if (hold_file(command)) {
+    held_file held;
+    if (hold_file(&held, command)) {
         catalog_answer answer = write_entry(&base, "sample", home);
         CHECK(cJSON_IsTrue(value_at(answer.tree, "written")));
         const char *message = text_at(answer.tree, "message");
         CHECK(message != NULL && strstr(message, "show.md") != NULL);
         CHECK(text_at(answer.tree, "fix") != NULL);
         cJSON_Delete(answer.tree);
-        let_go(folder);
+        let_go(&held);
     } else {
         fprintf(stderr, "SKIPPED: this user may delete anything, so no file could be held\n");
     }

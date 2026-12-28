@@ -177,6 +177,12 @@ static int is_plugin(const runtime_install_run *run, const char *id) {
     return kind != NULL && strcmp(kind, "plugin") == 0;
 }
 
+void runtime_undraft(runtime_install_run *run, const char *id) {
+    cJSON_DeleteItemFromObjectCaseSensitive(member(run->draft, "items"), id);
+    cJSON_DeleteItemFromObjectCaseSensitive(member(run->draft, "hosts"), id);
+    cJSON_DeleteItemFromObjectCaseSensitive(run->stored, id);
+}
+
 int runtime_draft_boot(runtime_install_run *run, const char *host_id, const char *const *libraries, size_t count) {
     const char *version = runtime_active_version(run->draft, host_id);
     cJSON *names = version == NULL ? NULL : cJSON_CreateObject();
@@ -287,21 +293,24 @@ static runtime_switch stayed_incomplete(runtime_install_run *run) {
 #ifdef SPISOR_INSTALL_TEST_HOOKS
 #define STOPPED_BY_A_TEST 70
 
-static void stop_for_a_test(void) {
-    if (getenv("SPISOR_TEST_STOP_BEFORE_SWITCH") != NULL) {
+static void stop_for_a_test(const char *step) {
+    const char *asked = getenv("SPISOR_TEST_STOP");
+    if (asked != NULL && strcmp(asked, step) == 0) {
         _Exit(STOPPED_BY_A_TEST);
     }
 }
 #else
-static void stop_for_a_test(void) {
-}
+#define stop_for_a_test(step) ((void)0)
 #endif
 
 static runtime_switch replaced(runtime_install_run *run, const cJSON *set) {
     char *problem = NULL;
-    stop_for_a_test();
-    return runtime_replace_active_set(run->cache, set, &problem) ? RUNTIME_SWITCHED
-                                                                 : stayed_for(run, problem, UNWRITTEN_FIX);
+    stop_for_a_test("before the switch");
+    if (!runtime_replace_active_set(run->cache, set, &problem)) {
+        return stayed_for(run, problem, UNWRITTEN_FIX);
+    }
+    stop_for_a_test("after the switch");
+    return RUNTIME_SWITCHED;
 }
 
 /** What one kind of switch does under the registry lock, set being the one in use then, NULL for none. */

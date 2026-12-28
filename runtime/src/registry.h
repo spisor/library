@@ -2,6 +2,7 @@
 #define RUNTIME_REGISTRY_H
 
 #include "cJSON.h"
+#include "hosts_lock.h"
 
 #define RUNTIME_REINSTALL_FIX "run spisor-host update"
 
@@ -56,8 +57,13 @@ cJSON *runtime_registry_register(const char *state, const cJSON *registration, c
 /**
  * As runtime_registry_register, except that a provenance the host's stored registration already carries is kept in
  * place of the given one, decided under the registry lock, so two first starts of one host cannot both record theirs.
+ * Nothing is stored unless condition is met by then.
  */
-cJSON *runtime_registry_register_first_provenance(const char *state, const cJSON *registration, cJSON **refusal);
+cJSON *runtime_registry_register_first_provenance(const char *state, const cJSON *registration,
+                                                  const runtime_lock_condition *condition, cJSON **refusal);
+
+/** runtime_registry_register_first_provenance for a caller that already holds runtime_hosts_lock. */
+cJSON *runtime_registry_register_first_provenance_held(const char *state, const cJSON *registration, cJSON **refusal);
 
 /**
  * Host `id`'s registration in `state`: 1 with *registration the record, freed with cJSON_Delete, or NULL when the
@@ -79,6 +85,13 @@ int runtime_registry_forget(const char *state, const char *cache, const char *id
 
 /** runtime_registry_forget for a caller that already holds runtime_hosts_lock, which is not taken again. */
 int runtime_registry_forget_locked(const char *state, const char *cache, const char *id, cJSON **refusal);
+
+/**
+ * Copies from source, a host.json or a registration, to target what a registration says of its host.json, so that who
+ * needs it reads no bundle: {label, closing?, frontDoor?, requires?, servesInside?}, as native_host.h says. 0 when
+ * memory runs out.
+ */
+int runtime_registry_copy_host_facts(cJSON *target, const cJSON *source);
 
 /** Why a registration cannot be registered, or NULL when it can. */
 const char *runtime_registration_defect(const cJSON *registration);

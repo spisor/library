@@ -14,6 +14,7 @@
 #include "text_builder.h"
 #include "config.h"
 #include "definition_support.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "holders.h"
 #include "hosts.h"
@@ -160,7 +161,10 @@ static spisor_status register_host(const runtime_testing_prepared_home *home, sp
     cJSON *identity = identity_of(home);
     cJSON *operation_refusal = NULL;
     cJSON *provenance = environment == NULL ? NULL : provenance_of(home, environment, &operation_refusal);
-    runtime_hosts_registration_request request = {home->layout.state, identity, provenance, environment};
+    runtime_hosts_registration_request request = {.state = home->layout.state,
+                                                  .identity = identity,
+                                                  .provenance = provenance,
+                                                  .environment = environment};
     cJSON *registered = identity == NULL || provenance == NULL ? NULL : runtime_hosts_register(&request,
                                                                                                &operation_refusal);
     spisor_status status = registered != NULL ? SPISOR_OK : runtime_refuse_json(refusal, operation_refusal);
@@ -244,10 +248,10 @@ static char *key_below(const char *prefix, const char *name) {
 
 /** Copies the folder from into to, recording each file under its key below prefix, NULL for the folder itself. */
 static spisor_status copy_tree(const char *from, const char *to, const char *prefix, cJSON *hashes, cJSON *sizes) {
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status status = runtime_list_directory(from, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status status = spisor_list_directory(from, &listing);
     for (size_t index = 0; status == SPISOR_OK && index < listing.count; index++) {
-        const runtime_directory_entry *entry = &listing.entries[index];
+        const spisor_directory_entry *entry = &listing.entries[index];
         const char *source_segments[2] = {from, entry->name};
         const char *target_segments[2] = {to, entry->name};
         char *source = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, source_segments, 2);
@@ -267,7 +271,7 @@ static spisor_status copy_tree(const char *from, const char *to, const char *pre
         spisor_memory_release(target);
         spisor_memory_release(source);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return status;
 }
 
@@ -517,14 +521,14 @@ spisor_status runtime_testing_write_home(const runtime_testing_prepared_home *ho
 }
 
 spisor_status runtime_testing_empty_base(const char *base) {
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status status = runtime_list_directory(base, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status status = spisor_list_directory(base, &listing);
     for (size_t index = 0; status == SPISOR_OK && index < listing.count; index++) {
         const char *segments[2] = {base, listing.entries[index].name};
         char *path = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
         status = path == NULL ? SPISOR_OUT_OF_MEMORY : runtime_remove_tree(path);
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return status;
 }

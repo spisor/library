@@ -15,6 +15,9 @@ cJSON *runtime_install_places_call(const cJSON *places);
 /** Adds the string text to array; 0 when memory runs out. */
 int runtime_install_add_text(cJSON *array, const char *text);
 
+/** list, an array of texts or NULL, as an array of its own with single added unless it is NULL; NULL out of memory. */
+cJSON *runtime_install_texts_with(const cJSON *list, const char *single);
+
 /** Whether array, an array of strings, holds text. */
 int runtime_install_holds(const cJSON *array, const char *text);
 

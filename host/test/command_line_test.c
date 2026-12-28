@@ -3,8 +3,9 @@
 
 #include "absent_applications.h"
 #include "application_choices.h"
+#include "offered_hosts.h"
 #include "cli/options.h"
-#include "npm_shim.h"
+#include "cli/npm_shim.h"
 #include "cli/terminal_question.h"
 #include "cli/windows_command.h"
 
@@ -139,6 +140,38 @@ static void asks_about_no_further_application_once_the_terminal_answers_nothing(
     cJSON_Delete(choices);
 }
 
+static cJSON *choose_offered(const char *offered_json, const char *const *answers, scripted_answers *script) {
+    memset(script, 0, sizeof *script);
+    script->answers = answers;
+    cJSON *offered = parsed(offered_json);
+    cJSON *chosen = host_choose_hosts(offered, scripted, script);
+    cJSON_Delete(offered);
+    return chosen;
+}
+
+static void asks_for_each_offered_host_by_its_label_and_takes_only_a_yes(void) {
+    static const char OFFERED[] = "[{\"id\":\"quill-loader\",\"label\":\"Quill\"},{\"id\":\"ink-loader\","
+                                  "\"label\":\"Ink\\u001b[2J\"},{\"id\":\"brush-loader\",\"label\":\"Brush\"}]";
+    const char *answers[] = {"y", "", "yes", NULL};
+    scripted_answers script;
+    cJSON *chosen = choose_offered(OFFERED, answers, &script);
+    expect_json(chosen, "[\"quill-loader\",\"brush-loader\"]", "the hosts answered with yes");
+    check_text(script.questions,
+               "Quill: install it? [y/N] Ink\\x1b[2J: install it? [y/N] Brush: install it? [y/N] ", "the questions");
+    cJSON_Delete(chosen);
+}
+
+static void asks_for_no_further_host_once_the_terminal_answers_nothing(void) {
+    const char *none[] = {NULL};
+    scripted_answers script;
+    cJSON *chosen = choose_offered("[{\"id\":\"quill-loader\",\"label\":\"Quill\"},{\"id\":\"ink-loader\","
+                                   "\"label\":\"Ink\"}]",
+                                   none, &script);
+    expect_json(chosen, "[]", "no host");
+    CHECK(strstr(script.questions, "Ink") == NULL);
+    cJSON_Delete(chosen);
+}
+
 static void runs_a_batch_file_through_the_command_shell_with_each_argument_escaped_for_both_parses(void) {
     cJSON *arguments = parsed("[\"a b\",\"x&y\"]");
     char *line = cli_command_shell_line("C:\\bin\\app.cmd", arguments);
@@ -188,13 +221,13 @@ static void expect_text_or_none(const char *actual, const char *expected, const 
 }
 
 static void expect_shim(const char *text, const char *interpreter, const char *options, const char *target) {
-    host_npm_shim shim;
+    cli_npm_shim shim;
     int out_of_memory = 0;
-    CHECK(host_read_npm_shim(text, &shim, &out_of_memory) && !out_of_memory);
+    CHECK(cli_read_npm_shim(text, &shim, &out_of_memory) && !out_of_memory);
     expect_text_or_none(shim.interpreter, interpreter, "the interpreter");
     expect_json(shim.options, options, "its options");
     check_text(shim.target, target, "the target");
-    host_free_npm_shim(&shim);
+    cli_free_npm_shim(&shim);
 }
 
 static void reads_the_program_and_target_of_the_shims_npm_writes(void) {
@@ -223,13 +256,13 @@ static void takes_no_other_batch_file_for_an_npm_shim(void) {
         SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START " " SHIM_TARGET "\r\n",
     };
     for (size_t index = 0; index < sizeof others / sizeof *others; index++) {
-        host_npm_shim shim;
+        cli_npm_shim shim;
         int out_of_memory = 0;
-        int read = host_read_npm_shim(others[index], &shim, &out_of_memory);
+        int read = cli_read_npm_shim(others[index], &shim, &out_of_memory);
         if (read || out_of_memory) {
             fprintf(stderr, "batch file %zu was read as an npm shim\n", index);
             check_failures++;
-            host_free_npm_shim(&shim);
+            cli_free_npm_shim(&shim);
         }
     }
 }
@@ -261,7 +294,7 @@ static void expect_interpreter_start(const char *label, int stands_beside, const
     cJSON_AddStringToObject(environment, "Path", search);
     cJSON *arguments = parsed("[\"first\\nsecond\"]");
     int out_of_memory = 0;
-    cJSON *start = host_npm_shim_start(batch, arguments, environment, &out_of_memory);
+    cJSON *start = cli_npm_shim_start(batch, arguments, environment, &out_of_memory);
     CHECK(!out_of_memory);
     if (expected == NULL) {
         CHECK(start == NULL);
@@ -366,6 +399,8 @@ int main(void) {
     skips_for_skip_typed_by_name_or_number_or_an_empty_answer();
     picks_a_method_typed_by_name_and_skips_after_three_answers_that_name_none();
     asks_about_no_further_application_once_the_terminal_answers_nothing();
+    asks_for_each_offered_host_by_its_label_and_takes_only_a_yes();
+    asks_for_no_further_host_once_the_terminal_answers_nothing();
     runs_a_batch_file_through_the_command_shell_with_each_argument_escaped_for_both_parses();
     escapes_a_quote_and_a_trailing_backslash_as_cross_spawn_does();
     doubles_a_run_of_backslashes_before_a_quote_and_at_the_end();

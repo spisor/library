@@ -15,10 +15,12 @@
 #include "install_draft.h"
 #include "install_entries.h"
 #include "install_finish.h"
+#include "unfinished.h"
 #include "install_gate.h"
 #include "install_hosts.h"
 #include "install_items.h"
 #include "install_loaders.h"
+#include "install_native_hosts.h"
 #include "install_report.h"
 #include "install_run.h"
 #include "install_settings.h"
@@ -34,7 +36,8 @@
 #define ECOSYSTEM_FIX                                                                                           \
     "send {\"sources\": [{\"kind\": \"local\", \"path\"} | {\"kind\": \"https\", \"url\"}], \"places\": "         \
     "{\"portable\", \"state\", \"cache\"}, \"environment\": {<name>: <value>}, \"choices\"?: {<application>: "  \
-    "<method>}, \"defaults\"?: [<plugin id>], \"requested\"?: [<plugin id>], \"platform\"?: \"<os>-<arch>\"}"
+    "<method>}, \"defaults\"?: [<plugin id>], \"requested\"?: [<plugin id>], \"platform\"?: \"<os>-<arch>\", "       \
+    "\"hosts\"?: [<host id>]}"
 
 static const char *const FOUNDATION_IDS[] = {RUNTIME_ECOSYSTEM_HOST_ID, RUNTIME_LIBRARY_ID, RUNTIME_FOREBAY_LIBRARY_ID};
 
@@ -51,6 +54,8 @@ typedef struct ecosystem {
     cJSON *unfinished;
     runtime_install_ecosystem_taker take;
     void *taken;
+    /** Whether the report was taken once. */
+    int is_taken;
 } ecosystem;
 
 static int is_foundation(const char *id) {
@@ -447,26 +452,40 @@ static int install_interface(ecosystem *install) {
     return done;
 }
 
-static int take_report(ecosystem *install) {
-    return install->take == NULL || install->take(install->run.report, install->taken) == SPISOR_OK;
+static int take_report(void *taker) {
+    ecosystem *install = taker;
+    install->is_taken = install->take == NULL || install->take(install->run.report, install->taken) == SPISOR_OK;
+    return install->is_taken;
 }
 
-/** Has the set keep only what is left, with the report taken first, and taken again when a refusal adds to it. */
-static int settle_taken(ecosystem *install, const cJSON *left) {
+/** Takes done out of what the set keeps, with the report taken first, and taken again when a refusal adds to it. */
+static int settle_taken(ecosystem *install, const cJSON *done) {
     cJSON *refusal = NULL;
     return take_report(install) &&
-           (runtime_settle_unfinished(&install->run, install->unfinished, left, &refusal) ||
+           (runtime_settle_done(&install->run, done, &refusal) ||
             (refusal != NULL &&
              runtime_install_report_refusal(install->run.report, RUNTIME_ECOSYSTEM_HOST_ID, refusal) &&
              take_report(install)));
 }
 
+/** Whether the finish did or refused something after the report was taken with the parts that are no host's. */
+static int has_more_to_tell(const ecosystem *install, const runtime_finished *finished) {
+    const cJSON *rows;
+    cJSON_ArrayForEach(rows, finished->done) {
+        if (cJSON_GetArraySize(rows) > 0) {
+            return 1;
+        }
+    }
+    return !install->is_taken || finished->is_refused;
+}
+
 /** Does what stands in the set as unfinished, now that it is in use. */
 static int finish(ecosystem *install) {
-    cJSON *left = NULL;
-    int finished = runtime_finish_steps(&install->run, install->unfinished, &left) && settle_taken(install, left);
-    cJSON_Delete(left);
-    return finished;
+    runtime_finished finished = {NULL, 0};
+    int is_finished = runtime_finish_steps(&install->run, install->unfinished, RUNTIME_FINISH_EVERYTHING, &finished) &&
+                      (!has_more_to_tell(install, &finished) || settle_taken(install, finished.done));
+    cJSON_Delete(finished.done);
+    return is_finished;
 }
 
 /** Stores every item of the set beside the installed ones, none of which is touched; 0 only when memory runs out. */
@@ -476,13 +495,16 @@ static int store_all(ecosystem *install) {
     return runtime_install_pinned_one(run, RUNTIME_ECOSYSTEM_HOST_ID, "host") &&
            runtime_install_pinned_one(run, RUNTIME_LIBRARY_ID, "library") &&
            runtime_draft_boot(run, RUNTIME_ECOSYSTEM_HOST_ID, libraries, 1) && store_plugins(install) &&
-           runtime_install_store_loaders(run, install->unfinished) && store_in_use(install) &&
-           store_language_hosts(install) && install_interface(install) && store_javascript(install);
+           runtime_install_store_loaders(run, install->unfinished) &&
+           runtime_install_store_native_hosts(run, install->unfinished) &&
+           store_in_use(install) && store_language_hosts(install) && install_interface(install) &&
+           store_javascript(install);
 }
 
 /** Notes what every finish needs from this call: the sources, the applications settled and the names approved. */
 static int note_call(ecosystem *install) {
-    return runtime_install_copy_into(install->unfinished, "sources", install->sources) &&
+    return cJSON_AddTrueToObject(install->unfinished, RUNTIME_UNFINISHED_OWN_HOST) != NULL &&
+           runtime_install_copy_into(install->unfinished, "sources", install->sources) &&
            runtime_install_copy_into(install->unfinished, "applications",
                                      cJSON_GetObjectItemCaseSensitive(install->run.report, "applications")) &&
            runtime_install_copy_into(install->unfinished, "approvedCommands", install->run.approved_commands);
@@ -494,6 +516,7 @@ static int install_all(ecosystem *install, cJSON **refusal) {
                           : NULL;
     install->run.values = install->values;
     if (install->values == NULL || !runtime_may_install(&install->run, refusal) ||
+        !runtime_install_knows_hosts(&install->run, refusal) ||
         !runtime_install_knows_commands(&install->run, refusal) ||
         !runtime_start_draft(&install->run, refusal) ||
         !runtime_install_resolve_applications(&install->run, refusal) || !note_call(install) || !store_all(install)) {
@@ -511,13 +534,15 @@ static int read_request(const runtime_install_ecosystem_request *request, ecosys
     install->run.environment = request->environment;
     install->run.choices = request->choices;
     install->run.approved_commands = request->approved_commands;
+    install->run.hosts = request->hosts;
     install->run.platform = request->platform == NULL ? runtime_platform_key() : request->platform;
     install->defaults = request->defaults;
     install->requested = request->requested;
     return install->run.portable != NULL && install->run.state != NULL && install->run.cache != NULL &&
            cJSON_IsObject(install->run.environment) && is_choice_map(install->run.choices) &&
            (install->defaults == NULL || is_text_array(install->defaults)) &&
-           (install->requested == NULL || is_text_array(install->requested)) && install->run.platform != NULL &&
+           (install->requested == NULL || is_text_array(install->requested)) &&
+           (install->run.hosts == NULL || is_text_array(install->run.hosts)) && install->run.platform != NULL &&
            runtime_is_platform_key(install->run.platform);
 }
 
@@ -551,6 +576,8 @@ cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *reques
     memset(&install, 0, sizeof install);
     install.take = take;
     install.taken = taken;
+    install.run.take_report = take_report;
+    install.run.taker = &install;
     if (!read_request(request, &install)) {
         *refusal = runtime_refusal("the call carries no usable sources, places, environment or choices", ECOSYSTEM_FIX);
         return NULL;

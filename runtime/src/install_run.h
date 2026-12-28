@@ -17,6 +17,8 @@ typedef struct runtime_install_run {
     cJSON *report;
     /** The command names the user approved taking from what holds them, an array of texts, or NULL for none. */
     const cJSON *approved_commands;
+    /** The ids of the native hosts the user chose, an array of texts, or NULL for none. */
+    const cJSON *hosts;
     /** The merged settings, whose plugins.<id>.pin holds an item to its version, or NULL for none. */
     const cJSON *values;
     /** The set being prepared, runtime_start_draft's, and the id and version of each item this run stored. */
@@ -32,6 +34,12 @@ typedef struct runtime_install_run {
     cJSON *held;
     /** hold's removal, prepared before it is written, so that an install memory ran out in leaves none. */
     runtime_file_removal *hold_removal;
+    /**
+     * Hands the report to who takes it, 0 when memory runs out, called before the set in use is written as finished, so
+     * that a finished install never answers that memory ran out; NULL for a finish that nobody takes a report of.
+     */
+    int (*take_report)(void *taker);
+    void *taker;
 } runtime_install_run;
 
 /**
@@ -49,9 +57,9 @@ typedef struct runtime_install_run {
 int runtime_install_resolve_applications(runtime_install_run *run, cJSON **refusal);
 
 /**
- * Whether a loader of the catalog asks for each command the user approved taking over; 0 with *refusal naming the first
- * none asks for and the commands there are, or with none when memory runs out. One is not refused while a loader's
- * commands cannot be read, which the install then reports.
+ * Whether a loader or a native host of the catalog asks for each command the user approved taking over; 0 with
+ * *refusal naming the first none asks for and the commands there are, or with none when memory runs out. One is not
+ * refused while the commands of one of them cannot be read, which the install then reports.
  */
 int runtime_install_knows_commands(const runtime_install_run *run, cJSON **refusal);
 

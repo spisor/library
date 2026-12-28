@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "directory_listing.h"
 
 #include "host_context.h"
 #include "run_result.h"
@@ -128,10 +129,10 @@ static void expect_absent(const char *text, const char *part, const char *label)
 
 static size_t results_left(const host_world *world) {
     char *results = runtime_joined(world->base.state, "results");
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(results, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(results, &listing) == SPISOR_OK);
     size_t count = listing.count;
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(results);
     return count;
 }

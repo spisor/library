@@ -17,7 +17,7 @@
 #include "child_process.h"
 #include "known_process.h"
 #include "definition_fixture.h"
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "hosts.h"
 #include "hosts_call.h"
 #include "install_hooks.h"
@@ -502,14 +502,14 @@ static int holds_archive(const char *versions, const char *staging) {
 /** Whether no staging folder still holds the archive, which is removed once it is unpacked. */
 static int staged_no_archive(void) {
     char *versions = runtime_joined(base.cache, "runtimes/node/" STAGED_VERSION);
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     int none = 1;
-    if (runtime_list_directory(versions, &listing) == SPISOR_OK) {
+    if (spisor_list_directory(versions, &listing) == SPISOR_OK) {
         for (size_t index = 0; none && index < listing.count; index++) {
             const char *name = listing.entries[index].name;
             none = name[0] != '.' || !holds_archive(versions, name);
         }
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(versions);
     if (!none) {
@@ -584,12 +584,12 @@ static spisor_status run_apply(void) {
 
 /** Whether an apply that did not answer OK left no run record, as its header promises. */
 static int recorded_no_run_unless_applied(void) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *runs = runtime_joined(base.state, "bundles/runs/spisor-host");
-    CHECK(runtime_list_directory(runs, &listing) == SPISOR_OK);
+    CHECK(spisor_list_directory(runs, &listing) == SPISOR_OK);
     spisor_memory_release(runs);
     int kept = last_status == SPISOR_OK || listing.count == 0;
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     if (!kept) {
         fprintf(stderr, "updates' apply: an answer of %d left a run record\n", (int)last_status);
     }
@@ -862,10 +862,10 @@ static spisor_status run_boot_place(void) {
 
 /** Whether the one file in cache/boot is the starter before or, once a call answered OK, the one carried. */
 static int holds_one_whole_starter(void) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *folder = runtime_joined(base.cache, "boot");
     char *starter = text_in(base.cache, PLACED_STARTER);
-    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    CHECK(spisor_list_directory(folder, &listing) == SPISOR_OK);
     int is_carried = starter != NULL && strcmp(starter, CARRIED_STARTER) == 0;
     int is_before = starter != NULL && strcmp(starter, "the starter before") == 0;
     int whole = listing.count == 1 && (is_carried || (is_before && last_status != SPISOR_OK));
@@ -873,7 +873,7 @@ static int holds_one_whole_starter(void) {
         fprintf(stderr, "boot's place: an answer of %d left %d files and \"%s\"\n", (int)last_status,
                 (int)listing.count, starter == NULL ? "(none)" : starter);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(starter);
     spisor_memory_release(folder);
     return whole;
@@ -1063,12 +1063,12 @@ static spisor_status run_record_run(void) {
 
 /** Whether a record_run that did not answer OK left only the two prepared run records. */
 static int recorded_no_new_run_unless_ok(void) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *runs = runtime_joined(base.state, "bundles/runs/" BACKGROUND_HOST);
-    CHECK(runtime_list_directory(runs, &listing) == SPISOR_OK);
+    CHECK(spisor_list_directory(runs, &listing) == SPISOR_OK);
     spisor_memory_release(runs);
     int kept = last_status == SPISOR_OK || listing.count == 2;
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     if (!kept) {
         fprintf(stderr, "processes' record_run: an answer of %d left a new run record\n", (int)last_status);
     }
@@ -1437,12 +1437,12 @@ static spisor_status run_start_beside_session(void) {
 
 /** Whether a start beside the session that did not answer OK left the session's run record alone and added none. */
 static int kept_the_session_run_unless_applied(void) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *runs = runtime_joined(base.state, "bundles/runs/spisor-host");
-    CHECK(runtime_list_directory(runs, &listing) == SPISOR_OK);
+    CHECK(spisor_list_directory(runs, &listing) == SPISOR_OK);
     spisor_memory_release(runs);
     int kept = last_status == SPISOR_OK || listing.count == 1;
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     if (!kept) {
         fprintf(stderr, "hosts' start beside a session: an answer of %d changed the run records\n", (int)last_status);
     }

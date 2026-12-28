@@ -43,13 +43,60 @@ static int was_written_lately(FILETIME written) {
     return from.QuadPart <= to.QuadPart && to.QuadPart - from.QuadPart < FRESH_REPLACEMENT;
 }
 
+/** The search for what may be a replacement for path, freed; NULL when memory ran out. */
+static wchar_t *replacement_pattern(const wchar_t *path) {
+    size_t length = wcslen(path);
+    wchar_t *pattern = spisor_memory_allocate(length * sizeof(wchar_t) + sizeof SPISOR_REPLACEMENT_SUFFIX_PATTERN);
+    if (pattern != NULL) {
+        memcpy(pattern, path, length * sizeof(wchar_t));
+        memcpy(pattern + length, SPISOR_REPLACEMENT_SUFFIX_PATTERN, sizeof SPISOR_REPLACEMENT_SUFFIX_PATTERN);
+    }
+    return spisor_reachable_path(pattern);
+}
+
+static const wchar_t *last_segment(const wchar_t *path) {
+    const wchar_t *segment = path;
+    for (const wchar_t *cursor = path; *cursor != L'\0'; cursor++) {
+        segment = *cursor == L'\\' || *cursor == L'/' || *cursor == L':' ? cursor + 1 : segment;
+    }
+    return segment;
+}
+
+static int is_replacement_digit(wchar_t character) {
+    return (character >= L'0' && character <= L'9') || (character >= L'a' && character <= L'f');
+}
+
+/**
+ * Whether the name found is one a writer gives a replacement.
+ *
+ * @implNote A ? of a Windows search also stands for no character at all, so the search finds shorter names too.
+ */
+static int is_replacement_name(const wchar_t *name, const wchar_t *pattern) {
+    size_t length = wcslen(name);
+    const wchar_t *segment = last_segment(pattern);
+    if (length < SPISOR_REPLACEMENT_SUFFIX_LENGTH || length != wcslen(segment)) {
+        return 0;
+    }
+    for (size_t index = length - SPISOR_REPLACEMENT_SUFFIX_LENGTH; index < length; index++) {
+        if (segment[index] == L'?' ? !is_replacement_digit(name[index]) : name[index] != segment[index]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int is_fresh_replacement(const WIN32_FIND_DATAW *found, const wchar_t *pattern) {
+    return (found->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && is_replacement_name(found->cFileName, pattern) &&
+           was_written_lately(found->ftLastWriteTime);
+}
+
 /** Whether a replacement matching pattern was written lately; an older one was left behind by a writer that died. */
 static int has_fresh_replacement(const wchar_t *pattern) {
     WIN32_FIND_DATAW found;
     HANDLE search = FindFirstFileW(pattern, &found);
     int is_fresh = 0;
     for (int more = search != INVALID_HANDLE_VALUE; more && !is_fresh; more = FindNextFileW(search, &found)) {
-        is_fresh = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && was_written_lately(found.ftLastWriteTime);
+        is_fresh = is_fresh_replacement(&found, pattern);
     }
     if (search != INVALID_HANDLE_VALUE) {
         FindClose(search);
@@ -87,14 +134,11 @@ static int is_worth_another_look(const wchar_t *path, replacing_wait *wait) {
     if (wait->is_settled || !is_failure_of_a_replacing(GetLastError())) {
         return 0;
     }
-    size_t length = wcslen(path);
-    wchar_t *pattern = spisor_memory_allocate(length * sizeof(wchar_t) + sizeof SPISOR_REPLACEMENT_SUFFIX_PATTERN);
+    wchar_t *pattern = replacement_pattern(path);
     if (pattern == NULL) {
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
     }
-    memcpy(pattern, path, length * sizeof(wchar_t));
-    memcpy(pattern + length, SPISOR_REPLACEMENT_SUFFIX_PATTERN, sizeof SPISOR_REPLACEMENT_SUFFIX_PATTERN);
     wait->is_settled = !has_fresh_replacement(pattern) || is_waited_out(wait);
     spisor_memory_release(pattern);
     if (!wait->is_settled) {
@@ -120,11 +164,7 @@ static int is_held(int attempt) {
     return 1;
 }
 
-/**
- * The handle of the file at path, tried for a second while another program holds it without sharing, as a scanner or a
- * backup does for a moment, or while it is being replaced.
- */
-static HANDLE opened_retrying(const wchar_t *path, DWORD access, DWORD disposition, DWORD flags) {
+void *spisor_windows_handle(const wchar_t *path, unsigned long access, unsigned long disposition, unsigned long flags) {
     HANDLE handle;
     replacing_wait wait = {0, 0};
     int attempt = 0;
@@ -146,7 +186,7 @@ static FILE *open_with(const char *path, int writing, DWORD disposition, DWORD f
         *out_of_memory = 1;
         return NULL;
     }
-    HANDLE handle = opened_retrying(wide, writing ? GENERIC_WRITE : GENERIC_READ, disposition, flags);
+    HANDLE handle = spisor_windows_handle(wide, writing ? GENERIC_WRITE : GENERIC_READ, disposition, flags);
     *out_of_memory = handle == INVALID_HANDLE_VALUE && spisor_is_memory_windows_error(GetLastError());
     spisor_memory_release(wide);
     return handle == INVALID_HANDLE_VALUE ? NULL : stream_of(handle, writing, out_of_memory);

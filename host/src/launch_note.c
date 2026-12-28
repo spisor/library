@@ -7,7 +7,7 @@
 #include "json_members.h"
 #include "paths.h"
 #include "spisor/allocation.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 #define TOLD_BYTE_LIMIT 4096
 
@@ -16,7 +16,7 @@ static const cJSON *member(const cJSON *object, const char *name) {
 }
 
 static const char *value_in(const cJSON *environment, const char *name) {
-    return runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    return spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
 }
 
 static cJSON *note_in(const cJSON *environment) {
@@ -27,7 +27,7 @@ static cJSON *note_in(const cJSON *environment) {
 static int still_holds(const cJSON *variable, const cJSON *set) {
     const cJSON *noted;
     cJSON_ArrayForEach(noted, set) {
-        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, noted->string, variable->string)) {
+        if (spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, noted->string, variable->string)) {
             return cJSON_IsString(noted) && strcmp(noted->valuestring, variable->valuestring) == 0;
         }
     }
@@ -40,7 +40,7 @@ cJSON *host_users_environment(const cJSON *environment) {
     cJSON *users = cJSON_CreateObject();
     const cJSON *variable;
     cJSON_ArrayForEach(variable, environment) {
-        int is_note = runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, variable->string, HOST_LAUNCH_NOTE);
+        int is_note = spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, variable->string, HOST_LAUNCH_NOTE);
         if (!is_note && !still_holds(variable, set) &&
             cJSON_AddStringToObject(users, variable->string, variable->valuestring) == NULL) {
             cJSON_Delete(users);

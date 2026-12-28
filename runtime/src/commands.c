@@ -17,6 +17,7 @@
 
 #include "changes.h"
 #include "definition_support.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "file_stream.h"
 #include "hosts_lock.h"
@@ -31,7 +32,7 @@
 #include "json_members.h"
 #include "host_path.h"
 #include "text_copy.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 #define COMMAND_NAME_LIMIT 64
 #define ASIDE_SUFFIX ".before-spisor"
@@ -279,9 +280,13 @@ static char *shim_text(const char *target, const cJSON *arguments) {
     return content;
 }
 
-static cJSON *shim_change(const char *path, size_t index, const char *target, const cJSON *arguments) {
+static cJSON *shim_change(const char *path, size_t index, const runtime_command_request *request) {
+    const char *target = request->target;
+    const cJSON *arguments = request->arguments;
     cJSON *change = path == NULL ? NULL : change_of("file", "path", path);
-    char *launcher = index == 0 ? launcher_path() : NULL;
+    char *launcher = index != 0                  ? NULL
+                     : request->launcher != NULL ? spisor_copy_text(request->launcher)
+                                                 : launcher_path();
     char *content = index == 0 ? NULL : shim_text(target, arguments);
     int complete = change != NULL &&
                    (index == 0 ? launcher != NULL && cJSON_AddStringToObject(change, "source", launcher) != NULL
@@ -342,7 +347,9 @@ static char *shim_content(const char *target, const cJSON *arguments) {
     return content;
 }
 
-static cJSON *shim_change(const char *path, size_t index, const char *target, const cJSON *arguments) {
+static cJSON *shim_change(const char *path, size_t index, const runtime_command_request *request) {
+    const char *target = request->target;
+    const cJSON *arguments = request->arguments;
     (void)index;
     cJSON *change = path == NULL ? NULL : change_of("file", "path", path);
     char *content = shim_content(target, arguments);
@@ -361,7 +368,7 @@ static cJSON *shim_change(const char *path, size_t index, const char *target, co
 static const char *environment_value(const cJSON *environment, const char *name) {
     const cJSON *entry;
     cJSON_ArrayForEach(entry, environment) {
-        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name) && cJSON_IsString(entry)) {
+        if (spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name) && cJSON_IsString(entry)) {
             return entry->valuestring;
         }
     }
@@ -598,7 +605,7 @@ static cJSON *entry_for_requested(const cJSON *registration, const char *request
     return deleted;
 }
 
-static int is_registration_file(const runtime_directory_entry *entry) {
+static int is_registration_file(const spisor_directory_entry *entry) {
     size_t length = strlen(entry->name);
     return !entry->is_directory && length > REGISTRATION_SUFFIX_LENGTH &&
            strcmp(entry->name + length - REGISTRATION_SUFFIX_LENGTH, REGISTRATION_SUFFIX) == 0;
@@ -635,11 +642,11 @@ static name_hold registration_holds(const char *state, const char *file_name, co
  */
 static name_hold is_held_by_a_command(const char *state, const char *name) {
     char *directory = runtime_joined(state, "hosts");
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     if (directory == NULL) {
         return NAME_HOLD_OUT_OF_MEMORY;
     }
-    spisor_status listed = runtime_list_directory(directory, &listing);
+    spisor_status listed = spisor_list_directory(directory, &listing);
     if (listed != SPISOR_OK) {
         spisor_memory_release(directory);
         return listed == SPISOR_OUT_OF_MEMORY ? NAME_HOLD_OUT_OF_MEMORY : NAME_FREE;
@@ -651,7 +658,7 @@ static name_hold is_held_by_a_command(const char *state, const char *name) {
             hold = registration_holds(state, listing.entries[index].name, name);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return hold;
 }
 
@@ -800,8 +807,8 @@ static int place_recorded_in_state(command_call *call, char **place) {
         return copy_place(call, own, place);
     }
     char *directory = runtime_joined(call->state, "hosts");
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = directory == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(directory, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status listed = directory == NULL ? SPISOR_OUT_OF_MEMORY : spisor_list_directory(directory, &listing);
     spisor_memory_release(directory);
     int copied = listed != SPISOR_OUT_OF_MEMORY;
     for (size_t index = 0; listed == SPISOR_OK && index < listing.count && copied && *place == NULL; index++) {
@@ -810,7 +817,7 @@ static int place_recorded_in_state(command_call *call, char **place) {
         }
     }
     if (listed == SPISOR_OK) {
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     return copied || out_of_memory(call);
 }
@@ -846,12 +853,10 @@ static cJSON *path_entry_change(const command_call *call, const char *home, cons
 }
 
 static int write_shim(command_call *call, const char *name) {
-    const char *target = call->request->target;
-    const cJSON *arguments = call->request->arguments;
     int written = 1;
     for (size_t index = 0; index < SHIM_FILE_COUNT && written; index++) {
         char *path = shim_file(call->shims, name, index);
-        written = apply_change(call, shim_change(path, index, target, arguments));
+        written = apply_change(call, shim_change(path, index, call->request));
         spisor_memory_release(path);
     }
     return written;
@@ -1286,6 +1291,11 @@ static spisor_status run_locked(command_call *call, command_step step, spisor_re
     if (locked != SPISOR_OK) {
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "the registry lock could not be taken; nothing was changed",
                                  "check that the hosts directory under the state place can be written");
+    }
+    cJSON *unmet = NULL;
+    if (!runtime_is_condition_met(call->request->condition, &unmet)) {
+        spisor_unlock(guard);
+        return runtime_refuse_json(refusal, unmet);
     }
     int done = step(call);
     if (!done) {

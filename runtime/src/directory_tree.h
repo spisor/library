@@ -6,27 +6,6 @@
 
 #include "spisor/status.h"
 
-/** An entry as it stands itself, never following a link: a link is neither a directory nor a file. */
-typedef struct runtime_directory_entry {
-    char *name;
-    int is_directory;
-    int is_file;
-} runtime_directory_entry;
-
-typedef struct runtime_directory_listing {
-    runtime_directory_entry *entries;
-    size_t count;
-} runtime_directory_listing;
-
-/**
- * Fills listing with the entries directly inside path, sorted by name, "." and ".." left out. A
- * path that does not exist lists as empty. SPISOR_REFUSED when the directory exists but cannot be
- * read and SPISOR_OUT_OF_MEMORY when memory runs out, both leaving listing empty.
- */
-spisor_status runtime_list_directory(const char *path, runtime_directory_listing *listing);
-
-void runtime_free_directory_listing(runtime_directory_listing *listing);
-
 /**
  * Deletes path and everything under it. A path that does not exist counts as removed. SPISOR_OK when
  * nothing is left at path afterwards, SPISOR_REFUSED when something is, SPISOR_OUT_OF_MEMORY when memory
@@ -80,6 +59,13 @@ typedef enum runtime_entry_outcome {
  * stands at path, which is left untouched; DONE when created. The parent must exist.
  */
 runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *bytes, size_t length, int executable);
+
+/** runtime_create_new_file, the new file on POSIX with the rights of the one at like, from its first byte on. */
+runtime_entry_outcome runtime_create_file_like(const char *path, const uint8_t *bytes, size_t length,
+                                               const char *like);
+
+/** Has the owner, and on POSIX whoever may read the file at path, run it, or nobody: whether that is so then. */
+int runtime_set_executable(const char *path, int executable);
 
 /** Creates the directory path itself, never its parents. DONE when a directory stands there afterwards. */
 runtime_entry_outcome runtime_create_directory(const char *path);

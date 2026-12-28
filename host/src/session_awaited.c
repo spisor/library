@@ -7,7 +7,7 @@
 #include "json_members.h"
 #include "paths.h"
 #include "session_repairs.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -131,7 +131,7 @@ static int warn_of_login_meanwhile(cJSON *warnings, const session_facts *facts) 
 int host_warn_of_awaited(const cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings) {
     const cJSON *variables = member(member(member(standard, "application"), "proxy"), "modelVariables");
     const char *name = runtime_json_text(member(variables, "window"), "variable");
-    const char *tokens = name == NULL ? NULL : runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    const char *tokens = name == NULL ? NULL : spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
     if (facts->models->awaited == NULL || facts->map_setting == NULL) {
         return 1;
     }

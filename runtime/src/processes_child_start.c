@@ -31,7 +31,7 @@
 #define CANCEL_HELD_MESSAGE "the cancel is given to another action that is still running"
 #define CANCEL_HELD_FIX "open a cancel for each action that runs at the same time"
 #define EXIT_SENTENCE_SIZE 96
-/** What of a character cut in two runtime_utf8_text drops at most. */
+/** What of a character cut in two spisor_utf8_text drops at most. */
 #define LONGEST_CHARACTER_CUT 3
 
 static int is_same_text(const char *left, const char *right) {
@@ -237,7 +237,7 @@ static cJSON *run_layer(const cJSON *layer, const char *result, const cJSON *sec
     char *problem = NULL;
     runtime_reported_run reported = {runtime_json_text(layer, "executable"),
                                      cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
-                                     cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel, pipe};
+                                     cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel, pipe, 0};
     int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem);
     int failed = ran && exit_code != 0 && !cancelled;
     char *text = failed ? NULL : runtime_take_result(result, ran && !cancelled ? 0 : 1, &out_of_memory);
@@ -340,13 +340,13 @@ static cJSON *run_holding_cancel(const runtime_child_action_request *request, cJ
 
 cJSON *runtime_processes_run_action(const runtime_child_action_request *request, cJSON **refusal) {
     *refusal = NULL;
-    if (request->cancel != NULL && !runtime_cancel_enter(request->cancel)) {
+    if (request->cancel != NULL && !spisor_process_stop_enter(&request->cancel->stop)) {
         *refusal = runtime_refusal(CANCEL_HELD_MESSAGE, CANCEL_HELD_FIX);
         return NULL;
     }
     cJSON *answer = run_holding_cancel(request, refusal);
     if (request->cancel != NULL) {
-        runtime_cancel_leave(request->cancel);
+        spisor_process_stop_leave(&request->cancel->stop);
     }
     return answer;
 }

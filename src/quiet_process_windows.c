@@ -1,0 +1,377 @@
+#include "quiet_process.h"
+
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+#include <windows.h>
+
+#include "allocation.h"
+#include "wide_path.h"
+#include "windows_process.h"
+
+#define POLL_MILLISECONDS 10
+#define OUTPUT_GRACE_MILLISECONDS 250
+#define ENDING_MILLISECONDS 5000
+/** Room in a stream's pipe, so a child that writes much is not held at every few thousand bytes until the next look. */
+#define PIPE_BYTES 65536
+#define STREAMS 3
+
+/** One stream that is kept: the end read here and the text it goes to. */
+typedef struct kept_stream {
+    HANDLE read_end;
+    spisor_quiet_text *text;
+} kept_stream;
+
+/** What a run hands its child and holds until it ended. */
+typedef struct windows_run {
+    const spisor_quiet_run *asked;
+    HANDLE null;
+    HANDLE input;
+    HANDLE output;
+    HANDLE errors;
+    kept_stream kept[2];
+    wchar_t *application;
+    wchar_t *line;
+    wchar_t *directory;
+    wchar_t *environment;
+    HANDLE inherited[STREAMS];
+    LPPROC_THREAD_ATTRIBUTE_LIST attributes;
+    HANDLE job;
+    spisor_process_stop *stop;
+    int is_stopped;
+    int is_out_of_memory;
+} windows_run;
+
+static void close_handle(HANDLE *handle) {
+    if (*handle != NULL && *handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(*handle);
+    }
+    *handle = NULL;
+}
+
+static int is_open(HANDLE handle) {
+    return handle != NULL && handle != INVALID_HANDLE_VALUE;
+}
+
+/** Opens a pipe the child writes *write_end of, for text; 1 also for no text. */
+static int open_kept(kept_stream *kept, spisor_quiet_text *text, HANDLE *write_end) {
+    SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
+    if (text == NULL) {
+        return 1;
+    }
+    kept->text = text;
+    if (!CreatePipe(&kept->read_end, write_end, &inherited, PIPE_BYTES)) {
+        kept->read_end = NULL;
+        *write_end = NULL;
+        return 0;
+    }
+    return SetHandleInformation(kept->read_end, HANDLE_FLAG_INHERIT, 0) != 0;
+}
+
+/** Opens the file at path for a child to inherit; 1 also for no path. */
+static int open_file(windows_run *run, const char *path, DWORD access, DWORD disposition, HANDLE *file) {
+    SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
+    if (path == NULL) {
+        return 1;
+    }
+    wchar_t *wide = spisor_wide_path(path);
+    run->is_out_of_memory = run->is_out_of_memory || wide == NULL;
+    *file = wide == NULL ? NULL
+                         : CreateFileW(wide, access, FILE_SHARE_READ, &inherited, disposition, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD error = GetLastError();
+    spisor_memory_release(wide);
+    SetLastError(error);
+    return is_open(*file);
+}
+
+/**
+ * A job a descendant may leave by asking to (CREATE_BREAKAWAY_FROM_JOB), as one leaves a process group with setsid, so a
+ * host an action starts to outlive it, as processes.hold starts one, does; NULL when none could be made. Its one handle
+ * is this process's, never inherited, and every process still in the job ends when it closes: when the run ends, or
+ * when this process ends however it ends.
+ */
+static HANDLE breakaway_job(void) {
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
+    memset(&limits, 0, sizeof limits);
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (job != NULL && !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) {
+        CloseHandle(job);
+        job = NULL;
+    }
+    return job;
+}
+
+/** Has the job let what is left in it go on once its handle closes. */
+static void let_job_go(HANDLE job) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
+    memset(&limits, 0, sizeof limits);
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
+}
+
+/**
+ * The handle list of the three streams, each handle once.
+ *
+ * @implNote The list points at the handles it was given, so they stay where they are until the child was created.
+ */
+static int list_streams(windows_run *run) {
+    HANDLE streams[STREAMS] = {run->input, run->output, run->errors};
+    DWORD count = 0;
+    for (int index = 0; index < STREAMS; index++) {
+        int is_listed = 0;
+        for (DWORD seen = 0; seen < count; seen++) {
+            is_listed = is_listed || run->inherited[seen] == streams[index];
+        }
+        if (!is_listed) {
+            run->inherited[count++] = streams[index];
+        }
+    }
+    run->attributes = spisor_windows_handle_list(run->inherited, count);
+    run->is_out_of_memory = run->is_out_of_memory || run->attributes == NULL;
+    return run->attributes != NULL;
+}
+
+static int open_streams(windows_run *run) {
+    const spisor_quiet_run *asked = run->asked;
+    run->null = spisor_windows_null_device();
+    if (!is_open(run->null) || !open_kept(&run->kept[0], asked->output, &run->output) ||
+        !open_kept(&run->kept[1], asked->errors, &run->errors) ||
+        !open_file(run, asked->input_path, GENERIC_READ, OPEN_EXISTING, &run->input) ||
+        !open_file(run, asked->output_path, GENERIC_WRITE, CREATE_ALWAYS, &run->output)) {
+        return 0;
+    }
+    run->input = asked->input != NULL ? *asked->input : run->input == NULL ? run->null : run->input;
+    run->output = run->output == NULL ? run->null : run->output;
+    run->errors = run->errors == NULL ? run->null : run->errors;
+    return list_streams(run);
+}
+
+static int write_command(windows_run *run) {
+    const spisor_quiet_run *asked = run->asked;
+    int is_whole_line = asked->line != NULL;
+    run->application = is_whole_line ? NULL : spisor_wide_path(asked->executable);
+    run->line = is_whole_line ? NULL : spisor_windows_command_line(asked->executable, asked->arguments);
+    run->directory = asked->directory == NULL ? NULL : spisor_wide_path(asked->directory);
+    run->environment = asked->environment == NULL ? NULL : spisor_windows_environment_block(asked->environment);
+    int written = (is_whole_line || (run->application != NULL && run->line != NULL)) &&
+                  (asked->directory == NULL || run->directory != NULL) &&
+                  (asked->environment == NULL || run->environment != NULL);
+    run->is_out_of_memory = run->is_out_of_memory || !written;
+    return written;
+}
+
+static int prepare(windows_run *run) {
+    if (!write_command(run) || !open_streams(run)) {
+        return 0;
+    }
+    if (run->stop != NULL || run->asked->is_grouped) {
+        run->job = breakaway_job();
+        return run->job != NULL;
+    }
+    return 1;
+}
+
+/** Closes this process's ends of what the child writes to, so a pipe ends with the last process that holds it. */
+static void close_child_ends(windows_run *run) {
+    if (run->output != run->null) {
+        close_handle(&run->output);
+    }
+    if (run->errors != run->null) {
+        close_handle(&run->errors);
+    }
+}
+
+static void release(windows_run *run) {
+    spisor_memory_release(run->application);
+    spisor_memory_release(run->line);
+    spisor_memory_release(run->directory);
+    spisor_memory_release(run->environment);
+    if (run->attributes != NULL) {
+        spisor_windows_free_handle_list(run->attributes);
+    }
+    close_child_ends(run);
+    if (run->asked->input == NULL && run->input != run->null) {
+        close_handle(&run->input);
+    }
+    close_handle(&run->null);
+    close_handle(&run->kept[0].read_end);
+    close_handle(&run->kept[1].read_end);
+    close_handle(&run->job);
+}
+
+static int create(windows_run *run, PROCESS_INFORMATION *information) {
+    STARTUPINFOEXW startup;
+    memset(&startup, 0, sizeof startup);
+    startup.StartupInfo.cb = sizeof startup;
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = run->input;
+    startup.StartupInfo.hStdOutput = run->output;
+    startup.StartupInfo.hStdError = run->errors;
+    startup.lpAttributeList = run->attributes;
+    DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT |
+                  (run->environment != NULL ? CREATE_UNICODE_ENVIRONMENT : 0) | (run->job != NULL ? CREATE_SUSPENDED : 0);
+    wchar_t *line = run->asked->line != NULL ? run->asked->line : run->line;
+    return spisor_windows_create_process(run->application, line, TRUE, flags, run->environment, run->directory,
+                                         &startup.StartupInfo, information);
+}
+
+/** Takes the job back from the stop, so a request landing in the output's grace stops nothing of a run that ended. */
+static void take_job_back(windows_run *run) {
+    if (run->stop != NULL) {
+        run->is_stopped = spisor_process_stop_detach(run->stop);
+        run->stop = NULL;
+    }
+}
+
+static void end_process(HANDLE process) {
+    TerminateProcess(process, 1);
+    WaitForSingleObject(process, ENDING_MILLISECONDS);
+}
+
+/**
+ * Puts the suspended child in the run's job, given to its stop, then lets it run; 0 with the last error after ending a
+ * child the job would not take or that could not be resumed.
+ *
+ * @implNote The child starts suspended so it is in the job before it can start a process of its own, which the job
+ * then holds too.
+ */
+static int join_job(windows_run *run, PROCESS_INFORMATION *information) {
+    int is_running = AssignProcessToJobObject(run->job, information->hProcess) != 0;
+    if (is_running) {
+        if (run->stop != NULL) {
+            spisor_process_stop_attach(run->stop, run->job);
+        }
+        is_running = ResumeThread(information->hThread) != (DWORD)-1;
+    }
+    if (!is_running) {
+        DWORD error = GetLastError();
+        take_job_back(run);
+        end_process(information->hProcess);
+        SetLastError(error);
+    }
+    return is_running;
+}
+
+/** Takes whatever the pipe holds now, how much of it in *taken; closes it once its write end is closed everywhere. */
+static void drain(kept_stream *kept, size_t *taken) {
+    DWORD available = 0;
+    char buffer[4096];
+    if (kept->read_end == NULL) {
+        return;
+    }
+    if (!PeekNamedPipe(kept->read_end, NULL, 0, NULL, &available, NULL)) {
+        close_handle(&kept->read_end);
+        return;
+    }
+    while (available > 0) {
+        DWORD read = 0;
+        if (!ReadFile(kept->read_end, buffer, available < sizeof buffer ? available : sizeof buffer, &read, NULL) ||
+            read == 0) {
+            close_handle(&kept->read_end);
+            return;
+        }
+        spisor_quiet_text_take(kept->text, buffer, read);
+        available -= read;
+        *taken += read;
+    }
+}
+
+/**
+ * Waits until process ended or its time is up, what it writes taken meanwhile: whether it ended.
+ *
+ * @implNote The streams are taken once more after the end was seen, however late that was: what was written between the
+ * last look and the end would be missing from an answer that looks whole.
+ */
+static int await_end(windows_run *run, HANDLE process) {
+    ULONGLONG most = run->asked->most_milliseconds;
+    ULONGLONG deadline = most == 0 ? ULLONG_MAX : GetTickCount64() + most;
+    ULONGLONG ended_at = 0;
+    int has_ended = 0;
+    for (;;) {
+        size_t taken = 0;
+        drain(&run->kept[0], &taken);
+        drain(&run->kept[1], &taken);
+        ULONGLONG now = GetTickCount64();
+        if (has_ended) {
+            int is_silent = run->kept[0].read_end == NULL && run->kept[1].read_end == NULL;
+            if (is_silent || now - ended_at >= OUTPUT_GRACE_MILLISECONDS || now >= deadline) {
+                return 1;
+            }
+            Sleep(taken > 0 ? 0 : POLL_MILLISECONDS);
+        } else if (WaitForSingleObject(process, taken > 0 ? 0 : POLL_MILLISECONDS) == WAIT_OBJECT_0) {
+            take_job_back(run);
+            has_ended = 1;
+            ended_at = GetTickCount64();
+        } else if (now >= deadline) {
+            return 0;
+        }
+    }
+}
+
+/** The end of a child that was started. */
+static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
+    spisor_quiet_end end = {SPISOR_QUIET_TIMED_OUT, 0, 0};
+    DWORD code = 0;
+    if (!await_end(run, process)) {
+        take_job_back(run);
+        end_process(process);
+        return end;
+    }
+    if (!GetExitCodeProcess(process, &code)) {
+        end.outcome = SPISOR_QUIET_LOST;
+        return end;
+    }
+    end.exit_code = (int64_t)code;
+    end.outcome = run->is_stopped && code == ERROR_CANCELLED ? SPISOR_QUIET_STOPPED : SPISOR_QUIET_ENDED;
+    if (end.outcome == SPISOR_QUIET_ENDED && run->job != NULL && run->asked->leaves_rest) {
+        let_job_go(run->job);
+    }
+    return end;
+}
+
+static spisor_quiet_end run_prepared(windows_run *run) {
+    spisor_quiet_end end = {SPISOR_QUIET_NOT_STARTED, 0, 0};
+    PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
+    int is_running = create(run, &information) && (run->job == NULL || join_job(run, &information));
+    end.error = is_running ? ERROR_SUCCESS : GetLastError();
+    close_handle(&information.hThread);
+    close_child_ends(run);
+    if (is_running) {
+        end = end_of(run, information.hProcess);
+    }
+    close_handle(&information.hProcess);
+    return end;
+}
+
+spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
+    windows_run run;
+    memset(&run, 0, sizeof run);
+    run.asked = asked;
+    run.stop = asked->stop;
+    spisor_quiet_end end = {SPISOR_QUIET_NOT_STARTED, 0, 0};
+    if (prepare(&run)) {
+        end = run_prepared(&run);
+    } else {
+        end.error = GetLastError();
+    }
+    int is_out_of_memory = run.is_out_of_memory;
+    release(&run);
+    int is_output_ended = spisor_quiet_text_end(asked->output);
+    int is_errors_ended = spisor_quiet_text_end(asked->errors);
+    if (!is_output_ended || !is_errors_ended || is_out_of_memory) {
+        end.outcome = SPISOR_QUIET_OUT_OF_MEMORY;
+    }
+    return end;
+}
+
+void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_REASON_BYTES]) {
+    const char *said = end->outcome == SPISOR_QUIET_TIMED_OUT ? "it did not exit in time and was stopped"
+                       : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
+                                                              : "Windows did not say how it ended";
+    if (end->outcome == SPISOR_QUIET_NOT_STARTED) {
+        snprintf(reason, SPISOR_QUIET_REASON_BYTES, "Windows error %lu", end->error);
+    } else {
+        snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s", said);
+    }
+}

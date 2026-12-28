@@ -2,7 +2,6 @@
 
 #include "active_set.h"
 #include "file_age.h"
-#include "places.h"
 #include "recorded_hints.h"
 
 /**
@@ -25,22 +24,6 @@ static void list_second_host(install_base *base) {
     list_platform_copy(base, cJSON_GetObjectItemCaseSensitive(base->items, SECOND_HOST), SECOND_HOST, "1.0.0", key,
                        FAKE_APPLICATION_PATH);
     write_catalog(base);
-}
-
-/** No install of this test reaches the places or the PATH of whoever runs it. */
-static void expect_scratch_places(const host_world *world) {
-    runtime_places_answer places = SPISOR_INIT(runtime_places_answer);
-    cJSON *refusal = NULL;
-    cJSON *environment = world_environment(world);
-    CHECK(runtime_resolve_places_answer(environment, &places, &refusal));
-    check_text(places.portable, world->base.portable, "the portable place");
-    check_text(places.state, world->base.state, "the state place");
-    check_text(places.cache, world->base.cache, "the cache place");
-    check_text(places.path_entries, world->base.entries, "the PATH entries");
-    const runtime_places_definition *definition = runtime_places_definition_of();
-    definition->release_answer(definition->context, &places);
-    cJSON_Delete(environment);
-    cJSON_Delete(refusal);
 }
 
 /** The launch ecosystem beside the second host, spisor-host's newest version carrying the starter of this build. */
@@ -245,10 +228,10 @@ static void leaves_the_starter_when_an_item_is_missing(void) {
 static void starts_the_set_before_when_stopped_between_the_starter_and_the_switch(void) {
     host_world world;
     start_world_before_the_update(&world, "stopped");
-    world.stops_before_switch = 1;
+    world.stops_at = "before the switch";
     program run;
     CHECK(run_index_install(&world, &run) == STOPPED);
-    world.stops_before_switch = 0;
+    world.stops_at = NULL;
     CHECK(is_starter(&world, SPISOR_BOOT_PATH));
     expect_spisor_host_in_use(&world, OLD_VERSION);
     expect_status_runs(&world);

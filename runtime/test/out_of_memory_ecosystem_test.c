@@ -1,4 +1,5 @@
 #include "install_fixture.h"
+#include "directory_listing.h"
 
 #include <stdint.h>
 
@@ -9,6 +10,11 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "spisor/json_allocation.h"
+#include "hosts_native.h"
+#include "install_definition.h"
+#include "install_finish.h"
+#include "recorded_hints.h"
+#include "runtime/changes.h"
 #include "runtime/install.h"
 #include "timestamp_text.h"
 
@@ -46,6 +52,53 @@ static void prepare_ecosystem(install_base *base) {
     write_catalog(base);
     place_binary(base);
 }
+
+/**
+ * The foundation and two native hosts of invented loaders: Quill's, which names one of everything a manifest can, and
+ * one that nobody chooses.
+ */
+static void prepare_native_hosts(install_base *base) {
+    start_install_base(base, "out-of-memory", "native-hosts");
+    list_foundation(base);
+    list_plugin(base, "quill-proxy", "1.0.0", "fixture-one");
+    list_plugin(base, "quill-notes", "1.0.0", "fixture-one");
+    list_library(base, "quill-library", "1.0.0");
+    list_library(base, "quill-pages", "1.0.0");
+    list_native_program(base, "quill-loader", "1.0.0", "Quill", REGISTER_PROBE_PATH,
+                        "\"commands\": [\"quill\"], \"frontDoor\": \"quill-proxy\", \"requires\": [\"quill-notes\"], "
+                        "\"libraries\": [\"runtime\", \"quill-library\"], \"pages\": \"quill-pages\"");
+    list_native_manifest(base, "ink-loader", "1.0.0", "Ink", "\"commands\": [\"ink\"]");
+    write_catalog(base);
+}
+
+/** The same, with a plugin Quill's host requires listed nowhere, so that the host is refused and the rest installed. */
+static void prepare_refused_host(install_base *base) {
+    prepare_native_hosts(base);
+    cJSON_DeleteItemFromObjectCaseSensitive(base->items, "quill-notes");
+    write_catalog(base);
+}
+
+/**
+ * What the test prepares and asks for: the ecosystem, or with the word native a chosen native host and its command. A
+ * repeat that is refused a host again completes nothing, since a set in use by then stays as it is.
+ */
+typedef struct asked_case {
+    void (*prepare)(install_base *base);
+    size_t default_count;
+    size_t requested_count;
+    size_t approved_count;
+    size_t chosen_count;
+    size_t offered_count;
+    size_t unavailable_count;
+    int is_repeatable;
+} asked_case;
+
+static const char *const APPROVED_COMMANDS[1] = {"quill"};
+static const char *const CHOSEN_HOSTS[1] = {"quill-loader"};
+static const asked_case ECOSYSTEM_CASE = {prepare_ecosystem, 2, 1, 0, 0, 0, 0, 1};
+static const asked_case NATIVE_CASE = {prepare_native_hosts, 0, 0, 1, 1, 1, 0, 1};
+static const asked_case REFUSED_CASE = {prepare_refused_host, 0, 0, 1, 1, 1, 1, 0};
+static const asked_case *asked = &ECOSYSTEM_CASE;
 
 /** Empties every place an install writes, keeping the catalog and PATH, so each attempt starts as the first did. */
 static void fresh_places(const install_base *base) {
@@ -94,10 +147,15 @@ static spisor_status install_from(const install_base *base, const char *index_na
     argument.environment = environment;
     argument.environment_count = 4;
     argument.defaults = DEFAULT_PLUGINS;
-    argument.default_count = 2;
+    argument.default_count = asked->default_count;
     argument.requested = REQUESTED_PLUGINS;
-    argument.requested_count = 1;
-    spisor_status status = install->ecosystem(install->context, &argument, &answer, &refusal);
+    argument.requested_count = asked->requested_count;
+    argument.approved_commands = APPROVED_COMMANDS;
+    argument.approved_command_count = asked->approved_count;
+    runtime_install_host_choice hosts = {CHOSEN_HOSTS, asked->chosen_count, NULL, 0};
+    spisor_status status = runtime_install_ecosystem_with_hosts(&argument, &hosts, &answer, &refusal);
+    CHECK(hosts.offered_count == (status == SPISOR_OK ? asked->offered_count : 0));
+    CHECK(status != SPISOR_OK || answer.unavailable_count == asked->unavailable_count);
     status = empty_unless_answered(status, &answer, sizeof answer);
     snprintf(refused_detail, sizeof refused_detail, "%s", refusal.detail == NULL ? "" : refusal.detail);
     install->release_ecosystem_answer(install->context, &answer);
@@ -190,8 +248,8 @@ static void add_file(cJSON *snapshot, const char *path, const char *relative) {
 
 static void add_tree(cJSON *snapshot, const char *root, const char *relative) {
     char *directory = relative[0] == 0 ? runtime_joined(root, ".") : runtime_joined(root, relative);
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(directory, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
         char child[1024];
         snprintf(child, sizeof child, "%s%s%s", relative, relative[0] == 0 ? "" : "/", listing.entries[index].name);
@@ -204,7 +262,7 @@ static void add_tree(cJSON *snapshot, const char *root, const char *relative) {
             spisor_memory_release(path);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(directory);
 }
 
@@ -301,7 +359,7 @@ static int fails_as_promised(const install_base *base, const cJSON *clean, uint6
     int kept = fail_once(base, attempt, &status);
     if (kept && status == SPISOR_OK) {
         kept = matches_clean(base, clean, "ecosystem's OK answer", attempt);
-    } else if (kept && attempt % REPEAT_EVERY == 0) {
+    } else if (kept && asked->is_repeatable && attempt % REPEAT_EVERY == 0) {
         kept = repeats_cleanly(base, clean, attempt);
     }
     return kept;
@@ -310,7 +368,7 @@ static int fails_as_promised(const install_base *base, const cJSON *clean, uint6
 /** Fails the ecosystem install allocation by allocation, between first and last when given. */
 static void every_ecosystem_failure_in_mode(uint64_t first, uint64_t last) {
     install_base base;
-    prepare_ecosystem(&base);
+    asked->prepare(&base);
     uint64_t allocations = 0;
     cJSON *clean = clean_install(&base, &allocations);
     if (last == 0 || last > allocations) {
@@ -391,13 +449,192 @@ static void every_refused_ecosystem_failure(void) {
     }
 }
 
+/**
+ * What a finisher needs beside the places: an environment, in which the native host's program answers that it is
+ * registered, and what the host itself asks for. All of it is made before a failure is armed.
+ */
+typedef struct finish_request {
+    install_base base;
+    cJSON *places;
+    cJSON *environment;
+    cJSON *identity;
+    cJSON *provenance;
+    char *root;
+} finish_request;
+
+static void prepare_request(finish_request *request) {
+    install_base *base = &request->base;
+    char *home = runtime_joined(base->user, "quill");
+    request->places = places_of(base);
+    request->environment = environment_of(base);
+    cJSON_AddStringToObject(request->environment, "SPISOR_HOME", base->portable);
+    cJSON_AddStringToObject(request->environment, "SPISOR_STATE", base->state);
+    cJSON_AddStringToObject(request->environment, "SPISOR_CACHE", base->cache);
+    cJSON_AddStringToObject(request->environment, "PROBE_ANSWER", "{\"commands\": [], \"refusedCommands\": []}");
+    request->identity = parsed("{\"id\": \"quill-loader\", \"kind\": \"host\", \"version\": \"1.0.0\", "
+                               "\"requiresCommand\": false, \"commands\": []}");
+    cJSON_AddStringToObject(request->identity, "home", home);
+    request->provenance = parsed("{\"method\": \"catalog\", \"version\": \"1.0.0\", \"os\": \"fixture\", "
+                                 "\"architecture\": \"fixture\", \"installedAt\": \"2026-12-26T10:00:00Z\"}");
+    cJSON_AddStringToObject(request->provenance, "location", home);
+    request->root = runtime_joined(base->state, "entries/quill-loader");
+    CHECK(spisor_make_directories(request->root) == SPISOR_OK);
+    spisor_memory_release(home);
+}
+
+static void release_request(finish_request *request) {
+    spisor_memory_release(request->root);
+    cJSON_Delete(request->provenance);
+    cJSON_Delete(request->identity);
+    cJSON_Delete(request->environment);
+    cJSON_Delete(request->places);
+    finish_install_base(&request->base);
+}
+
+/** The set in use as an install leaves it that was stopped right after its switch. */
+static void stop_after_the_switch(const finish_request *request) {
+    cJSON *set = recorded_set(request->base.cache);
+    cJSON_DeleteItemFromObjectCaseSensitive(set, "unfinished");
+    cJSON *unfinished = cJSON_AddObjectToObject(set, "unfinished");
+    cJSON_AddItemToObject(unfinished, "sources", local_sources(&request->base));
+    cJSON_AddItemToObject(unfinished, "enable", parsed("[\"quill-notes\"]"));
+    cJSON_AddTrueToObject(unfinished, "ownHost");
+    cJSON_AddItemToObject(unfinished, "applications", cJSON_CreateArray());
+    cJSON_AddItemToObject(unfinished, "nativeHosts", parsed("[{\"id\": \"quill-loader\"}]"));
+    cJSON_AddItemToObject(unfinished, "approvedCommands", parsed("[\"quill\"]"));
+    write_recorded_set(request->base.cache, set);
+    cJSON_Delete(set);
+}
+
+static int has_row(const finish_request *request) {
+    cJSON *set = recorded_set(request->base.cache);
+    int has_one = value_at(set, "unfinished/nativeHosts") != NULL;
+    cJSON_Delete(set);
+    return has_one;
+}
+
+/** The status of a call that answers 1, or 0 with a refusal, which is freed, or without one for memory. */
+static spisor_status status_of(int is_done, cJSON *refusal) {
+    int is_refused = refusal != NULL;
+    if (is_refused) {
+        fprintf(stderr, "refused: %s\n", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message")));
+    }
+    cJSON_Delete(refusal);
+    return is_done ? SPISOR_OK : is_refused ? SPISOR_REFUSED : SPISOR_OUT_OF_MEMORY;
+}
+
+static spisor_status finish_everything(const finish_request *request) {
+    cJSON *refusal = NULL;
+    int is_done = runtime_finish_install(request->places, request->environment, RUNTIME_FINISH_EVERYTHING, NULL, &refusal);
+    return status_of(is_done, refusal);
+}
+
+/** What a native host does for itself: its registration, then its entry, which ends it. */
+static spisor_status register_itself(const finish_request *request) {
+    runtime_hosts_registration_request registration = {.state = request->base.state,
+                                                       .identity = request->identity,
+                                                       .provenance = request->provenance,
+                                                       .environment = request->environment};
+    cJSON *refusal = NULL;
+    cJSON *registered = runtime_hosts_register_native(&registration, request->base.portable, request->base.cache,
+                                                      &refusal);
+    int is_registered = registered != NULL;
+    cJSON_Delete(registered);
+    if (!is_registered) {
+        return status_of(0, refusal);
+    }
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    runtime_change folder = SPISOR_INIT(runtime_change);
+    const runtime_settled_change settled = {&folder};
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    runtime_changes_settle_answer answer;
+    spisor_refusal refused = SPISOR_INIT(spisor_refusal);
+    start_empty(&answer, sizeof answer);
+    folder.kind = RUNTIME_CHANGE_KIND_DIRECTORY;
+    folder.path = request->root;
+    argument.state = request->base.state;
+    argument.cache = request->base.cache;
+    argument.host = "quill-loader";
+    argument.version = "1.0.0";
+    argument.root = request->root;
+    argument.changes = &settled;
+    argument.change_count = 1;
+    spisor_status status = changes->settle(changes->context, &argument, &answer, &refused);
+    status = empty_unless_answered(status, &answer, sizeof answer);
+    changes->release_settle_answer(changes->context, &answer);
+    changes->release_refusal(changes->context, &refused);
+    return status;
+}
+
+typedef spisor_status (*finisher)(const finish_request *request);
+
+/** Whether run with allocation attempt failing answers as it has to, and a finish after it leaves no row. */
+static int finishes_as_promised(const finish_request *request, finisher run, const char *label, uint64_t attempt) {
+    stop_after_the_switch(request);
+    int64_t baseline = spisor_memory_live_blocks();
+    fail_allocation(failure_mode, attempt);
+    spisor_status status = run(request);
+    spisor_memory_fail_at(0);
+    int64_t left = spisor_memory_live_blocks() - baseline;
+    int is_right = left == 0 && (status == SPISOR_OUT_OF_MEMORY || (status == SPISOR_OK && !has_row(request)));
+    is_right = is_right && run(request) == SPISOR_OK && !has_row(request);
+    if (!is_right) {
+        fprintf(stderr, "%s: failing allocation %llu answered %d, left %lld blocks live or a row the next leaves\n",
+                label, (unsigned long long)attempt, (int)status, (long long)left);
+    }
+    return is_right;
+}
+
+static void every_failure_of(const finish_request *request, finisher run, const char *label) {
+    for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        stop_after_the_switch(request);
+        spisor_memory_fail_at(0);
+        CHECK(run(request) == SPISOR_OK && !has_row(request));
+        uint64_t allocations = spisor_memory_attempts();
+        for (uint64_t attempt = 1; attempt <= allocations; attempt++) {
+            if (!finishes_as_promised(request, run, label, attempt)) {
+                check_failures++;
+                break;
+            }
+        }
+        printf("%s%s: %llu allocations checked\n", label, allocation_failure_mode_name(failure_mode),
+               (unsigned long long)allocations);
+    }
+}
+
+static void every_finish_failure(void) {
+    finish_request request;
+    memset(&request, 0, sizeof request);
+    asked = &NATIVE_CASE;
+    prepare_native_hosts(&request.base);
+    fresh_places(&request.base);
+    CHECK(install_ecosystem(&request.base) == SPISOR_OK);
+    prepare_request(&request);
+    every_failure_of(&request, register_itself, "a native host that registers itself");
+    every_failure_of(&request, finish_everything, "a command that finishes everything");
+    release_request(&request);
+}
+
 int main(int argc, char **argv) {
     spisor_json_use_library_allocator();
+    if (argc > 1 && strcmp(argv[1], "native") == 0) {
+        asked = &NATIVE_CASE;
+        argc--;
+        argv++;
+    }
+    if (argc > 1 && strcmp(argv[1], "finish") == 0) {
+        every_finish_failure();
+        return check_summary("out_of_memory_ecosystem_test");
+    }
     uint64_t first = argc > 1 ? strtoull(argv[1], NULL, 10) : 1;
     uint64_t last = argc > 2 ? strtoull(argv[2], NULL, 10) : 0;
-    if (argc <= 1) {
+    if (argc <= 1 && asked == &ECOSYSTEM_CASE) {
         every_refused_ecosystem_failure();
     }
     every_ecosystem_failure(first == 0 ? 1 : first, last);
+    if (asked == &NATIVE_CASE) {
+        asked = &REFUSED_CASE;
+        every_ecosystem_failure(first == 0 ? 1 : first, last);
+    }
     return check_summary("out_of_memory_ecosystem_test");
 }

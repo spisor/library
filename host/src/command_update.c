@@ -9,6 +9,7 @@
 #include "host_advice.h"
 #include "host_context.h"
 #include "host_definition.h"
+#include "host_notes.h"
 #include "host_output.h"
 #include "install_hosts.h"
 #include "install_run.h"
@@ -43,7 +44,7 @@ static int has_set(const host_context *context) {
 static int install_listed(const host_context *context, cJSON **report, cJSON **refusal) {
     cJSON *sources = recorded_sources(context, refusal);
     host_ecosystem_call call = {context->portable, context->state, context->cache, context->environment, sources,
-                                NULL, NULL, NULL};
+                                NULL, NULL, NULL, NULL};
     int is_listed = cJSON_GetArraySize(sources) > 0;
     if (sources != NULL && !is_listed && !has_set(context)) {
         const char *parts[1] = {"nothing says what is installed, and no catalog is recorded to install it from"};
@@ -52,6 +53,7 @@ static int install_listed(const host_context *context, cJSON **report, cJSON **r
         return 0;
     }
     *report = is_listed ? host_install_ecosystem(&call, refusal) : NULL;
+    cJSON_DeleteItemFromObjectCaseSensitive(*report, "offeredHosts");
     int installed = sources != NULL && (!is_listed || *report != NULL);
     cJSON_Delete(sources);
     return installed;
@@ -83,6 +85,7 @@ static int update_everything(const host_context *context) {
         cJSON_Delete(report);
         return cli_refuse(refusal);
     }
+    host_say_notes(cJSON_GetObjectItemCaseSensitive(report, "loaders"));
     int refused = is_refusing(summary, "refused") || is_refusing(report, "unavailable");
     if (report != NULL) {
         cJSON_AddItemToObject(summary, "install", report);

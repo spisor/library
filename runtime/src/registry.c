@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "hosts_lock.h"
 #include "json_service.h"
@@ -415,6 +416,15 @@ static int add_copy(cJSON *target, const cJSON *source, const char *member) {
     return copy != NULL;
 }
 
+int runtime_registry_copy_host_facts(cJSON *target, const cJSON *source) {
+    static const char *const FACTS[] = {"label", "closing", "frontDoor", "requires", "servesInside"};
+    int copied = 1;
+    for (size_t index = 0; index < sizeof FACTS / sizeof FACTS[0]; index++) {
+        copied = copied && add_copy(target, source, FACTS[index]);
+    }
+    return copied;
+}
+
 static int add_stored_list(cJSON *target, const cJSON *stored, const char *member) {
     cJSON *list = cJSON_GetObjectItemCaseSensitive(stored, member) != NULL
                       ? cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(stored, member), 1)
@@ -448,6 +458,7 @@ static cJSON *merged_registration(const cJSON *given, const cJSON *stored, int k
                    add_copy(merged, given, "version") && add_copy(merged, given, "home") &&
                    add_copy(merged, given, "application") && add_copy(merged, provenance, "provenance") &&
                    add_copy(merged, given, "requiresCommand") && add_copy(merged, given, "start") &&
+                   runtime_registry_copy_host_facts(merged, given) &&
                    add_stored_list(merged, stored, "commands") &&
                    add_stored_list(merged, stored, "changes") && add_copy(merged, stored, "nextSequence");
     if (!complete) {
@@ -491,7 +502,7 @@ static cJSON *register_locked(const registry_request *request, const cJSON *give
 }
 
 static cJSON *register_with(const registry_request *request, const cJSON *given, int keep_stored_provenance,
-                            cJSON **refusal) {
+                            const runtime_lock_condition *condition, cJSON **refusal) {
     const char *defect = registration_defect(given);
     if (defect != NULL) {
         return refuse_registration(defect, refusal);
@@ -501,7 +512,9 @@ static cJSON *register_with(const registry_request *request, const cJSON *given,
     if (locked != SPISOR_OK) {
         return locked == SPISOR_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unlocked(request->state, refusal);
     }
-    cJSON *answer = register_locked(request, given, keep_stored_provenance, refusal);
+    cJSON *answer = runtime_is_condition_met(condition, refusal)
+                        ? register_locked(request, given, keep_stored_provenance, refusal)
+                        : NULL;
     spisor_unlock(guard);
     return answer;
 }
@@ -550,7 +563,7 @@ static cJSON *listed_host(cJSON *registration) {
     return entry;
 }
 
-static int is_registration_file(const runtime_directory_entry *entry) {
+static int is_registration_file(const spisor_directory_entry *entry) {
     size_t length = strlen(entry->name);
     return !entry->is_directory && length > REGISTRATION_SUFFIX_LENGTH &&
            strcmp(entry->name + length - REGISTRATION_SUFFIX_LENGTH, REGISTRATION_SUFFIX) == 0;
@@ -594,7 +607,7 @@ static int list_one(const registry_request *request, const char *id, cJSON *host
     return loaded != RUNTIME_REGISTRY_OUT_OF_MEMORY;
 }
 
-static int list_each(const registry_request *request, const runtime_directory_listing *listing, cJSON *hosts,
+static int list_each(const registry_request *request, const spisor_directory_listing *listing, cJSON *hosts,
                      cJSON *unreadable) {
     int complete = 1;
     for (size_t index = 0; complete && index < listing->count; index++) {
@@ -615,11 +628,11 @@ static cJSON *refuse_unlistable(const char *state, cJSON **refusal) {
 
 static cJSON *list_hosts(const registry_request *request, cJSON **refusal) {
     char *directory = runtime_joined(request->state, "hosts");
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     if (directory == NULL) {
         return out_of_memory(refusal);
     }
-    spisor_status listed = runtime_list_directory(directory, &listing);
+    spisor_status listed = spisor_list_directory(directory, &listing);
     spisor_memory_release(directory);
     if (listed != SPISOR_OK) {
         return listed == SPISOR_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unlistable(request->state, refusal);
@@ -628,7 +641,7 @@ static cJSON *list_hosts(const registry_request *request, cJSON **refusal) {
     cJSON *hosts = result == NULL ? NULL : cJSON_AddArrayToObject(result, "hosts");
     cJSON *unreadable = hosts == NULL ? NULL : cJSON_AddArrayToObject(result, "unreadable");
     int complete = unreadable != NULL && list_each(request, &listing, hosts, unreadable);
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     if (!complete) {
         cJSON_Delete(result);
         result = NULL;
@@ -751,12 +764,27 @@ static int open_request(const char *state, const char *cache, int needs_cache, r
 
 cJSON *runtime_registry_register(const char *state, const cJSON *registration, cJSON **refusal) {
     registry_request request;
-    return open_request(state, NULL, 0, &request, refusal) ? register_with(&request, registration, 0, refusal) : NULL;
+    return open_request(state, NULL, 0, &request, refusal)
+               ? register_with(&request, registration, 0, NULL, refusal)
+               : NULL;
 }
 
-cJSON *runtime_registry_register_first_provenance(const char *state, const cJSON *registration, cJSON **refusal) {
+cJSON *runtime_registry_register_first_provenance(const char *state, const cJSON *registration,
+                                                  const runtime_lock_condition *condition, cJSON **refusal) {
     registry_request request;
-    return open_request(state, NULL, 0, &request, refusal) ? register_with(&request, registration, 1, refusal) : NULL;
+    return open_request(state, NULL, 0, &request, refusal)
+               ? register_with(&request, registration, 1, condition, refusal)
+               : NULL;
+}
+
+cJSON *runtime_registry_register_first_provenance_held(const char *state, const cJSON *registration,
+                                                       cJSON **refusal) {
+    registry_request request;
+    const char *defect = runtime_registration_defect(registration);
+    if (!open_request(state, NULL, 0, &request, refusal)) {
+        return NULL;
+    }
+    return defect != NULL ? refuse_registration(defect, refusal) : register_locked(&request, registration, 1, refusal);
 }
 
 int runtime_registry_get(const char *state, const char *id, cJSON **registration, cJSON **refusal) {

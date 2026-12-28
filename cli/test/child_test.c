@@ -18,9 +18,11 @@
 
 #include "check.h"
 #include "cli/child.h"
+#include "cli/quiet_run.h"
 
 /** Far past what a child that ends at once takes, on any machine. */
 #define LONGEST_WAIT_SECONDS 60
+#define HOLDS_BACK "holds-back"
 
 static int ends_after_a_look = 0;
 static atomic_int is_collected = 0;
@@ -140,6 +142,7 @@ static void a_terminate_another_thread_takes_never_goes_to_a_collected_child(voi
     CHECK(pipe(told) == 0);
     CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
     is_collected = 0;
+    signals_after_collection = 0;
     waits_for_collection = 1;
     int exit_code = run_child("exec sleep 0.3", &watch);
     CHECK(exit_code == 0 || exit_code == 128 + SIGTERM);
@@ -175,6 +178,76 @@ static void a_child_s_end_is_seen_though_its_caller_holds_the_signal_back(void) 
     CHECK(sigismember(&after, SIGCHLD) == 1);
 }
 
+/** The exit code of script, run by cli_run_quietly. */
+static int run_quietly(const char *script) {
+    cJSON *arguments = cJSON_CreateArray();
+    cJSON *refusal = NULL;
+    cli_quiet_answer answer;
+    cJSON_AddItemToArray(arguments, cJSON_CreateString("-c"));
+    cJSON_AddItemToArray(arguments, cJSON_CreateString(script));
+    cli_quiet_run run = {
+        .executable = "/bin/sh", .arguments = arguments, .timeout_milliseconds = 10000, .most_bytes = 100};
+    CHECK(cli_run_quietly(&run, &answer, &refusal));
+    int exit_code = answer.exit_code;
+    cli_free_quiet_answer(&answer);
+    cJSON_Delete(refusal);
+    cJSON_Delete(arguments);
+    return exit_code;
+}
+
+/** The signal that ended script, run in the place of a process that holds back what this thread does; 0 for none. */
+static int run_in_place(const char *script) {
+    int status = 0;
+    pid_t child = fork();
+    if (child == 0) {
+        cJSON *arguments = cJSON_CreateArray();
+        cJSON_AddItemToArray(arguments, cJSON_CreateString("-c"));
+        cJSON_AddItemToArray(arguments, cJSON_CreateString(script));
+        cJSON_Delete(cli_replace_process("/bin/sh", arguments, NULL));
+        _exit(127);
+    }
+    CHECK(child > 0 && waitpid(child, &status, 0) == child);
+    return WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+}
+
+/** From a thread that takes no signal, as runtime_thread_start_beside_signals starts one. */
+static void a_child_of_a_thread_that_takes_no_signal_ends_on_a_terminate(void) {
+    static const char *const ENDS_ITSELF = "kill -TERM $$; exit 3";
+    sigset_t every;
+    sigset_t before;
+    sigfillset(&every);
+    pthread_sigmask(SIG_BLOCK, &every, &before);
+    CHECK(run_child(ENDS_ITSELF, NULL) == 128 + SIGTERM);
+    CHECK(run_quietly(ENDS_ITSELF) == 128 + SIGTERM);
+    CHECK(run_in_place(ENDS_ITSELF) == SIGTERM);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+}
+
+/** In this test, started again by a process that holds SIGUSR1 back, which an exec leaves held back. */
+static void a_child_holds_back_what_its_program_was_started_to_hold_back(void) {
+    static const char *const SIGNALS_ITSELF = "kill -USR1 $$; exit 3";
+    sigset_t none;
+    sigemptyset(&none);
+    pthread_sigmask(SIG_SETMASK, &none, NULL);
+    CHECK(run_child(SIGNALS_ITSELF, NULL) == 3);
+    CHECK(run_quietly(SIGNALS_ITSELF) == 3);
+}
+
+static void start_holding_back(const char *program) {
+    int status = 0;
+    pid_t child = fork();
+    if (child == 0) {
+        sigset_t held;
+        sigemptyset(&held);
+        sigaddset(&held, SIGUSR1);
+        pthread_sigmask(SIG_BLOCK, &held, NULL);
+        execl(program, program, HOLDS_BACK, (char *)NULL);
+        _exit(127);
+    }
+    CHECK(child > 0 && waitpid(child, &status, 0) == child);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 static int is_asked(const char *only, const char *name) {
     return only == NULL || strcmp(only, name) == 0;
 }
@@ -183,6 +256,14 @@ int main(int count, char **arguments) {
     const char *only = count > 1 ? arguments[1] : NULL;
     signal(SIGALRM, say_nobody_woke_the_wait);
     alarm(LONGEST_WAIT_SECONDS);
+    if (only != NULL && strcmp(only, HOLDS_BACK) == 0) {
+        a_child_holds_back_what_its_program_was_started_to_hold_back();
+        return check_summary("cli_child_test, holding back");
+    }
+    if (is_asked(only, "mask")) {
+        a_child_of_a_thread_that_takes_no_signal_ends_on_a_terminate();
+        start_holding_back(arguments[0]);
+    }
     if (is_asked(only, "taken")) {
         a_child_s_end_is_seen_though_another_thread_takes_its_signal();
     }

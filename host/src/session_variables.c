@@ -13,7 +13,7 @@
 #include "paths.h"
 #include "session_compaction.h"
 #include "spisor/allocation.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 #define SETTING_RECORD "variables"
 
@@ -69,7 +69,7 @@ static int warn_first(cJSON *warnings, const char *const *parts, size_t count) {
 }
 
 static int is_set(const cJSON *environment, const char *name) {
-    return runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
+    return spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
 }
 
 static int add_unless_set(cJSON *environment, const char *name, const char *value) {
@@ -87,7 +87,7 @@ static int add_beside_models(cJSON *environment, const cJSON *variables) {
 }
 
 double host_token_count(const cJSON *environment, const char *name) {
-    const char *value = runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    const char *value = spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
     size_t digits = value == NULL ? 0 : strspn(value, "0123456789");
     if (digits == 0) {
         return 0;

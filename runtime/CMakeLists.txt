@@ -1,12 +1,12 @@
 set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c src/remembered_settings.c src/log.c src/places.c src/user_home.c
     src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/change_kinds.c src/path_comparison.c src/same_place.c
-    src/changes.c
+    src/changes.c src/entry_places.c src/abandoned_writes.c src/kept_beside.c src/process_alive.c
     src/hosts_lock.c src/install.c src/json_span.c src/json_style.c src/json_edit.c src/json_key_change.c
     src/sha256_file.c src/file_stream.c src/identity_id.c src/install_warnings.c src/import_name.c src/json_service.c src/catalog_answer.c src/marketplace_check.c
     src/definition_support.c src/answer_storage.c src/paths_definition.c src/places_definition.c
     src/secrets_definition.c src/config_conversion.c src/setting_value.c src/config_definition.c src/settings_definition.c
     src/log_definition.c src/registry_definition.c src/catalog_time.c src/file_times.c src/thread.c src/atomic.c
-    src/process_environment.c src/action_declaration.c src/action_inputs.c src/held_secrets.c src/secret_pipe.c src/scope_manifest.c src/random_value.c
+    src/action_declaration.c src/action_inputs.c src/held_secrets.c src/secret_pipe.c src/scope_manifest.c src/random_value.c
     src/network_entry.c src/url_fault.c src/access_note.c src/text_append.c src/kept_format.c)
 if(WIN32)
     set(runtime_random_libraries Bcrypt)
@@ -37,7 +37,8 @@ target_compile_definitions(runtime_objects_config_test_hooks PRIVATE SPISOR_CONF
 spisor_strict_warnings(runtime_objects_config_test_hooks)
 set_target_properties(runtime_objects_config_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_change_reversal_sources src/change_reversal.c src/changes_definition.c)
+set(runtime_change_reversal_sources src/change_reversal.c src/changes_definition.c src/changes_settle.c
+    src/entry_leftovers.c)
 add_library(runtime_change_reversal OBJECT ${runtime_change_reversal_sources})
 target_link_libraries(runtime_change_reversal PUBLIC runtime_objects)
 target_include_directories(runtime_change_reversal PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -89,8 +90,7 @@ elseif(APPLE)
     set(runtime_secret_store_libraries "-framework Security" "-framework CoreFoundation")
 else()
     set(runtime_secret_store_source src/secret_linux.c)
-    find_package(Threads REQUIRED)
-    set(runtime_secret_store_libraries ${CMAKE_DL_LIBS} Threads::Threads)
+    set(runtime_secret_store_libraries ${CMAKE_DL_LIBS})
 endif()
 add_library(runtime_secret_store OBJECT ${runtime_secret_store_source})
 target_include_directories(runtime_secret_store PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
@@ -190,14 +190,13 @@ target_compile_definitions(runtime_catalog_refresh_test_hooks PRIVATE SPISOR_CAT
 spisor_strict_warnings(runtime_catalog_refresh_test_hooks)
 set_target_properties(runtime_catalog_refresh_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.c
+set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/native_host.c src/unfinished.c src/boot_hint.c
     src/boot_restore.c src/boot_stub.c src/cache.c src/cache_damaged.c
     src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
     src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c
     src/cache_store.c src/cache_sweep.c
     src/host_advice.c src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c
-    src/process_alive.c
-    src/run_records.c src/kept_file.c src/record_head.c src/run_result.c src/runnable.c
+    src/run_records.c src/run_stamper.c src/kept_file.c src/record_head.c src/run_result.c src/runnable.c
     src/alive_stamp.c src/definition_host_target.c)
 add_library(runtime_cache OBJECT ${runtime_cache_sources})
 target_link_libraries(runtime_cache PUBLIC runtime_objects)
@@ -235,9 +234,10 @@ target_include_directories(runtime_processes PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_processes PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_processes)
 
-set(runtime_hosts_sources src/application_home.c src/application_provenance.c src/followed_entry.c
+set(runtime_hosts_sources src/application_home.c src/application_provenance.c
     src/hosts_register.c src/hosts_remove.c src/lists.c src/loader_installed.c
-    src/loader_definition.c src/loader_standard.c src/loader_application_facts.c src/entry_template.c src/on_path.c
+    src/overtaken_commands.c
+    src/loader_definition.c src/loader_standard.c src/loader_application_facts.c src/entry_template.c src/detect_definition.c
     src/lists_definition.c)
 add_library(runtime_hosts OBJECT ${runtime_hosts_sources})
 target_link_libraries(runtime_hosts PUBLIC runtime_objects)
@@ -269,13 +269,11 @@ set_target_properties(runtime_ui PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIB
 spisor_strict_warnings(runtime_ui)
 
 set(runtime_install_sources src/boot_place.c src/install_application.c src/install_applications.c
-    src/entry_leftovers.c src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/library_form.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
-    src/install_draft.c src/install_finish.c src/install_in_use.c src/install_references.c
+    src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/library_form.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
+    src/install_draft.c src/install_finish.c src/install_in_use.c src/install_native_hosts.c src/install_references.c
+    src/install_required.c src/install_register_native.c src/native_answer.c src/host_plugins.c src/hosts_native.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c
-    src/action_cancel.c src/process_run.c src/utf8_text.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
-if(NOT WIN32)
-    list(APPEND runtime_install_sources src/group_watcher.c)
-endif()
+    src/action_cancel.c src/process_run.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
 add_library(runtime_install OBJECT ${runtime_install_sources})
 target_link_libraries(runtime_install PUBLIC runtime_objects)
 target_include_directories(runtime_install PRIVATE ${PROJECT_SOURCE_DIR}/src)

@@ -14,7 +14,7 @@
 #include "refusal_json.h"
 #include "text_builder.h"
 #include "file_stream.h"
-#include "user_home.h"
+#include "environment_names.h"
 #include "node_json_file.h"
 #include "paths.h"
 #include "sha256_file.h"
@@ -74,8 +74,8 @@ static cJSON *recorded_hashes(const char *path, int *out_of_memory) {
 }
 
 int runtime_cache_is_marker_key(const char *key) {
-    return runtime_equal_ignoring_ascii_case(key, RUNTIME_INSTALL_MARKER) ||
-           runtime_equal_ignoring_ascii_case(key, RUNTIME_BOOTED_MARKER);
+    return spisor_equal_ignoring_ascii_case(key, RUNTIME_INSTALL_MARKER) ||
+           spisor_equal_ignoring_ascii_case(key, RUNTIME_BOOTED_MARKER);
 }
 
 static cJSON *hashes_named_by(const char *directory, const char *marker, int *out_of_memory) {

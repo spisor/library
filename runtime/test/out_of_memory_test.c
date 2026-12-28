@@ -22,6 +22,7 @@
 #include "spisor/json_allocation.h"
 #include "runtime/cache.h"
 #include "runtime/catalog.h"
+#include "changes.h"
 #include "runtime/changes.h"
 #include "runtime/commands.h"
 #include "runtime/config.h"
@@ -41,6 +42,7 @@
 #include "catalog_hooks.h"
 #include "catalog_path.h"
 #include "catalog_state.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "fake_forge.h"
 #include "host_references.h"
@@ -483,8 +485,8 @@ static spisor_status fetch_a_file(void) {
 
 /** Whether no file stands anywhere under directory, which need not exist. */
 static int holds_no_file(const char *directory) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(directory, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(directory, &listing) != SPISOR_OK) {
         return 1;
     }
     int none = 1;
@@ -493,7 +495,7 @@ static int holds_no_file(const char *directory) {
         snprintf(path, sizeof path, "%s/%s", directory, listing.entries[index].name);
         none = listing.entries[index].is_directory && holds_no_file(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return none;
 }
 
@@ -606,6 +608,314 @@ static spisor_status reverse_a_change(void) {
     changes->release_reverse_answer(changes->context, &answer);
     changes->release_refusal(changes->context, &refusal);
     return status;
+}
+
+#define ENTRY_HOST "changer"
+
+static void entry_path(char *path, size_t capacity, const char *relative) {
+    snprintf(path, capacity, "%s/entries/" ENTRY_HOST "/%s", place.state, relative);
+}
+
+static void record_an_entry_file(const char *relative) {
+    char path[1300];
+    entry_path(path, sizeof path, relative);
+    cJSON *change = cJSON_CreateObject();
+    cJSON_AddStringToObject(change, "kind", "file");
+    cJSON_AddStringToObject(change, "path", path);
+    cJSON_AddStringToObject(change, "content", "of the version before");
+    CHECK(runtime_changes_apply(place.state, ENTRY_HOST, change).answer == RUNTIME_CHANGES_RECORDED);
+    cJSON_Delete(change);
+}
+
+/** An entry of a version before: a file the next one rewrites, one it no longer has, and one the user changed since. */
+static void an_earlier_entry(void) {
+    char folder[1300];
+    entry_path(folder, sizeof folder, "");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    record_an_entry_file("kept.txt");
+    record_an_entry_file("gone.txt");
+    record_an_entry_file("mine.txt");
+    write_text(folder, "mine.txt", "of the user");
+}
+
+static spisor_status settle_an_entry(void) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    char root[1300];
+    char kept[1300];
+    char added[1300];
+    runtime_change files[2] = {SPISOR_INIT(runtime_change), SPISOR_INIT(runtime_change)};
+    const runtime_settled_change settled[2] = {{&files[0]}, {&files[1]}};
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    runtime_changes_settle_answer answer;
+    start_empty(&answer, sizeof answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(root, sizeof root, "");
+    entry_path(kept, sizeof kept, "kept.txt");
+    entry_path(added, sizeof added, "added.txt");
+    files[0].kind = files[1].kind = RUNTIME_CHANGE_KIND_FILE;
+    files[0].path = kept;
+    files[1].path = added;
+    files[0].content = files[1].content = "of this version";
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.root = root;
+    argument.changes = settled;
+    argument.change_count = 2;
+    spisor_status status = changes->settle(changes->context, &argument, &answer, &refusal);
+    if (status == SPISOR_OK && answer.left_count != 1) {
+        status = SPISOR_REFUSED;
+    }
+    status = empty_unless_answered(status, &answer, sizeof answer);
+    changes->release_settle_answer(changes->context, &answer);
+    changes->release_refusal(changes->context, &refusal);
+    return status;
+}
+
+static int entry_file_is(const char *relative, const char *content) {
+    char path[1300];
+    size_t length = 0;
+    entry_path(path, sizeof path, relative);
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    int is_same = bytes == NULL ? content == NULL
+                                : content != NULL && length == strlen(content) && memcmp(bytes, content, length) == 0;
+    spisor_memory_release(bytes);
+    return is_same;
+}
+
+/** Whether a settle left the entry of the version before whole, or the new one, never a part of each. */
+static int settled_whole_or_not_at_all(void) {
+    int is_before = entry_file_is("kept.txt", "of the version before") && entry_file_is("added.txt", NULL) &&
+                    entry_file_is("gone.txt", "of the version before");
+    int is_after = entry_file_is("kept.txt", "of this version") && entry_file_is("added.txt", "of this version");
+    return (is_before || is_after) && entry_file_is("mine.txt", "of the user");
+}
+
+#define SET_FILE "set.json"
+
+static cJSON *member_change(const char *key) {
+    char path[1300];
+    entry_path(path, sizeof path, SET_FILE);
+    cJSON *change = cJSON_CreateObject();
+    cJSON_AddStringToObject(change, "kind", "json-key");
+    cJSON_AddStringToObject(change, "file", path);
+    cJSON_AddItemToArray(cJSON_AddArrayToObject(change, "key"), cJSON_CreateString(key));
+    cJSON_AddStringToObject(change, "value", "of the host");
+    return change;
+}
+
+/** An entry the user made theirs since: a file with other text, a member taken out, and one set by them alone. */
+static void a_changed_entry(void) {
+    char folder[1300];
+    entry_path(folder, sizeof folder, "");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    record_an_entry_file("edited.txt");
+    write_text(folder, "edited.txt", "of the user");
+    write_text(folder, SET_FILE, "{}");
+    cJSON *theme = member_change("theme");
+    CHECK(runtime_changes_apply(place.state, ENTRY_HOST, theme).answer == RUNTIME_CHANGES_RECORDED);
+    cJSON_Delete(theme);
+    write_text(folder, SET_FILE, "{\"editor\":\"of the user\"}");
+}
+
+/** Settles an entry that needs each way to keep what the user did: beside the file, set again, and in the record. */
+static spisor_status settle_a_changed_entry(void) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    static const char *const KEYS[2][1] = {{"theme"}, {"editor"}};
+    char root[1300];
+    char edited[1300];
+    char settings[1300];
+    spisor_value set;
+    runtime_change wanted[3] = {SPISOR_INIT(runtime_change), SPISOR_INIT(runtime_change), SPISOR_INIT(runtime_change)};
+    const runtime_settled_change settled[3] = {{&wanted[0]}, {&wanted[1]}, {&wanted[2]}};
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    runtime_changes_settle_answer answer;
+    start_empty(&answer, sizeof answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(root, sizeof root, "");
+    entry_path(edited, sizeof edited, "edited.txt");
+    entry_path(settings, sizeof settings, SET_FILE);
+    memset(&set, 0, sizeof set);
+    set.kind = SPISOR_VALUE_TEXT;
+    set.text = "of the host";
+    set.length = strlen(set.text);
+    wanted[0].kind = RUNTIME_CHANGE_KIND_FILE;
+    wanted[0].path = edited;
+    wanted[0].content = "of this version";
+    for (size_t index = 0; index < 2; index++) {
+        wanted[index + 1].kind = RUNTIME_CHANGE_KIND_JSON_KEY;
+        wanted[index + 1].file = settings;
+        wanted[index + 1].key = KEYS[index];
+        wanted[index + 1].key_count = 1;
+        wanted[index + 1].value = &set;
+    }
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.root = root;
+    argument.changes = settled;
+    argument.change_count = 3;
+    spisor_status status = changes->settle(changes->context, &argument, &answer, &refusal);
+    if (status == SPISOR_OK && answer.left_count != 2) {
+        status = SPISOR_REFUSED;
+    }
+    status = empty_unless_answered(status, &answer, sizeof answer);
+    changes->release_settle_answer(changes->context, &answer);
+    changes->release_refusal(changes->context, &refusal);
+    return status;
+}
+
+static void an_entry_over_a_broken_file(void) {
+    char folder[1300];
+    entry_path(folder, sizeof folder, "");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    write_text(folder, SET_FILE, "{\"theme\": ");
+}
+
+/** Settles an entry whose one change is refused, or looks at it; OK for a refusal whose fix names the file to repair. */
+static spisor_status refused_over_a_broken_file(int is_look) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    static const char *const KEY[1] = {"theme"};
+    char settings[1300];
+    spisor_value set = {.kind = SPISOR_VALUE_BOOLEAN, .boolean = 1};
+    runtime_change member = SPISOR_INIT(runtime_change);
+    const runtime_settled_change settled = {&member};
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    runtime_changes_settle_answer answer;
+    start_empty(&answer, sizeof answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(settings, sizeof settings, SET_FILE);
+    member.kind = RUNTIME_CHANGE_KIND_JSON_KEY;
+    member.file = settings;
+    member.key = KEY;
+    member.key_count = 1;
+    member.value = &set;
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.changes = &settled;
+    argument.change_count = 1;
+    spisor_status status = is_look ? changes->look(changes->context, &argument, &refusal)
+                                   : changes->settle(changes->context, &argument, &answer, &refusal);
+    int is_named = status == SPISOR_REFUSED && refusal.fix != NULL && strstr(refusal.fix, SET_FILE) != NULL;
+    status = empty_unless_answered(status, &answer, sizeof answer);
+    changes->release_settle_answer(changes->context, &answer);
+    changes->release_refusal(changes->context, &refusal);
+    return is_named ? SPISOR_OK : status;
+}
+
+static spisor_status settle_over_a_broken_file(void) {
+    return refused_over_a_broken_file(0);
+}
+
+static spisor_status look_over_a_broken_file(void) {
+    return refused_over_a_broken_file(1);
+}
+
+/** Looks at a folder, at two members of a file only the first of them makes, and at a copy of that file. */
+static spisor_status look_at_an_entry(void) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    static const char *const FIRST[1] = {"theme"};
+    static const char *const SECOND[1] = {"editor"};
+    char settings[1300];
+    char copied[1300];
+    char root[1300];
+    spisor_value set = {.kind = SPISOR_VALUE_BOOLEAN, .boolean = 1};
+    runtime_change folder = SPISOR_INIT(runtime_change);
+    runtime_change making = SPISOR_INIT(runtime_change);
+    runtime_change made = SPISOR_INIT(runtime_change);
+    runtime_change copy = SPISOR_INIT(runtime_change);
+    const runtime_settled_change looked[4] = {{&folder}, {&making}, {&made}, {&copy}};
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(root, sizeof root, "looked");
+    entry_path(settings, sizeof settings, "looked.json");
+    folder.kind = RUNTIME_CHANGE_KIND_DIRECTORY;
+    folder.path = root;
+    making.kind = made.kind = RUNTIME_CHANGE_KIND_JSON_KEY;
+    making.file = made.file = settings;
+    making.key = FIRST;
+    made.key = SECOND;
+    making.key_count = made.key_count = 1;
+    making.value = made.value = &set;
+    making.create = 1;
+    entry_path(copied, sizeof copied, "looked-copy.json");
+    copy.kind = RUNTIME_CHANGE_KIND_FILE;
+    copy.path = copied;
+    copy.source = settings;
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.root = root;
+    argument.changes = looked;
+    argument.change_count = 4;
+    spisor_status status = changes->look(changes->context, &argument, &refusal);
+    changes->release_refusal(changes->context, &refusal);
+    return status;
+}
+
+static int looked_and_wrote_nothing(void) {
+    return entry_file_is("looked.json", NULL);
+}
+
+static int left_the_broken_file(void) {
+    return entry_file_is(SET_FILE, "{\"theme\": ");
+}
+
+/** Whether a settle left the user's text where it was, or the new entry whole with that text beside it. */
+static int kept_what_the_user_wrote(void) {
+    int is_before = entry_file_is("edited.txt", "of the user") && entry_file_is("edited.txt.yours", NULL) &&
+                    entry_file_is(SET_FILE, "{\"editor\":\"of the user\"}");
+    int is_after = entry_file_is("edited.txt", "of this version") && entry_file_is("edited.txt.yours", "of the user");
+    return is_before || is_after;
+}
+
+/** An entry that set a member the user had a value of, and who then took the member out. */
+static void an_entry_over_a_value(void) {
+    char folder[1300];
+    entry_path(folder, sizeof folder, "");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    write_text(folder, SET_FILE, "{\"theme\":\"earlier, of the user\"}");
+    cJSON *theme = member_change("theme");
+    CHECK(runtime_changes_apply(place.state, ENTRY_HOST, theme).answer == RUNTIME_CHANGES_RECORDED);
+    cJSON_Delete(theme);
+    write_text(folder, SET_FILE, "{}");
+}
+
+/** Settles an entry that wants nothing any more. */
+static spisor_status settle_nothing(void) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    char root[1300];
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    runtime_changes_settle_answer answer;
+    start_empty(&answer, sizeof answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(root, sizeof root, "");
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.root = root;
+    spisor_status status = changes->settle(changes->context, &argument, &answer, &refusal);
+    status = empty_unless_answered(status, &answer, sizeof answer);
+    changes->release_settle_answer(changes->context, &answer);
+    changes->release_refusal(changes->context, &refusal);
+    return status;
+}
+
+static int file_holds(const char *path, const char *text) {
+    size_t length = 0;
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    size_t wanted = strlen(text);
+    int holds = 0;
+    for (size_t at = 0; bytes != NULL && !holds && at + wanted <= length; at++) {
+        holds = memcmp(bytes + at, text, wanted) == 0;
+    }
+    spisor_memory_release(bytes);
+    return holds;
+}
+
+/** Whether the value the user had is in their file again, or still in the record. */
+static int kept_the_earlier_value(void) {
+    char settings[1300];
+    char record[1300];
+    entry_path(settings, sizeof settings, SET_FILE);
+    snprintf(record, sizeof record, "%s/hosts/" ENTRY_HOST ".json", place.state);
+    return file_holds(settings, "earlier, of the user") || file_holds(record, "earlier, of the user");
 }
 
 /**
@@ -1004,15 +1314,15 @@ static int every_profile_line_is_recorded(const cJSON *registration) {
 /** Whether every shim file, the PATH entry and each profile line on disk is one namer's registration records. */
 static int every_change_is_recorded(void) {
     char shims[1300];
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     cJSON *registration = NULL;
     snprintf(shims, sizeof shims, "%s/bin", place.command_state);
     CHECK(runtime_registry_load(place.command_state, "namer", &registration) == RUNTIME_REGISTRY_OK);
-    int all = runtime_list_directory(shims, &listing) == SPISOR_OK;
+    int all = spisor_list_directory(shims, &listing) == SPISOR_OK;
     for (size_t index = 0; all && index < listing.count; index++) {
         all = recorded(registration, "file", "path", listing.entries[index].name);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     all = all && (!path_file_present() || recorded(registration, "path-entry", NULL, NULL)) &&
           every_profile_line_is_recorded(registration);
     cJSON_Delete(registration);
@@ -1026,13 +1336,13 @@ static int is_shim_of_zz(const char *file_name) {
 /** Whether the shim folder holds zz's shim files and nothing a failed call wrote beside them. */
 static int shims_are_only_zz(void) {
     char shims[1300];
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     snprintf(shims, sizeof shims, "%s/bin", place.command_state);
-    int only = runtime_list_directory(shims, &listing) == SPISOR_OK;
+    int only = spisor_list_directory(shims, &listing) == SPISOR_OK;
     for (size_t index = 0; only && index < listing.count; index++) {
         only = is_shim_of_zz(listing.entries[index].name);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return only;
 }
 
@@ -1185,6 +1495,16 @@ static void every_service_but_commands(void) {
     every_failure_answers_out_of_memory("changes' apply after settling", apply_after_settling,
                                         settled_and_changed_nothing);
     every_failure_answers_out_of_memory("changes' reverse", reverse_a_change, NULL);
+    every_failure_after_preparing("changes' settle", settle_an_entry, an_earlier_entry, settled_whole_or_not_at_all);
+    every_failure_after_preparing("changes' settle over a broken file", settle_over_a_broken_file,
+                                  an_entry_over_a_broken_file, left_the_broken_file);
+    every_failure_after_preparing("changes' look over a broken file", look_over_a_broken_file,
+                                  an_entry_over_a_broken_file, left_the_broken_file);
+    every_failure_answers_out_of_memory("changes' look", look_at_an_entry, looked_and_wrote_nothing);
+    every_failure_after_preparing("changes' settle of a changed entry", settle_a_changed_entry, a_changed_entry,
+                                  kept_what_the_user_wrote);
+    every_failure_after_preparing("changes' settle of nothing", settle_nothing, an_entry_over_a_value,
+                                  kept_the_earlier_value);
     every_failure_answers_out_of_memory("lists' plugins", list_plugins, NULL);
     every_failure_answers_out_of_memory("lists' applications", list_applications, NULL);
     every_failure_answers_out_of_memory("marketplace's remember", remember_a_name, remembered_nothing);

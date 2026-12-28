@@ -414,18 +414,34 @@ static void replaces_a_fresh_executable_held_for_a_moment_after_retrying(void) {
 #if defined(_WIN32)
 #define REPLACED SPISOR_SCRATCH_PATH "/being-replaced.txt"
 
-/** Writes the replacement of REPLACED under the name a writer gives it, freed. */
-static char *written_replacement(void) {
-    char *replacement = spisor_temporary_path_for(REPLACED);
-    remove(REPLACED);
-    CHECK(replacement != NULL && write_fixture(replacement, CONTENT));
+static HANDLE replacing_halted;
+
+/** Writes the replacement of target, which is taken away, under the name a writer gives it, freed. */
+static char *written_replacement_of(const char *target) {
+    int out_of_memory;
+    spisor_prepared_path prepared;
+    CHECK(spisor_prepare_path(target, &prepared) == SPISOR_OK);
+    spisor_remove_prepared_file(&prepared);
+    spisor_release_prepared_path(&prepared);
+    char *replacement = spisor_temporary_path_for(target);
+    FILE *file = replacement == NULL ? NULL : spisor_windows_create_new(replacement, &out_of_memory);
+    CHECK(file != NULL && fputs(CONTENT, file) >= 0);
+    if (file != NULL) {
+        fclose(file);
+    }
     return replacement;
 }
 
-static DWORD WINAPI finish_the_replacing_after_a_moment(LPVOID replacement) {
+static char *written_replacement(void) {
+    return written_replacement_of(REPLACED);
+}
+
+static DWORD WINAPI finish_the_replacing_after_a_moment(LPVOID target) {
     int out_of_memory;
+    char *replacement = written_replacement_of(target);
+    SetEvent(replacing_halted);
     Sleep(200);
-    int moved = spisor_windows_move_over(replacement, REPLACED, &out_of_memory);
+    int moved = spisor_windows_move_over(replacement, target, &out_of_memory);
     spisor_memory_release(replacement);
     return (DWORD)moved;
 }
@@ -434,10 +450,17 @@ static DWORD WINAPI finish_the_replacing_after_a_moment(LPVOID replacement) {
  * Halts a replacing where Windows has taken the old file from the name and not yet given it the new one, and ends it a
  * moment later.
  */
-static HANDLE halt_a_replacing(void) {
-    HANDLE thread = CreateThread(NULL, 0, finish_the_replacing_after_a_moment, written_replacement(), 0, NULL);
-    CHECK(thread != NULL);
+static HANDLE halt_a_replacing_of(char *target) {
+    replacing_halted = CreateEventW(NULL, TRUE, FALSE, NULL);
+    HANDLE thread = CreateThread(NULL, 0, finish_the_replacing_after_a_moment, target, 0, NULL);
+    CHECK(thread != NULL && WaitForSingleObject(replacing_halted, 5000) == WAIT_OBJECT_0);
+    CloseHandle(replacing_halted);
     return thread;
+}
+
+static HANDLE halt_a_replacing(void) {
+    static char target[] = REPLACED;
+    return halt_a_replacing_of(target);
 }
 
 static void expect_replaced(HANDLE thread) {
@@ -457,6 +480,29 @@ static void a_file_being_replaced_is_read(void) {
     HANDLE thread = halt_a_replacing();
     read_back_equals(REPLACED, CONTENT);
     expect_replaced(thread);
+}
+
+/** The search for a replacement needs the long form of a path sooner than the path itself does. */
+static void a_file_being_replaced_is_not_missing_though_only_its_replacement_has_a_long_path(size_t length) {
+    char target[300];
+    int written = snprintf(target, sizeof target, "%s/", SPISOR_SCRATCH_PATH);
+    CHECK(written > 0 && (size_t)written < length);
+    memset(target + written, 'n', length - (size_t)written);
+    target[length] = '\0';
+    HANDLE thread = halt_a_replacing_of(target);
+    CHECK(spisor_probe_file(target) == SPISOR_FILE_PRESENT);
+    expect_replaced(thread);
+}
+
+static void a_file_beside_one_of_another_name_is_missing_at_once(const char *suffix) {
+    char other[1024];
+    snprintf(other, sizeof other, "%s%s", REPLACED, suffix);
+    remove(REPLACED);
+    CHECK(write_fixture(other, CONTENT));
+    ULONGLONG since = GetTickCount64();
+    CHECK(spisor_probe_file(REPLACED) == SPISOR_FILE_MISSING);
+    CHECK(GetTickCount64() - since < 500);
+    remove(other);
 }
 
 static void age(const char *path, long long seconds) {
@@ -577,6 +623,13 @@ int main(void) {
     reads_a_file_another_program_holds_alone_for_a_moment();
     a_file_being_replaced_is_not_missing();
     a_file_being_replaced_is_read();
+    a_file_being_replaced_is_not_missing_though_only_its_replacement_has_a_long_path(239);
+    a_file_being_replaced_is_not_missing_though_only_its_replacement_has_a_long_path(240);
+    a_file_being_replaced_is_not_missing_though_only_its_replacement_has_a_long_path(247);
+    a_file_being_replaced_is_not_missing_though_only_its_replacement_has_a_long_path(248);
+    a_file_beside_one_of_another_name_is_missing_at_once(".bak.tmp");
+    a_file_beside_one_of_another_name_is_missing_at_once("..tmp");
+    a_file_beside_one_of_another_name_is_missing_at_once(".notsixteenhexes1.tmp");
     a_file_beside_a_replacement_left_behind_is_missing_at_once(60);
     a_file_beside_a_replacement_left_behind_is_missing_at_once(-60);
     a_replacing_that_never_ends_is_waited_out();

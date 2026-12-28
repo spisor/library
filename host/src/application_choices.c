@@ -11,6 +11,11 @@
 #define SKIP "skip"
 #define MOST_ATTEMPTS 3
 
+int host_is_yes(const char *answer) {
+    char first = (char)tolower((unsigned char)answer[0]);
+    return first == 'y' && (answer[1] == 0 || strcmp(answer + 1, "es") == 0 || strcmp(answer + 1, "ES") == 0);
+}
+
 char *host_method_question(const char *id, const cJSON *methods) {
     spisor_text text;
     spisor_text_start(&text);

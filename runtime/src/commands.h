@@ -2,6 +2,7 @@
 #define RUNTIME_COMMANDS_H
 
 #include "cJSON.h"
+#include "hosts_lock.h"
 #include "spisor/status.h"
 
 /**
@@ -54,6 +55,10 @@ typedef struct runtime_command_request {
     const char *from;
     const char *to;
     int take_over;
+    /** On Windows the launcher the shim is a copy of, NULL for the one beside runtime. */
+    const char *launcher;
+    /** What has to hold once the lock is taken, or NULL. */
+    const runtime_lock_condition *condition;
 } runtime_command_request;
 
 /**
@@ -63,7 +68,7 @@ typedef struct runtime_command_request {
  * does.
  *
  * @implNote The whole call holds runtime_hosts_lock once, and the changes it records are applied
- * with runtime_changes_apply_held, so a request racing a rename from forebay can lose neither the
+ * with runtime_changes_apply_held, so a request racing a rename from elsewhere can lose neither the
  * entry nor its shim.
  */
 spisor_status runtime_commands_serve(runtime_command_operation operation, const runtime_command_request *request,

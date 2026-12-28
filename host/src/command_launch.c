@@ -21,7 +21,7 @@
 #include "runtime/hosts.h"
 #include "launch.h"
 #include "launch_session.h"
-#include "opening_stop.h"
+#include "cli/stops.h"
 
 /** What the launch keeps while the application runs: its session, and its own run, which it stamps. */
 typedef struct launch_watch {
@@ -35,10 +35,10 @@ static char *application_binary(const host_context *context, const cJSON *standa
     const char *binary = host_text(application, "binary");
     const char *label = host_text(application, "label");
     char *found = NULL;
-    runtime_on_path_status searched = binary == NULL ? RUNTIME_ON_PATH_ABSENT
-                                                     : runtime_find_on_path(RUNTIME_HOST_IS_WINDOWS, binary,
+    spisor_on_path_status searched = binary == NULL ? SPISOR_ON_PATH_ABSENT
+                                                     : spisor_find_on_path(RUNTIME_HOST_IS_WINDOWS, binary,
                                                                             context->environment, &found);
-    if (searched == RUNTIME_ON_PATH_ABSENT && binary != NULL) {
+    if (searched == SPISOR_ON_PATH_ABSENT && binary != NULL) {
         label = label == NULL ? binary : label;
         const char *parts[5] = {"the ", label, " binary ", binary, " is not on the PATH"};
         size_t length = strlen(label) * 2 + strlen(binary) * 2 + 128;
@@ -92,10 +92,10 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     cJSON *refusal = NULL;
     launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id()};
-    host_take_stops();
+    cli_take_stops();
     int opened = host_open_session(&session, &refusal);
-    host_give_stops_back();
-    int stopped = host_stop_code();
+    cli_give_stops_back();
+    int stopped = cli_stop_code();
     if (opened && stopped != 0) {
         host_close_session(&session);
     }
@@ -110,11 +110,11 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
     int code = environment == NULL ? cli_refuse_printably(refusal) : run_application(&session, run, binary, arguments,
                                                                                       environment);
-    host_take_stops();
+    cli_take_stops();
     host_learn_sizes(&session, loader, &models);
     host_end_launch_models(&models);
     host_close_session(&session);
-    host_give_stops_back();
+    cli_give_stops_back();
     cJSON_Delete(environment);
     return code;
 }

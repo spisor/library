@@ -110,6 +110,7 @@ foreach(scenario
     add_test(NAME ${scenario}
         COMMAND ${CMAKE_COMMAND} -DSCENARIO=${scenario} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/link-graph-work
             -DLINK_GRAPH=${PROJECT_SOURCE_DIR}/cmake/link_graph.cmake "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/link_graph/link_graph_test.cmake)
 endforeach()
 
@@ -117,6 +118,13 @@ add_test(NAME allocation_check_refuses_a_plain_allocation
     COMMAND ${CMAKE_COMMAND} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/allocation-check-work
         -DALLOCATION_CHECK=${PROJECT_SOURCE_DIR}/cmake/allocation_check.cmake
         -P ${CMAKE_CURRENT_SOURCE_DIR}/allocation_check/allocation_check_test.cmake)
+
+if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+    add_test(NAME a_changed_header_is_built_anew_in_the_temporary_folder
+        COMMAND ${CMAKE_COMMAND} -DHEADER_TRACKING=${PROJECT_SOURCE_DIR}/cmake/header_tracking.cmake
+            "-DGENERATOR=${CMAKE_GENERATOR}" -DOUTSIDE=${CMAKE_CURRENT_BINARY_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/header_tracking/header_tracking_test.cmake)
+endif()
 
 set(spisor_layouts_prefix "^(spisor|runtime)_")
 add_executable(layouts layouts/layouts.c)

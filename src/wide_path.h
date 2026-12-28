@@ -19,6 +19,9 @@ int spisor_is_convertible_path(const char *path);
  */
 wchar_t *spisor_wide_path(const char *path);
 
+/** spisor_wide_path's form of a path in UTF-16 already, which it releases or answers; NULL for NULL or without memory. */
+wchar_t *spisor_reachable_path(wchar_t *wide);
+
 /**
  * spisor_wide_path's form of an absolute path in normal form, written into buffer without allocating: whether it was
  * valid UTF-8, held no . or .. segment, and fit in capacity characters.

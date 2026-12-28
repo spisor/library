@@ -52,6 +52,9 @@ const char *runtime_change_defect(const cJSON *change);
  */
 cJSON *runtime_change_normalized(const cJSON *change);
 
+/** An absolute path in the normal form a record stores, freed; NULL when memory runs out. */
+char *runtime_change_normal_path(const char *path);
+
 /**
  * Whether two paths name one target: equal in normal form, compared ignoring ASCII case on Windows.
  *
@@ -94,19 +97,37 @@ void runtime_change_digest(const uint8_t *bytes, size_t length, char digest[RUNT
 cJSON *runtime_change_record_with(const cJSON *change, const char *const *members, size_t count);
 
 /**
- * Whether change asks the file record holds for content other than it was last written with, by the
- * "digest" the record keeps; a record with no digest counts as asking.
+ * Whether change asks the file record holds for content, or on POSIX for a right to run it, other than it was last
+ * written with, by the "digest" and "executable" the record keeps; one with no digest, or with "writing", the digest of
+ * what a rewrite that never came to its end was writing, counts as asking. 0 with *out_of_memory set when memory ran
+ * out.
  *
  * @implNote A source that is there but cannot be read now, held by another process, counts as asking
  * nothing new: the file stands as it was last written. A source that is gone counts as asking, so the
  * rewrite reports it in the request's answer.
  */
-int runtime_change_asks_new_content(const cJSON *record, const cJSON *change);
+int runtime_change_asks_new_content(const cJSON *record, const cJSON *change, int *out_of_memory);
+
+/** runtime_change_asks_new_content for the content alone, whoever may run the file. */
+int runtime_change_asks_other_bytes(const cJSON *record, const cJSON *change, int *out_of_memory);
 
 /**
- * Writes change's content over the host's own file at record's path, creating it again when it is
- * gone, and stores the new digest in record. REFUSED, with the disk unchanged, when a directory or a
- * link now stands there.
+ * Whether the file at the record's path holds what the host wrote: the bytes of its "digest", or of its "writing".
+ * 0 for a file that cannot be read, and with *out_of_memory set when memory ran out.
+ */
+int runtime_change_is_as_written(const cJSON *record, int *out_of_memory);
+
+/** Has record say that the bytes digest names are being written to its file; 0 when memory runs out. */
+int runtime_change_note_writing(cJSON *record, const char *digest);
+
+/** runtime_change_note_writing with what change asks for; the answer as runtime_change_rewrite's. */
+runtime_change_step runtime_change_begin_rewrite(const cJSON *change, cJSON *record, runtime_change_note *note);
+
+/**
+ * Writes change's content over the host's own file at record's path, creating it again when it is gone, sets the
+ * right to run it when that is another than before, and puts the new digest into record, which is of no more use
+ * unless the answer is DONE. Any other answer leaves the disk unchanged; REFUSED when a directory or a link now
+ * stands there.
  *
  * @implNote A link is refused rather than followed, so rewriting a shim can never write through to
  * the program the link points at.
@@ -132,6 +153,15 @@ runtime_change_step runtime_change_prepare(const cJSON *change, const cJSON *hol
 
 /** Performs change on the disk; record is the stored record, which may be refined with what was found. */
 runtime_change_step runtime_change_perform(const cJSON *change, cJSON *record, runtime_change_note *note);
+
+/**
+ * Whether the member or line the record put into its file is no longer there, whatever a member now is; 0 for a file
+ * that is gone or cannot be read as one of its kind, and with *out_of_memory set when memory ran out.
+ */
+int runtime_change_is_taken_out(const cJSON *record, int *out_of_memory);
+
+/** Puts the member record set back into its file, which is there, leaving record as it is. */
+runtime_change_step runtime_change_set_again(const cJSON *record, runtime_change_note *note);
 
 /** Whether a record left pending by an interrupted apply has its effect on the disk. */
 runtime_change_presence runtime_change_is_on_disk(const cJSON *record);

@@ -117,24 +117,46 @@ static int refuse_stuck(const cJSON *entry, const char *detail, cJSON **refusal)
                 refusal);
 }
 
-/** Reverses one change and stores its mark; answers 1 to go on, 0 to stop with *refusal set or not. */
+static int store(const reversal_session *session, cJSON **refusal) {
+    runtime_registry_answer stored = runtime_registry_store(session->state, session->registration);
+    if (stored == RUNTIME_REGISTRY_OK) {
+        return 1;
+    }
+    return stored == RUNTIME_REGISTRY_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unwritable(session, refusal);
+}
+
+/**
+ * Reverses one change and stores its mark; answers 1 to go on, 0 to stop with *refusal set or not.
+ *
+ * @implNote It is stored pending first, so a stop after the disk was changed leaves a record the next call settles by
+ * the disk, and not one that says what is no longer there.
+ */
 static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal) {
     int failed = 0;
     runtime_change_note note = {""};
+    if (!runtime_changes_note_reversing(entry)) {
+        return out_of_memory(refusal);
+    }
+    if (!store(session, refusal)) {
+        return 0;
+    }
+    runtime_changes_end_reversing(entry);
     runtime_change_reversal reversal =
         runtime_changes_reverse_entry(session->state, session->host, session->registration, entry, &note, &failed);
     if (failed) {
         return out_of_memory(refusal);
     }
     if (reversal == RUNTIME_CHANGE_NOT_REVERSED) {
-        return refuse_stuck(entry, note.detail, refusal);
+        return store(session, refusal) && refuse_stuck(entry, note.detail, refusal);
+    }
+    if (!runtime_changes_hand_over_created(session->registration, entry)) {
+        return out_of_memory(refusal);
     }
     if (reversal == RUNTIME_CHANGE_DRIFTED && !add_drift(session->drifted, entry, note.detail)) {
         return out_of_memory(refusal);
     }
-    runtime_registry_answer stored = runtime_registry_store(session->state, session->registration);
-    if (stored != RUNTIME_REGISTRY_OK) {
-        return stored == RUNTIME_REGISTRY_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unwritable(session, refusal);
+    if (!store(session, refusal)) {
+        return 0;
     }
     session->reversed++;
     return 1;
@@ -158,12 +180,7 @@ static int refuse_load(runtime_registry_answer loaded, const char *host, cJSON *
 
 static int finish(reversal_session *session, int settled, cJSON **refusal) {
     session->finished = 1;
-    runtime_registry_answer stored =
-        settled ? runtime_registry_store(session->state, session->registration) : RUNTIME_REGISTRY_OK;
-    if (stored != RUNTIME_REGISTRY_OK) {
-        return stored == RUNTIME_REGISTRY_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unwritable(session, refusal);
-    }
-    return 1;
+    return !settled || store(session, refusal);
 }
 
 /** One step under the lock: read the registration afresh, settle it, reverse its newest change and store. */
@@ -242,11 +259,20 @@ int runtime_changes_reverse_listed_held(const char *state, const char *host, con
     return reverse_held(&session, out_of_memory);
 }
 
-int runtime_changes_take_back(const char *state, const char *host, const runtime_changes_journal *journal,
+/** @implNote A rewritten file is not the call's record to reverse, so it stays new, as the registration says. */
+int runtime_changes_take_back(const char *state, const char *host, runtime_changes_journal *journal,
                               int *out_of_memory) {
     *out_of_memory = 0;
-    return runtime_changes_undo_journal(journal) ||
-           runtime_changes_reverse_listed_held(state, host, journal->sequences, journal->count, out_of_memory);
+    runtime_changes_undoing undoing = runtime_changes_undo_journal(journal);
+    if (undoing == RUNTIME_CHANGES_UNDONE) {
+        return 1;
+    }
+    if (undoing == RUNTIME_CHANGES_REWRITTEN_ANEW) {
+        *out_of_memory = !runtime_changes_distrust_rewritten(state, host, journal);
+        return 0;
+    }
+    return runtime_changes_reverse_listed_held(state, host, journal->sequences, journal->count, out_of_memory) &&
+           !runtime_changes_has_rewritten(journal);
 }
 
 cJSON *runtime_changes_reverse(const char *state, const char *host, cJSON **refusal) {

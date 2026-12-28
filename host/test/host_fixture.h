@@ -7,8 +7,10 @@
 #include "active_set.h"
 #include "cache.h"
 #include "child_process.h"
+#include "directory_listing.h"
 #include "file_times.h"
 #include "known_process.h"
+#include "places.h"
 #include "process_alive.h"
 #include "recorded_hints.h"
 #include "registry.h"
@@ -296,26 +298,6 @@ static inline void copy_file(const char *source, const char *path) {
     spisor_memory_release(bytes);
 }
 
-/** A FileRef to catalog/files/<id>/<version>/<name> holding a copy of the file at source. */
-static inline cJSON *served_copy(install_base *base, const char *id, const char *version, const char *name, const char *source) {
-    char rest[512];
-    snprintf(rest, sizeof rest, "files/%s/%s/%s", id, version, name);
-    char *path = runtime_joined(base->catalog, rest);
-    copy_file(source, path);
-    char *url = NULL;
-    runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, path, &url);
-    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
-    uint64_t size = 0;
-    CHECK(runtime_sha256_file_sized(path, sha256, &size) == SPISOR_OK);
-    cJSON *reference = cJSON_CreateObject();
-    cJSON_AddStringToObject(reference, "url", url);
-    cJSON_AddStringToObject(reference, "sha256", sha256);
-    cJSON_AddNumberToObject(reference, "size", (double)size);
-    spisor_memory_release(url);
-    spisor_memory_release(path);
-    return reference;
-}
-
 /** One test's world: its places, a bin folder for the fake application, the signals it reports through. */
 typedef struct host_world {
     install_base base;
@@ -338,8 +320,8 @@ typedef struct host_world {
     int tags_layer;
     const char *application_exit_code;
     const char *interface_exit_code;
-    /** Ends an install right before it replaces the set in use, as if it were killed there. */
-    int stops_before_switch;
+    /** Ends an install "before the switch" to its set or "after the switch", as if it were killed there; NULL for neither. */
+    const char *stops_at;
     int terminal_attached;
     /** What the environment calls the terminal, NULL for nothing. */
     const char *terminal;
@@ -365,7 +347,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->tags_layer = 0;
     world->application_exit_code = NULL;
     world->interface_exit_code = NULL;
-    world->stops_before_switch = 0;
+    world->stops_at = NULL;
     world->terminal_attached = 0;
     world->terminal = NULL;
     CHECK(spisor_make_directories(world->bin) == SPISOR_OK && spisor_make_directories(world->signals) == SPISOR_OK &&
@@ -399,7 +381,12 @@ static inline void copy_system_variable(cJSON *environment, const char *name) {
     }
 }
 
-/** The environment every program of the world runs under, PATH being path. */
+/**
+ * The environment every program of the world runs under, PATH being path.
+ *
+ * @implNote A windows-latest runner names a ready module cache in PSModuleAnalysisCachePath. Without it each start of
+ * Windows PowerShell reads every module of the image, 20 s against 0.4 s.
+ */
 static inline cJSON *world_environment_with_path(const host_world *world, const char *path) {
     cJSON *environment = environment_with_path(&world->base, path);
     cJSON_AddStringToObject(environment, "SPISOR_HOME", world->base.portable);
@@ -444,8 +431,8 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     if (world->interface_exit_code != NULL) {
         cJSON_AddStringToObject(environment, "FAKE_INTERFACE_EXIT_CODE", world->interface_exit_code);
     }
-    if (world->stops_before_switch) {
-        cJSON_AddStringToObject(environment, "SPISOR_TEST_STOP_BEFORE_SWITCH", "1");
+    if (world->stops_at != NULL) {
+        cJSON_AddStringToObject(environment, "SPISOR_TEST_STOP", world->stops_at);
     }
     if (world->terminal != NULL) {
         cJSON_AddStringToObject(environment, "TERM", world->terminal);
@@ -458,11 +445,28 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     copy_system_variable(environment, "PATHEXT");
     copy_system_variable(environment, "TEMP");
     copy_system_variable(environment, "TMP");
+    copy_system_variable(environment, "PSModuleAnalysisCachePath");
     return environment;
 }
 
 static inline cJSON *world_environment(const host_world *world) {
     return world_environment_with_path(world, world->bin);
+}
+
+/** No install of this test reaches the places or the PATH of whoever runs it. */
+static inline void expect_scratch_places(const host_world *world) {
+    runtime_places_answer places = SPISOR_INIT(runtime_places_answer);
+    cJSON *refusal = NULL;
+    cJSON *environment = world_environment(world);
+    CHECK(runtime_resolve_places_answer(environment, &places, &refusal));
+    check_text(places.portable, world->base.portable, "the portable place");
+    check_text(places.state, world->base.state, "the state place");
+    check_text(places.cache, world->base.cache, "the cache place");
+    check_text(places.path_entries, world->base.entries, "the PATH entries");
+    const runtime_places_definition *definition = runtime_places_definition_of();
+    definition->release_answer(definition->context, &places);
+    cJSON_Delete(environment);
+    cJSON_Delete(refusal);
 }
 
 /** Starts executable with the NULL-ended arguments under the world's environment and path, in directory. */
@@ -742,8 +746,8 @@ static inline cJSON *references_of(const host_world *world, const char *id) {
 }
 
 static inline void copy_tree(const char *source, const char *destination) {
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(source, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(source, &listing) == SPISOR_OK);
     CHECK(spisor_make_directories(destination) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
         char *from = runtime_joined(source, listing.entries[index].name);
@@ -756,7 +760,7 @@ static inline void copy_tree(const char *source, const char *destination) {
         spisor_memory_release(to);
         spisor_memory_release(from);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 static inline void sweep(const host_world *world) {
