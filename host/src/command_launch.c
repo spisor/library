@@ -14,16 +14,14 @@
 #include "host_output.h"
 #include "host_start.h"
 #include "launch_environment.h"
-#include "loader_layers.h"
 #include "loader_start.h"
 #include "on_path.h"
 #include "own_run.h"
 #include "paths.h"
-#include "required_plugins.h"
 #include "runtime/hosts.h"
 #include "install_run.h"
 #include "launch.h"
-#include "launch_session.h"
+#include "layers_session.h"
 #include "cli/stops.h"
 
 /** The application's binary on the PATH, refused naming how to put it there. */
@@ -51,9 +49,7 @@ static char *application_binary(const host_context *context, const cJSON *standa
 }
 
 static void hold_for_application(double pid, void *context) {
-    launch_session *session = context;
-    runtime_hold_for_application(session, pid);
-    runtime_start_watching(session);
+    runtime_hold_for_launched(context, pid);
 }
 
 static cJSON *application_arguments(int count, char **arguments) {
@@ -67,7 +63,7 @@ static cJSON *application_arguments(int count, char **arguments) {
     return list;
 }
 
-static int run_application(launch_session *session, const char *binary, const cJSON *arguments,
+static int run_application(runtime_layers_session *session, const char *binary, const cJSON *arguments,
                            const cJSON *environment) {
     cJSON *refusal = NULL;
     cli_child_watch watch = {hold_for_application, session};
@@ -76,38 +72,42 @@ static int run_application(launch_session *session, const char *binary, const cJ
     return ran ? exit_code : cli_refuse_printably(refusal);
 }
 
-static int run_held(const host_context *context, const char *loader_id, const loader_start *loader,
-                    const cJSON *layers, const char *binary, const cJSON *arguments) {
+/** Runs the application in the open session, which is closed and freed then; its exit code. */
+static int run_in_session(runtime_layers_session *session, const loader_start *loader, const char *binary,
+                          const cJSON *arguments) {
     cJSON *refusal = NULL;
-    launch_session session = {.place = context, .loader_id = loader_id, .layers = layers,
-                              .home = host_text(loader->registration, "home"), .holder = host_process_id(),
-                              .caller = &host_command_caller,
-                              .is_told_again = cli_error_is_terminal()};
-    cli_take_stops();
-    int opened = runtime_open_session(&session, &refusal);
-    cli_give_stops_back();
-    int stopped = cli_stop_code();
-    if (opened && stopped != 0) {
-        runtime_close_session(&session);
-    }
-    if (stopped != 0) {
-        cJSON_Delete(refusal);
-        return stopped;
-    }
-    if (!opened) {
-        return cli_refuse_printably(refusal);
-    }
     launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, NULL, NULL, 1, 0};
-    cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
-    int code = environment == NULL ? cli_refuse_printably(refusal) : run_application(&session, binary, arguments,
-                                                                                      environment);
+    cJSON *environment = host_launch_environment(&session->launch, loader, &models, &refusal);
+    int code = environment == NULL ? cli_refuse_printably(refusal)
+                                   : run_application(session, binary, arguments, environment);
     cli_take_stops();
-    host_learn_sizes(&session, loader, &models);
+    host_learn_sizes(&session->launch, loader, &models);
     host_end_launch_models(&models);
-    runtime_close_session(&session);
+    runtime_free_layers_session(session);
     cli_give_stops_back();
     cJSON_Delete(environment);
     return code;
+}
+
+/** @implNote A stop that came as the session was open already ends the start too. */
+static int run_held(const host_context *context, const char *loader_id, const loader_start *loader, const char *binary,
+                    const cJSON *arguments) {
+    runtime_layers_opening opening = {.caller = &host_command_caller, .environment = context->environment,
+                                      .portable = context->portable, .state = context->state, .cache = context->cache,
+                                      .loader_id = loader_id, .is_told_again = cli_error_is_terminal(),
+                                      .is_watched_once_held = 1};
+    runtime_layers_session *session = NULL;
+    cJSON *refusal = NULL;
+    cli_take_stops();
+    runtime_layers_end end = runtime_open_layers(&opening, &session, &refusal);
+    cli_give_stops_back();
+    if (cli_stop_code() != 0) {
+        runtime_free_layers_session(session);
+        cJSON_Delete(refusal);
+        return cli_stop_code();
+    }
+    return end == RUNTIME_LAYERS_OPENED ? run_in_session(session, loader, binary, arguments)
+                                        : cli_refuse_printably(refusal);
 }
 
 static int launch_recorded(const host_context *context, const char *loader_id, int count, char **arguments) {
@@ -117,16 +117,9 @@ static int launch_recorded(const host_context *context, const char *loader_id, i
                                                                                                  loader.standard,
         &refusal)
                                                                              : NULL;
-    int required = binary != NULL && runtime_check_required_plugins(context->cache, context->portable, loader_id,
-                                                                    host_text(loader.registration, "home"),
-                                                                    loader.registration, &refusal);
-    cJSON *layers = required ? runtime_layers_to_start(context, &host_command_caller, loader_id, loader.registration,
-                                                 loader.plugins, &refusal) : NULL;
-    cJSON *passed = layers == NULL ? NULL : application_arguments(count, arguments);
-    int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(context, loader_id, &loader, layers, binary,
-                                                                          passed);
+    cJSON *passed = binary == NULL ? NULL : application_arguments(count, arguments);
+    int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(context, loader_id, &loader, binary, passed);
     cJSON_Delete(passed);
-    cJSON_Delete(layers);
     spisor_memory_release(binary);
     host_finish_loader(&loader);
     return code;
