@@ -57,7 +57,8 @@ int host_add_told_lines(cJSON *environment, const cJSON *told) {
 char *host_told_at_launch(const cJSON *environment, const char *loader_id) {
     cJSON *note = runtime_launch_note_in(environment);
     const char *noted = runtime_json_text(note, "loader");
-    const cJSON *lines = noted != NULL && strcmp(noted, loader_id) == 0 ? cJSON_GetObjectItemCaseSensitive(note, "told") : NULL;
+    const cJSON *lines = noted != NULL && strcmp(noted, loader_id) == 0
+                         ? cJSON_GetObjectItemCaseSensitive(note, "told") : NULL;
     char *told = NULL;
     const cJSON *line;
     cJSON_ArrayForEach(line, lines) {
