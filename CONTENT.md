@@ -205,6 +205,7 @@ off the include path.
 | `detect` | `include/runtime/detect.h` | `on_path` |
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
+| `layers.0` | `include/runtime/layers.h` | `open`, `hold_for`, `look`, `close`, `users_environment`, `add_note` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
 | `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `spisor.http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note`; and `spisor.session` (`include/runtime/session.h`): `providers_of` |
 
@@ -229,7 +230,7 @@ newer record still runs, and one function judges it for a launch, a repair, the 
 A launch never starts an application whose front door is missing: told of no address, it would send every prompt to its own
 service, whatever the user chose.
 
-25 services, 120 operations.
+26 services, 126 operations. An id that ends in `.0`, as `layers.0`, may still change without a new id.
 
 A `places` argument is what `places.resolve` answers.
 
@@ -450,6 +451,15 @@ is refused. The entry of a loader whose front door runs inside its application s
 the other end of its input, so a killed application ends it too; when it is killed as well, the layers end once they
 find no holder alive, each known by its process id and when it started. Several may hold for one application: what one
 lets go of as it closes, another holds again a second later.
+
+A loader that is a program of its own opens, holds, looks at and closes its session through runtime's `layers.0`
+(`include/runtime/layers.h`), and both commands open theirs through the same code (`runtime/src/layers_session.h`). What a
+session says waits in a queue (`runtime/src/said_queue.h`) that a thread without any lock hands over, so a program whose
+output nobody reads keeps no other launch of the loader from forming its session: only its own opening and closing wait
+until it was taken. A program names its own version, and one that is not in use any more is refused with "start it
+again" before anything is switched. A look answers for each plugin the user enabled whether it serves, is awaited, stays
+away, is not installed or was installed since, and for each layer that serves a `run`, raised once it started anew or
+moved. It waits for no repair and starts nothing.
 
 While the application runs, a thread of launch looks at the session every second (`runtime/src/session_repair.h`), one of
 a front door alone too, and closing the application ends whatever it is at. A layer that ended is started again
