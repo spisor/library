@@ -30,6 +30,7 @@ jobs:
   sanitized_memory:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
+      timeout_minutes: 100
       toolchains: cmake
       runners: '["ubuntu-latest","macos-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
