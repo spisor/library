@@ -3,11 +3,23 @@
 
 #include <windows.h>
 
+/** How many processes a job is waited for without memory for more. */
+#define SPISOR_WINDOWS_JOB_ROOM 64
+
+/** A process that was told to end, whose id names no other while its handle is open. */
+typedef struct spisor_windows_ending {
+    DWORD id;
+    HANDLE process;
+} spisor_windows_ending;
+
 /** The job a run's child and what it starts belong to, and those of its processes that were told to end. */
 typedef struct spisor_windows_job {
     HANDLE handle;
-    HANDLE *ending;
-    size_t ending_count;
+    spisor_windows_ending first[SPISOR_WINDOWS_JOB_ROOM];
+    spisor_windows_ending *more;
+    size_t count;
+    /** Whether one was told to end that cannot be waited for. */
+    int is_unsure;
 } spisor_windows_job;
 
 /**
@@ -21,17 +33,17 @@ int spisor_windows_job_open(spisor_windows_job *job);
 /** Has the job let what is left in it go on once it is closed. */
 void spisor_windows_job_let_go(spisor_windows_job *job);
 
-/** Tells every process in the job to end with exit_code, which returns before they have. */
+/** Tells every process in the job to end with exit_code, which returns before they have; no other joins it from then on. */
 void spisor_windows_job_stop(spisor_windows_job *job, UINT exit_code);
 
 /**
- * Stops what is left in the job and waits until all that was ever stopped in it has ended, for five seconds at most,
- * since the system may hold one in a call that nothing ends.
+ * Stops what is left in the job, again with each look, and waits until all that was ever stopped in it has ended: 1 then,
+ * and 0 when that is not known by `until`, a GetTickCount64.
  *
  * @implNote The processes are waited for by handles taken before they are stopped: a job counts a process as gone while
  * its memory is still being given back.
  */
-void spisor_windows_job_end(spisor_windows_job *job);
+int spisor_windows_job_end(spisor_windows_job *job, ULONGLONG until);
 
 /** Closes the job; nothing for one that is not open. */
 void spisor_windows_job_close(spisor_windows_job *job);

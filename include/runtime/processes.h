@@ -227,7 +227,8 @@ typedef struct runtime_processes_reach_answer {
  * 0x80000000; and `cancelled`, 1 when the argument's cancel stopped the run, its exit code then the stop's,
  * ERROR_CANCELLED on Windows and 128 + SIGKILL elsewhere, its result NULL and its failure saying it was cancelled, else
  * 0. Where something given for the run alone, or before it failed, could not be taken back out of its plugin's settings,
- * so that the plugin may still reach it, a sentence says what stays, why, and what the user can do. It stands behind the
+ * so that the plugin may still reach it, or something the run started may still run after it was told to end, a sentence
+ * says what stays, why, and what the user can do. It stands behind the
  * text the caller shows anyway: behind `failure` where the run has one, else behind `said` of `result`, behind the `say` of
  * a question, or behind a `result` that is a text. A `result` without such a text says "Done." before it, and one that is
  * no record is the `answer` of the record that says it. The run's exit code stays its own, and a refusal carries the
@@ -345,7 +346,10 @@ typedef struct runtime_processes_definition {
      * Once the child exits the result file is read, for its result or why it failed, and deleted whatever happened. Safe to call from
      * several threads at once, each call naming a result file of its own. With a cancel, the child runs in a job object
      * of its own on Windows and leads a process group of its own elsewhere, so a request stops it and every process it
-     * started that stayed in that job or group, and the run answers once they are stopped. A descendant that asks to
+     * started that stayed in that job or group, and the run answers once they have ended. Where that is not known five
+     * seconds after it began to end them, as when the system holds one in a call nothing ends, it answers all the same, its
+     * exit code and `cancelled` as they would be, and a sentence says that something it started may still run. The same
+     * holds for what is left of them when the child exits by itself. A descendant that asks to
      * leave (CREATE_BREAKAWAY_FROM_JOB on Windows, setsid or setpgid elsewhere) is let go on every OS. A request after
      * the child exited by itself stops nothing, and the run answers as it would without one.
      *

@@ -4,6 +4,12 @@
 
 #include "child_start_fixture.h"
 
+#if !defined(_WIN32)
+#include <errno.h>
+#include <signal.h>
+#include <sys/resource.h>
+#endif
+
 #include "atomic.h"
 #include "child_process.h"
 #include "known_process.h"
@@ -537,8 +543,9 @@ static void an_environment_value_that_is_no_text_is_refused(void) {
     char *errors = NULL;
     char *problem = NULL;
     int cancelled = 0;
+    int may_still_run = 0;
     runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL, NULL, 0};
-    CHECK(!runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem));
+    CHECK(!runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &may_still_run, &problem));
     CHECK(problem != NULL && strstr(problem, "no text") != NULL && errors == NULL && !cancelled);
     CHECK(!exists_in(scratch, "report.json"));
     spisor_memory_release(problem);
@@ -796,6 +803,7 @@ static void a_cancel_stops_a_hung_action_and_its_child(void) {
 /** The process a run is asked to stop: on Windows its handle, since its exit code stands before it has ended. */
 typedef struct stopped_process {
     runtime_processes_cancel *cancel;
+    void (*request)(runtime_processes_cancel *cancel);
     double pid;
 #if defined(_WIN32)
     HANDLE process;
@@ -810,8 +818,25 @@ static void cancel_once_both_stand(void *asked) {
     stopped->process = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)stopped->pid);
     CHECK(stopped->process != NULL);
 #endif
-    CHECK(processes()->request_cancel(NULL, stopped->cancel, NULL) == SPISOR_OK);
+    stopped->request(stopped->cancel);
 }
+
+static void request_cancel(runtime_processes_cancel *cancel) {
+    CHECK(processes()->request_cancel(NULL, cancel, NULL) == SPISOR_OK);
+}
+
+#if !defined(_WIN32)
+/** Leaves the run without a free descriptor for its first looks at what it stopped. */
+static void request_cancel_without_descriptors(runtime_processes_cancel *cancel) {
+    struct rlimit before;
+    CHECK(getrlimit(RLIMIT_NOFILE, &before) == 0);
+    struct rlimit none = {3, before.rlim_max};
+    CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+    request_cancel(cancel);
+    runtime_pause_milliseconds(200);
+    CHECK(setrlimit(RLIMIT_NOFILE, &before) == 0);
+}
+#endif
 
 static int has_ended(stopped_process *stopped) {
 #if defined(_WIN32)
@@ -824,23 +849,68 @@ static int has_ended(stopped_process *stopped) {
 }
 
 /** A kill only asks for a process's end, and one that holds much memory is a while in ending. */
-static void a_stopped_run_answers_once_its_grandchild_has_ended(void) {
-    start_child_world("hang-large");
-    runtime_processes_run_action_argument argument = action_argument("hang-large");
+static void a_run_answers_once_its_grandchild_has_ended(const char *action, void (*request)(runtime_processes_cancel *)) {
+    start_child_world(action);
+    runtime_processes_run_action_argument argument = action_argument(action);
     argument.environment = hang_environment(&argument.environment_count);
-    stopped_process stopped = {.cancel = open_cancel()};
+    stopped_process stopped = {.cancel = open_cancel(), .request = request};
     argument.cancel = stopped.cancel;
     runtime_thread canceller;
     CHECK(runtime_thread_start(&canceller, cancel_once_both_stand, &stopped));
     run_answer ran = run(&argument);
     int ended = has_ended(&stopped);
     runtime_thread_join(&canceller);
-    CHECK(ended);
+    if (!ended) {
+        fprintf(stderr, "%s: the run answered before its grandchild had ended\n", action);
+        check_failures++;
+    }
     check_cancelled(&ran);
     release_run(&ran);
     processes()->release_cancel(NULL, stopped.cancel);
     finish_killed_world();
 }
+
+#if !defined(__APPLE__)
+#define ENDING_MILLISECONDS 5000.0
+#define MAY_STILL_RUN                                                                             \
+    CANCELLED ". But something it started may still run, since it did not end in five seconds; look for it and end it yourself"
+
+/** @implNote Asks the system itself, for which one nobody has reaped still has its id. */
+static int has_no_process(const void *pid) {
+#if defined(_WIN32)
+    return is_gone(pid);
+#else
+    return kill((pid_t)*(const double *)pid, 0) != 0 && errno == ESRCH;
+#endif
+}
+
+/** A child the system holds is waited for as long as anything else, and leaves nothing behind once it is let go. */
+static void a_child_that_cannot_end_holds_no_run_for_ever(void) {
+    start_child_world("hang-held");
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument("hang-held");
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    double child = pid_written("child");
+    double holder = pid_written("grandchild");
+    double asked = runtime_now_milliseconds();
+    request_cancel(background.argument.cancel);
+    CHECK(wait_until(has_finished, &background, STOPPED_MILLISECONDS));
+    double took = runtime_now_milliseconds() - asked;
+    kill_pid((long)holder);
+    runtime_thread_join(&background.thread);
+    CHECK(took >= ENDING_MILLISECONDS && took < 1.5 * ENDING_MILLISECONDS);
+    check_stopped(&background.ran);
+    check_text(background.ran.answer.failure, MAY_STILL_RUN, "the failure of a run whose child could not end");
+    CHECK(wait_until(has_no_process, &child, STOPPED_MILLISECONDS));
+    release_run(&background.ran);
+    processes()->release_cancel(NULL, background.argument.cancel);
+    finish_killed_world();
+}
+#endif
 
 /** A cancel requested before its run starts stays requested, so the run is stopped as soon as its child starts. */
 static void a_cancel_requested_first_stops_the_run_at_its_start(void) {
@@ -1403,7 +1473,14 @@ int main(int count, char **arguments) {
     places_the_environment_does_not_resolve_to_are_refused();
     an_argument_out_of_shape_is_malformed();
     a_cancel_stops_a_hung_action_and_its_child();
-    a_stopped_run_answers_once_its_grandchild_has_ended();
+    a_run_answers_once_its_grandchild_has_ended("hang-large", request_cancel);
+    a_run_answers_once_its_grandchild_has_ended("hang-threads", request_cancel);
+#if !defined(_WIN32)
+    a_run_answers_once_its_grandchild_has_ended("hang-large", request_cancel_without_descriptors);
+#endif
+#if !defined(__APPLE__)
+    a_child_that_cannot_end_holds_no_run_for_ever();
+#endif
     a_cancel_requested_first_stops_the_run_at_its_start();
     a_run_waits_for_the_settings_no_longer_than_it_says();
     nothing_runs_beside_what_a_killed_run_left();

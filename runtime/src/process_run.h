@@ -50,14 +50,15 @@ typedef struct runtime_reported_run {
  * Windows code kept unsigned, in *errors (freed) the last RUNTIME_RUN_OUTPUT_LIMIT bytes of its standard error as
  * spisor_utf8_text makes them text, and *cancelled 1 when the cancel stopped it, its exit code then the stop's; 0
  * with *problem set (freed) when environment holds a value that is no string, which starts nothing, or the run could
- * not be started, and with *problem NULL when memory ran out. The cancel is attached once the child runs, and taken
- * back before the run lets go of the child.
+ * not be started, and with *problem NULL when memory ran out. *may_still_run is 1 when what the run ended may run on, as
+ * spisor_quiet_end says it, which *problem then says too. The cancel is attached once the child runs, and taken back
+ * before the run lets go of the child.
  *
  * @implNote How a run is held, stopped and let go is spisor_run_quietly's (quiet_process.h). With a cancel what is left of
  * the run's processes when it ends is ended too. The end of the standard error is kept rather than its start since a
  * run reports what failed last, after whatever warnings came first.
  */
 int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *exit_code, char **errors, int *cancelled,
-                                 char **problem);
+                                 int *may_still_run, char **problem);
 
 #endif

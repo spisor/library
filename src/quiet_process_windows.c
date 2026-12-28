@@ -40,6 +40,8 @@ typedef struct windows_run {
     spisor_windows_job job;
     spisor_process_stop *stop;
     int is_stopped;
+    ULONGLONG ending_until;
+    int may_still_run;
     int is_out_of_memory;
 } windows_run;
 
@@ -199,9 +201,20 @@ static void take_job_back(windows_run *run) {
     }
 }
 
-static void end_process(HANDLE process) {
+/** Until when the run waits for what it ends, the same however often it is asked. */
+static ULONGLONG ending_until(windows_run *run) {
+    if (run->ending_until == 0) {
+        run->ending_until = GetTickCount64() + ENDING_MILLISECONDS;
+    }
+    return run->ending_until;
+}
+
+/** Ends process: 1 once it has ended, 0 when the system holds it for longer than the run waits. */
+static int end_process(windows_run *run, HANDLE process) {
+    ULONGLONG until = ending_until(run);
+    ULONGLONG now = GetTickCount64();
     TerminateProcess(process, 1);
-    WaitForSingleObject(process, ENDING_MILLISECONDS);
+    return WaitForSingleObject(process, now < until ? (DWORD)(until - now) : 0) == WAIT_OBJECT_0;
 }
 
 /**
@@ -222,7 +235,7 @@ static int join_job(windows_run *run, PROCESS_INFORMATION *information) {
     if (!is_running) {
         DWORD error = GetLastError();
         take_job_back(run);
-        end_process(information->hProcess);
+        run->may_still_run = !end_process(run, information->hProcess);
         SetLastError(error);
     }
     return is_running;
@@ -256,6 +269,14 @@ static int is_given_up(const spisor_quiet_run *asked) {
     return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
 }
 
+/** Whether the child is waited for no longer: a stopped one for as long as it may take to end, any other until deadline. */
+static int is_time_up(windows_run *run, ULONGLONG now, ULONGLONG deadline) {
+    if (run->stop != NULL && spisor_process_stop_has_stopped(run->stop)) {
+        return now >= ending_until(run);
+    }
+    return now >= deadline || is_given_up(run->asked);
+}
+
 /**
  * Waits until process ended or its time is up, what it writes taken meanwhile: whether it ended.
  *
@@ -282,7 +303,7 @@ static int await_end(windows_run *run, HANDLE process) {
             take_job_back(run);
             has_ended = 1;
             ended_at = GetTickCount64();
-        } else if (now >= deadline || is_given_up(run->asked)) {
+        } else if (is_time_up(run, now, deadline)) {
             return 0;
         }
     }
@@ -290,11 +311,13 @@ static int await_end(windows_run *run, HANDLE process) {
 
 /** The end of a child that was started. */
 static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
-    spisor_quiet_end end = {SPISOR_QUIET_TIMED_OUT, 0, 0};
+    spisor_quiet_end end = {SPISOR_QUIET_TIMED_OUT, 0, 0, 0};
     DWORD code = 0;
     if (!await_end(run, process)) {
         take_job_back(run);
-        end_process(process);
+        end.outcome = run->is_stopped ? SPISOR_QUIET_STOPPED : SPISOR_QUIET_TIMED_OUT;
+        end.exit_code = run->is_stopped ? spisor_process_stop_exit_code() : 0;
+        end.may_still_run = run->job.handle == NULL && !end_process(run, process);
         return end;
     }
     if (!GetExitCodeProcess(process, &code)) {
@@ -307,19 +330,20 @@ static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
 }
 
 /** Ends what the child left in its job, or lets it go when the child ended by itself and the run leaves the rest. */
-static void end_rest(windows_run *run, const spisor_quiet_end *end) {
+static void end_rest(windows_run *run, spisor_quiet_end *end) {
     if (run->job.handle != NULL && end->outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest) {
         spisor_windows_job_let_go(&run->job);
-    } else if (run->job.handle != NULL) {
-        spisor_windows_job_end(&run->job);
+    } else if (run->job.handle != NULL && !spisor_windows_job_end(&run->job, ending_until(run))) {
+        end->may_still_run = 1;
     }
 }
 
 static spisor_quiet_end run_prepared(windows_run *run) {
-    spisor_quiet_end end = {SPISOR_QUIET_NOT_STARTED, 0, 0};
+    spisor_quiet_end end = {SPISOR_QUIET_NOT_STARTED, 0, 0, 0};
     PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
     int is_running = create(run, &information) && (run->job.handle == NULL || join_job(run, &information));
     end.error = is_running ? ERROR_SUCCESS : GetLastError();
+    end.may_still_run = run->may_still_run;
     close_handle(&information.hThread);
     close_child_ends(run);
     if (is_running) {
@@ -335,7 +359,7 @@ spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
     memset(&run, 0, sizeof run);
     run.asked = asked;
     run.stop = asked->stop;
-    spisor_quiet_end end = {SPISOR_QUIET_NOT_STARTED, 0, 0};
+    spisor_quiet_end end = {SPISOR_QUIET_NOT_STARTED, 0, 0, 0};
     if (prepare(&run)) {
         end = run_prepared(&run);
     } else {
@@ -355,9 +379,10 @@ void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_R
     const char *said = end->outcome == SPISOR_QUIET_TIMED_OUT ? "it did not exit in time and was stopped"
                        : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
                                                               : "Windows did not say how it ended";
+    const char *behind = end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : "";
     if (end->outcome == SPISOR_QUIET_NOT_STARTED) {
         snprintf(reason, SPISOR_QUIET_REASON_BYTES, "Windows error %lu", end->error);
     } else {
-        snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s", said);
+        snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s%s", said, behind);
     }
 }

@@ -576,8 +576,8 @@ error is, starting at a character, each invalid byte and NUL as U+FFFD; its `exi
 being the unsigned one Windows reports. An environment given as NULL with a count of 0 is this process's own, in
 `run_action` as in `ui.session`. A running action is stopped through a cancel: `open_cancel` makes one, the caller passes
 it as the argument's `cancel`, and `request_cancel`, from any thread, stops the child and every process it started that
-stayed in its job object (Windows) or process group (elsewhere) before it returns; `run_action` then answers
-`cancelled` 1 with a failure saying so. Before the child starts it ends the wait for the settings, which a run that changes
+stayed in its job object (Windows) or process group (elsewhere); `run_action` answers once they have ended,
+`cancelled` 1 with a failure saying so. What has not ended five seconds later may still run, which a sentence says as below. Before the child starts it ends the wait for the settings, which a run that changes
 one waits for five seconds at most. A change that has to be taken back after the run has five seconds of its own; where that
 fails, a sentence says what stays in which setting, why and what the user can do, since the plugin may reach it still. It stands
 once, behind the text every caller shows anyway: `failure` for a run that failed or was stopped, `said` of the result for one that

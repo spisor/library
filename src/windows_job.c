@@ -4,14 +4,19 @@
 
 #include "allocation.h"
 
-#define ENDING_MILLISECONDS 5000
 /** Room for processes that join the job between the question how many there are and the one which. */
 #define SPARE_PROCESSES 16
+
+typedef union job_ids {
+    JOBOBJECT_BASIC_PROCESS_ID_LIST list;
+    unsigned char room[sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + SPISOR_WINDOWS_JOB_ROOM * sizeof(ULONG_PTR)];
+} job_ids;
 
 static int limit_job(HANDLE job, DWORD flags) {
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
     memset(&limits, 0, sizeof limits);
     limits.BasicLimitInformation.LimitFlags = flags;
+    limits.BasicLimitInformation.ActiveProcessLimit = 1;
     return SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) != 0;
 }
 
@@ -34,72 +39,121 @@ static DWORD running_processes(HANDLE job) {
     memset(&told, 0, sizeof told);
     return QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &told, sizeof told, NULL)
                ? told.ActiveProcesses
-               : 0;
+               : MAXDWORD;
 }
 
-/** The ids of what runs in the job, freed; NULL when nothing does, or when memory ran out. */
-static JOBOBJECT_BASIC_PROCESS_ID_LIST *running_ids(HANDLE job) {
-    DWORD count = running_processes(job);
-    size_t bytes = sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + (count + SPARE_PROCESSES) * sizeof(ULONG_PTR);
-    JOBOBJECT_BASIC_PROCESS_ID_LIST *ids = count == 0 ? NULL : spisor_memory_allocate_zeroed(1, bytes);
-    if (ids != NULL && !QueryInformationJobObject(job, JobObjectBasicProcessIdList, ids, (DWORD)bytes, NULL) &&
-        GetLastError() != ERROR_MORE_DATA) {
-        ids->NumberOfProcessIdsInList = 0;
+static spisor_windows_ending *ending_at(spisor_windows_job *job, size_t index) {
+    return index < SPISOR_WINDOWS_JOB_ROOM ? &job->first[index] : &job->more[index - SPISOR_WINDOWS_JOB_ROOM];
+}
+
+static int is_kept(spisor_windows_job *job, DWORD id) {
+    for (size_t index = 0; index < job->count; index++) {
+        if (ending_at(job, index)->id == id) {
+            return 1;
+        }
     }
-    return ids;
+    return 0;
 }
 
-/** Whether process, whose id may have passed to another meanwhile, is one of the job. */
-static int is_member(HANDLE process, HANDLE job) {
-    BOOL is_in = FALSE;
-    return process != NULL && IsProcessInJob(process, job, &is_in) && is_in;
+/** Makes room for one more; 0 when memory runs out. */
+static int has_room(spisor_windows_job *job) {
+    if (job->count < SPISOR_WINDOWS_JOB_ROOM) {
+        return 1;
+    }
+    size_t more = job->count - SPISOR_WINDOWS_JOB_ROOM + 1;
+    spisor_windows_ending *grown = spisor_memory_reallocate(job->more, more * sizeof *grown);
+    job->more = grown == NULL ? job->more : grown;
+    return grown != NULL;
+}
+
+/** Keeps a handle of the process with this id, unless it has ended or the id has passed to one outside the job. */
+static void keep(spisor_windows_job *job, DWORD id) {
+    BOOL is_member = FALSE;
+    if (is_kept(job, id)) {
+        return;
+    }
+    HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (process == NULL) {
+        job->is_unsure = job->is_unsure || GetLastError() != ERROR_INVALID_PARAMETER;
+        return;
+    }
+    if (IsProcessInJob(process, job->handle, &is_member) && !is_member) {
+        CloseHandle(process);
+    } else if (!has_room(job)) {
+        job->is_unsure = 1;
+        CloseHandle(process);
+    } else {
+        *ending_at(job, job->count++) = (spisor_windows_ending){id, process};
+    }
+}
+
+/** Reads which processes run in the job into ids of that many bytes; whether all of them are in it. */
+static int read_ids(HANDLE job, JOBOBJECT_BASIC_PROCESS_ID_LIST *ids, size_t bytes) {
+    memset(ids, 0, bytes);
+    return QueryInformationJobObject(job, JobObjectBasicProcessIdList, ids, (DWORD)bytes, NULL) != 0;
+}
+
+static void keep_listed(spisor_windows_job *job, const JOBOBJECT_BASIC_PROCESS_ID_LIST *ids) {
+    for (DWORD index = 0; index < ids->NumberOfProcessIdsInList; index++) {
+        keep(job, (DWORD)ids->ProcessIdList[index]);
+    }
 }
 
 static void keep_running(spisor_windows_job *job) {
-    JOBOBJECT_BASIC_PROCESS_ID_LIST *ids = running_ids(job->handle);
-    size_t count = ids == NULL ? 0 : ids->NumberOfProcessIdsInList;
-    HANDLE *kept = count == 0 ? NULL : spisor_memory_allocate_zeroed(job->ending_count + count, sizeof *kept);
-    if (kept != NULL) {
-        if (job->ending_count > 0) {
-            memcpy(kept, job->ending, job->ending_count * sizeof *kept);
+    job_ids few;
+    int is_whole = read_ids(job->handle, &few.list, sizeof few);
+    if (!is_whole) {
+        size_t bytes = sizeof few + ((size_t)few.list.NumberOfAssignedProcesses + SPARE_PROCESSES) * sizeof(ULONG_PTR);
+        JOBOBJECT_BASIC_PROCESS_ID_LIST *many = spisor_memory_allocate(bytes);
+        is_whole = many != NULL && read_ids(job->handle, many, bytes);
+        if (many != NULL) {
+            keep_listed(job, many);
         }
-        spisor_memory_release(job->ending);
-        job->ending = kept;
-        for (size_t index = 0; index < count; index++) {
-            HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
-                                         (DWORD)ids->ProcessIdList[index]);
-            if (is_member(process, job->handle)) {
-                kept[job->ending_count++] = process;
-            } else if (process != NULL) {
-                CloseHandle(process);
-            }
-        }
+        spisor_memory_release(many);
+        job->is_unsure = job->is_unsure || !is_whole;
+    } else {
+        keep_listed(job, &few.list);
     }
-    spisor_memory_release(ids);
+}
+
+/** @implNote A process started after the look at who is there would be ended with nobody waiting for it. */
+static void close_to_others(HANDLE job) {
+    limit_job(job, JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS);
 }
 
 void spisor_windows_job_stop(spisor_windows_job *job, UINT exit_code) {
+    close_to_others(job->handle);
     keep_running(job);
     TerminateJobObject(job->handle, exit_code);
 }
 
-void spisor_windows_job_end(spisor_windows_job *job) {
-    ULONGLONG until = GetTickCount64() + ENDING_MILLISECONDS;
-    spisor_windows_job_stop(job, 1);
-    for (size_t index = 0; index < job->ending_count; index++) {
-        ULONGLONG now = GetTickCount64();
-        WaitForSingleObject(job->ending[index], now < until ? (DWORD)(until - now) : 0);
+static int have_all_ended(spisor_windows_job *job) {
+    for (size_t index = 0; index < job->count; index++) {
+        if (WaitForSingleObject(ending_at(job, index)->process, 0) != WAIT_OBJECT_0) {
+            return 0;
+        }
     }
-    while (running_processes(job->handle) > 0 && GetTickCount64() < until) {
+    return running_processes(job->handle) == 0;
+}
+
+int spisor_windows_job_end(spisor_windows_job *job, ULONGLONG until) {
+    for (;;) {
+        spisor_windows_job_stop(job, 1);
+        if (have_all_ended(job)) {
+            return !job->is_unsure;
+        }
+        if (GetTickCount64() >= until) {
+            return 0;
+        }
         Sleep(1);
     }
 }
 
 void spisor_windows_job_close(spisor_windows_job *job) {
-    for (size_t index = 0; index < job->ending_count; index++) {
-        CloseHandle(job->ending[index]);
+    for (size_t index = 0; index < job->count; index++) {
+        CloseHandle(ending_at(job, index)->process);
     }
-    spisor_memory_release(job->ending);
+    spisor_memory_release(job->more);
     if (job->handle != NULL) {
         CloseHandle(job->handle);
     }
