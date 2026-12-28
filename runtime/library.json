@@ -28,6 +28,7 @@
     { "id": "lists", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "ui", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "pages.0", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "layers.0", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "weivel.host", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "weivel.scope", "revision": 1, "hostOnly": true, "kind": "definition" }
   ],
