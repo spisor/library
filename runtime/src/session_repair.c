@@ -30,11 +30,13 @@
 #define LOOKS_BEFORE_ENDED 3
 /**
  * How long a layer that is ready waits for whoever is connected to the front door, each from when it was first seen, as
- * the front door is replaced for the layer to join: what an application waits for one answer by default, so a connection
- * older than that is one it only keeps open.
+ * the front door is replaced for the layer to join: what an application waits for one answer by default, so a
+ * connection older than that is one it only keeps open.
  */
 #define ANSWER_MILLISECONDS (10 * 60 * 1000.0)
-/** How long it waits at all, as clients that connect anew for each request and never pause would keep it out for ever. */
+/**
+ * How long it waits at all, as clients that connect anew for each request and never pause would keep it out for ever.
+ */
 #define PAUSE_MILLISECONDS (20 * 60 * 1000.0)
 /** What `said` keeps besides languages; no language has a space. */
 #define UNREAD_SETTINGS "unread settings"
@@ -209,7 +211,8 @@ static void renew_layers(launch_session *session) {
 /** Ends the front door when it is still starting, its time over. */
 static void end_unready_front_door(const launch_session *session) {
     runtime_layer_look look;
-    if (runtime_look_at_layer(session->place->state, runtime_layer_identity(front_of(session)), &look) && look.life == LAYER_STARTING) {
+    if (runtime_look_at_layer(session->place->state, runtime_layer_identity(front_of(session)), &look) &&
+        look.life == LAYER_STARTING) {
         runtime_end_looked_at(&look);
     }
     runtime_end_look(&look);
@@ -227,7 +230,9 @@ static void compare_published(launch_session *session, cJSON *published) {
     session->published = published;
 }
 
-/** Tells a user who was told that the settings cannot be read that they are, so that a later time is told as another. */
+/**
+ * Tells a user who was told that the settings cannot be read that they are, so that a later time is told as another.
+ */
 static void tell_of_read_settings(const launch_session *session) {
     if (cJSON_GetObjectItemCaseSensitive(session->said, UNREAD_SETTINGS) != NULL) {
         const char *parts[3] = {"spisor: the settings are read again, and ", session->loader_id, " goes on with them"};
@@ -236,11 +241,14 @@ static void tell_of_read_settings(const launch_session *session) {
     }
 }
 
-/** With the lock held, starts the front door again and whatever of the rest is due, lock then given up; 1 once whole. */
+/**
+ * With the lock held, starts the front door again and whatever of the rest is due, lock then given up; 1 once whole.
+ */
 static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **refusal) {
     double deadline = runtime_clock_milliseconds() + runtime_forming_milliseconds(session);
     session->waited_out = 0;
-    int formed = runtime_join_layers(session, session->holder, refusal) && runtime_form_layers(session, deadline, refusal);
+    int formed = runtime_join_layers(session, session->holder, refusal) &&
+                 runtime_form_layers(session, deadline, refusal);
     spisor_unlock(lock);
     cJSON *published = formed ? runtime_await_session(session, 0, deadline, refusal) : NULL;
     int joined = published != NULL && join_for_application(session, refusal);
@@ -308,8 +316,8 @@ static int is_front_door_due(const launch_session *session, cJSON *wire, const r
 }
 
 /**
- * Notes what became of the other layers as they are installed now, and writes it, for the front door about to start; 0 as
- * runtime_note_with_front.
+ * Notes what became of the other layers as they are installed now, and writes it, for the front door about to start; 0
+ * as runtime_note_with_front.
  *
  * @implNote One this launch never knew may stand as left out, which another window noted that is closed by now.
  */
@@ -323,7 +331,9 @@ static int note_others(launch_session *session, cJSON *wire, cJSON **refusal) {
     return noted && runtime_write_session_wire(&place, wire, refusal);
 }
 
-/** Starts the front door last seen as look again, crashed when it ended without a word, when that is due; takes lock. */
+/**
+ * Starts the front door last seen as look again, crashed when it ended without a word, when that is due; takes lock.
+ */
 static void repair_front_door(launch_session *session, cJSON *wire, const runtime_layer_look *look, int crashed,
                               spisor_lock *lock) {
     runtime_session_place place = runtime_place_of_session(session);
@@ -368,10 +378,13 @@ static int start_beside(launch_session *session, cJSON *wire, const cJSON *layer
     return noted && join_for_application(session, refusal);
 }
 
-/** Whether the front door is to be left alone for what it answers, the layer it would be replaced for ready since then. */
+/**
+ * Whether the front door is to be left alone for what it answers, the layer it would be replaced for ready since then.
+ */
 static int is_answering(launch_session *session, double ready) {
     runtime_layer_look look;
-    int is_well = runtime_look_at_layer(session->place->state, runtime_layer_identity(front_of(session)), &look) && look.life == LAYER_READY;
+    int is_well = runtime_look_at_layer(session->place->state, runtime_layer_identity(front_of(session)), &look) &&
+                  look.life == LAYER_READY;
     double pid = look.pid;
     runtime_end_look(&look);
     return is_well && runtime_clock_milliseconds() - ready < PAUSE_MILLISECONDS &&
@@ -438,7 +451,8 @@ static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *la
     double now = runtime_clock_milliseconds();
     double started = runtime_repair_time(wire, language, "started");
     runtime_layer_look look;
-    int done = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look) && trust_on(wire, language) &&
+    int done = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look) &&
+               trust_on(wire, language) &&
                hold_too(session, layer, &look, refusal);
     if (done && isnan(started)) {
         done = now < runtime_repair_time(wire, language, "due") || start_beside(session, wire, layer, &look, refusal);
@@ -510,7 +524,8 @@ static int note_late_layers(const launch_session *session, cJSON *wire) {
     for (const cJSON *layer = front_of(session)->next; noted && layer != NULL; layer = layer->next) {
         runtime_layer_look look;
         noted = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look);
-        if (noted && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE && runtime_is_late(session, &look)) {
+        if (noted && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE &&
+            runtime_is_late(session, &look)) {
             noted = runtime_note_late(session, wire, layer, &look);
             late = 1;
         }

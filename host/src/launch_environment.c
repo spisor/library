@@ -46,8 +46,8 @@ static void tell_warnings(const launch_session *session, const cJSON *warnings) 
 
 /**
  * Keeps the sizes the listing holds of the mapped models for later starts, and, once no provider is awaited, no other,
- * since a size kept of a model that is gone would count as that of one an awaited provider may offer; 0 when memory runs
- * out.
+ * since a size kept of a model that is gone would count as that of one an awaited provider may offer; 0 when memory
+ * runs out.
  */
 static int keep_listed(const launch_session *session, const loader_start *loader, const cJSON *listing, int is_awaiting,
                        launch_models *models) {
@@ -64,8 +64,8 @@ static int keep_listed(const launch_session *session, const loader_start *loader
 }
 
 /**
- * Adds the session's limits and the tiers left out: the limits first where the user mapped models, since those alone set
- * them and what answers a tier is weighed against them, else the tiers, whose models set the limits then.
+ * Adds the session's limits and the tiers left out: the limits first where the user mapped models, since those alone
+ * set them and what answers a tier is weighed against them, else the tiers, whose models set the limits then.
  */
 static int add_limits_and_tiers(const loader_start *loader, const session_facts *facts, const char *asked_url,
                                 session_models *answering, cJSON *environment, cJSON *warnings) {
@@ -90,7 +90,9 @@ static int read_providers(const launch_session *session, const loader_start *loa
     return read;
 }
 
-/** What the front door at asked_url lists, nothing when it is not asked; NULL when it did not answer or memory ran out. */
+/**
+ * What the front door at asked_url lists, nothing when it is not asked; NULL when it did not answer or memory ran out.
+ */
 static cJSON *listing_of(const char *asked_url, const char *listing_path) {
     return asked_url == NULL ? cJSON_CreateObject()
                              : runtime_front_door_listing(asked_url, listing_path, LISTING_DEADLINE_MILLISECONDS);
@@ -101,18 +103,20 @@ static int is_anything_mapped(const runtime_mapped_models *mapped) {
 }
 
 /**
- * Whether the application's own login answers, whoever provides: where a map can name it, which its label tells, it does until
- * the user maps a model.
+ * Whether the application's own login answers, whoever provides: where a map can name it, which its label tells, it
+ * does until the user maps a model.
  */
 static int does_own_login_answer(const loader_start *loader, const launch_models *models) {
     return runtime_json_text(member(proxy_of(loader), "ownLogin"), "label") != NULL && !is_anything_mapped(&models->mapped);
 }
 
 /**
- * Adds what the front door is asked for: the tiers left out and the limits; 0 when memory runs out. It is not asked while
- * nothing is mapped and every provider is still awaited, since it then passes a question on, as it does without providers.
+ * Adds what the front door is asked for: the tiers left out and the limits; 0 when memory runs out. It is not asked
+ * while nothing is mapped and every provider is still awaited, since it then passes a question on, as it does without
+ * providers.
  *
- * @implNote Nor while the own login answers, whose service knows the application's own names for its models and no other.
+ * @implNote Nor while the own login answers, whose service knows the application's own names for its models and no
+ * other.
  */
 static int add_asked(const launch_session *session, const loader_start *loader, cJSON *settings, launch_models *models,
                      cJSON *environment, cJSON *warnings) {
@@ -181,7 +185,10 @@ static cJSON *no_entry_refusal(const launch_session *session) {
     return spisor_refusal_json(parts, 2, NO_ENTRY_FIX);
 }
 
-/** The address the front door answers at, freed; NULL with *refusal set when the secret it asks for is not there, or out of memory. */
+/**
+ * The address the front door answers at, freed; NULL with *refusal set when the secret it asks for is not there, or out
+ * of memory.
+ */
 static char *asked_address(const launch_session *session, const char *address, cJSON **refusal) {
     int out_of_memory = 0;
     if (!session->asks_entry) {
@@ -264,7 +271,10 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
     return environment;
 }
 
-/** Has the models that answer the tiers by now, whoever joined since included, be those of *models; 0 when memory runs out. */
+/**
+ * Has the models that answer the tiers by now, whoever joined since included, be those of *models; 0 when memory runs
+ * out.
+ */
 static int ask_tiers_again(const loader_start *loader, const cJSON *listing, launch_models *models) {
     cJSON *ignored = cJSON_CreateObject();
     session_models answering = {cJSON_CreateArray(), NULL, 0, NULL, 0, 0, 0, models->mapped.own_login, NULL};

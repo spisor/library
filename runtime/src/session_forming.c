@@ -32,7 +32,9 @@
 #define WAKING_MILLISECONDS 3000.0
 /** How long a layer whose end failed a launch is given to be seen ended. */
 #define ENDING_MILLISECONDS 1000
-/** What a front door may take to ask one layer after the other: 5 seconds each for a connection, 5 for its own check. */
+/**
+ * What a front door may take to ask one layer after the other: 5 seconds each for a connection, 5 for its own check.
+ */
 #define ASKING_MILLISECONDS 10000.0
 #define NOT_READY_FIX "try the launch again; if the session host keeps failing to start, turn off the plugins the settings enable"
 
@@ -148,7 +150,8 @@ static spisor_status take_lock(launch_session *session, const char *path, double
 static spisor_lock *lock_session(launch_session *session, double deadline, int tells, cJSON **refusal) {
     char *problem = NULL;
     char *folder = runtime_processes_folder(session->place->state);
-    char *path = runtime_holders_path(session->place->state, session->loader_id, RUNTIME_LAUNCH_LOCK_EXTENSION, &problem);
+    char *path = runtime_holders_path(session->place->state, session->loader_id, RUNTIME_LAUNCH_LOCK_EXTENSION,
+                                      &problem);
     spisor_lock *lock = NULL;
     spisor_status status = folder == NULL || path == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
     if (status == SPISOR_OK) {
@@ -230,7 +233,9 @@ int runtime_hold_layer(launch_session *session, const cJSON *layer, double repla
     return kept;
 }
 
-/** Notes in the wire record, made when there is none, that layer stays away for text; 0 with *refusal or out of memory. */
+/**
+ * Notes in the wire record, made when there is none, that layer stays away for text; 0 with *refusal or out of memory.
+ */
 static int record_away(const launch_session *session, const cJSON *layer, const char *text, cJSON **refusal) {
     runtime_session_place place = runtime_place_of_session(session);
     int out_of_memory = 0;
@@ -277,7 +282,8 @@ static cJSON *lateness_refusal(const launch_session *session, const cJSON *layer
 
 static int is_late(const launch_session *session, const cJSON *layer) {
     runtime_layer_look look;
-    int late = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look) && runtime_is_late(session, &look);
+    int late = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look) &&
+               runtime_is_late(session, &look);
     runtime_end_look(&look);
     return late;
 }
@@ -373,7 +379,8 @@ static int is_any_beside_starting(const launch_session *session) {
         if (is_left_out(session, layer)) {
             continue;
         }
-        int starts = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look) && look.life == LAYER_STARTING;
+        int starts = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look) &&
+                     look.life == LAYER_STARTING;
         runtime_end_look(&look);
         if (starts) {
             return 1;
@@ -397,7 +404,9 @@ typedef struct layer_wait {
     double alone_since;
 } layer_wait;
 
-/** Gives a front door that alone is waited for from now on its own time, no matter how a later look finds the others. */
+/**
+ * Gives a front door that alone is waited for from now on its own time, no matter how a later look finds the others.
+ */
 static void give_own_time(const launch_session *session, layer_wait *wait) {
     if (isnan(wait->alone_since)) {
         wait->alone_since = runtime_clock_milliseconds();
@@ -406,8 +415,9 @@ static void give_own_time(const launch_session *session, layer_wait *wait) {
 }
 
 /**
- * Waits until the first count layers arrived at goal, until deadline, or later where the front door then has not had its
- * own time since every layer beside it arrived; 1 once they did. In that time it can say which layer gave no answer.
+ * Waits until the first count layers arrived at goal, until deadline, or later where the front door then has not had
+ * its own time since every layer beside it arrived; 1 once they did. In that time it can say which layer gave no
+ * answer.
  */
 static int await_layers(launch_session *session, int count, layer_goal goal, double deadline, cJSON **refusal) {
     layer_wait wait = {deadline, NAN};
@@ -434,8 +444,8 @@ static int await_layers(launch_session *session, int count, layer_goal goal, dou
 }
 
 /**
- * Notes the end of the run before, unless that was done, and has the one of the run about to start noted whatever record
- * it leaves; 0 with *refusal set when layer has to pause or was given up for that end, or out of memory.
+ * Notes the end of the run before, unless that was done, and has the one of the run about to start noted whatever
+ * record it leaves; 0 with *refusal set when layer has to pause or was given up for that end, or out of memory.
  *
  * @implNote A layer can end between the last look at it and its new start, which writes over the one record of that. A
  * run that ends before it wrote its first record leaves that of the run before, whose end was noted.
@@ -642,9 +652,10 @@ static int is_any_silent(const launch_session *session, int may_wake) {
 }
 
 /**
- * Gives layers that run without having said so the time to, or to end when they are leaving, and ends those that then have
- * done neither; 0 out of memory, or when the user stops the launch, which then starts nothing that would be taken for the
- * layer that still leaves. *deadline is put off by as long as it waited, as the layers started next need their time.
+ * Gives layers that run without having said so the time to, or to end when they are leaving, and ends those that then
+ * have done neither; 0 out of memory, or when the user stops the launch, which then starts nothing that would be taken
+ * for the layer that still leaves. *deadline is put off by as long as it waited, as the layers started next need their
+ * time.
  *
  * @implNote On a machine that just woke every layer's last word is old, and one taken for ended would be replaced under
  * the windows it serves. One that leaves may be saving what its plugins hold.
@@ -688,7 +699,8 @@ int runtime_has_new_end(const launch_session *session, const cJSON *wire) {
         runtime_layer_look look;
         looked = runtime_look_at_layer(session->place->state, runtime_layer_identity(layer), &look);
         ended = ended || (looked && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE &&
-                          (runtime_is_end_new(wire, layer, &look) || runtime_silence_of(session, layer, &look) != LAYER_ANSWERED));
+                          (runtime_is_end_new(wire, layer, &look) ||
+                           runtime_silence_of(session, layer, &look) != LAYER_ANSWERED));
         runtime_end_look(&look);
     }
     return looked ? ended : -1;
@@ -742,7 +754,9 @@ static int note_what_ended(launch_session *session, cJSON *wire, cJSON **refusal
     return noted;
 }
 
-/** Has the session go on without what failed the launch before, and without a front door that waits for it; 0 as above. */
+/**
+ * Has the session go on without what failed the launch before, and without a front door that waits for it; 0 as above.
+ */
 static int leave_out_what_failed(launch_session *session, cJSON *wire, cJSON **refusal) {
     runtime_layer_look look;
     int left = runtime_note_failed_launch(session, wire, refusal) &&
@@ -780,8 +794,8 @@ static int begin_anew(launch_session *session, cJSON *wire, cJSON **refusal) {
 }
 
 /**
- * Begins the list of what the session runs, as this window is its first, and has the windows before lose their way in; 0
- * with *refusal set or out of memory.
+ * Begins the list of what the session runs, as this window is its first, and has the windows before lose their way in;
+ * 0 with *refusal set or out of memory.
  */
 static int begin_list(const launch_session *session, int *is_other, cJSON **refusal) {
     cJSON *argument = runtime_places_argument(session->place);
@@ -796,9 +810,9 @@ static int begin_list(const launch_session *session, int *is_other, cJSON **refu
  * Brings the wire record up to what a launch finds; 0 as note_what_ended.
  *
  * @implNote Layers stay for a moment after the last window closed, and between two runs none does though windows are
- * open, so who holds them, or is noted to be open without, tells whether this window is the first of a session. A launch
- * tried again goes on with its own. What still runs of a session before is replaced when that was to run other plugins
- * than this one.
+ * open, so who holds them, or is noted to be open without, tells whether this window is the first of a session. A
+ * launch tried again goes on with its own. What still runs of a session before is replaced when that was to run other
+ * plugins than this one.
  */
 static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
     runtime_session_place place = runtime_place_of_session(session);
@@ -830,11 +844,11 @@ static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
 }
 
 /**
- * Ends the front door of a session nobody is in while it is still starting, and forgets that session but for how often it
- * ended; 0 as begin_anew.
+ * Ends the front door of a session nobody is in while it is still starting, and forgets that session but for how often
+ * it ended; 0 as begin_anew.
  *
- * @implNote Its start is known only until another is noted, so nobody could end it after that. A time kept for its repair
- * is on a clock that begins anew with the machine, so it may lie days ahead.
+ * @implNote Its start is known only until another is noted, so nobody could end it after that. A time kept for its
+ * repair is on a clock that begins anew with the machine, so it may lie days ahead.
  */
 static int leave_nothing_of_before(const launch_session *session, int open, cJSON **refusal) {
     runtime_session_place place = runtime_place_of_session(session);
@@ -861,8 +875,8 @@ static int form_alone(launch_session *session, int is_again, double deadline, cJ
 /**
  * Joins what lives of the session, then starts the rest of it.
  *
- * @implNote Nothing is touched beside a newer version's session, which is looked for once the lock keeps another launch from
- * forming one meanwhile.
+ * @implNote Nothing is touched beside a newer version's session, which is looked for once the lock keeps another launch
+ * from forming one meanwhile.
  *
  * Joined first and settled after: a layer nobody holds may leave at any moment, so what lives is only known
  * once this launch holds it.
@@ -870,11 +884,13 @@ static int form_alone(launch_session *session, int is_again, double deadline, cJ
 static int form_session(launch_session *session, int is_again, double *deadline, cJSON **refusal) {
     int is_alone = cJSON_GetArraySize(session->layers) < 2;
     spisor_lock *lock = lock_to_form(session, deadline, refusal);
-    int formed = lock != NULL && runtime_is_newer_session_running(session->place->state, session->loader_id, refusal) == 0 &&
+    int formed = lock != NULL &&
+                 runtime_is_newer_session_running(session->place->state, session->loader_id, refusal) == 0 &&
                  await_silent(session, deadline) &&
                  (is_alone ? form_alone(session, is_again, *deadline, refusal)
                            : await_plans(session) && runtime_join_layers(session, session->holder, refusal) &&
-                                 take_stock(session, is_again, refusal) && runtime_form_layers(session, *deadline, refusal));
+                                 take_stock(session, is_again, refusal) &&
+                                 runtime_form_layers(session, *deadline, refusal));
     session->outdated = 0;
     spisor_unlock(lock);
     return formed;
@@ -939,7 +955,8 @@ cJSON *runtime_await_session(launch_session *session, int warns, double deadline
 static cJSON *launched(launch_session *session, int is_again, cJSON **refusal) {
     double deadline = runtime_clock_milliseconds() + runtime_forming_milliseconds(session);
     session->waited_enough = 0;
-    return form_session(session, is_again, &deadline, refusal) ? runtime_await_session(session, 1, deadline, refusal) : NULL;
+    return form_session(session, is_again, &deadline, refusal)
+           ? runtime_await_session(session, 1, deadline, refusal) : NULL;
 }
 
 /** Whether a layer beside the front door failed by now, or was left out since this launch formed the session. */
@@ -969,8 +986,8 @@ static int has_front_door_refused(const launch_session *session) {
 }
 
 /**
- * Whether a launch that failed can go on without what failed it. Which layer that is, the next attempt decides under the
- * lock, and it goes on with one that was late and got ready since.
+ * Whether a launch that failed can go on without what failed it. Which layer that is, the next attempt decides under
+ * the lock, and it goes on with one that was late and got ready since.
  *
  * @implNote The front door hears of a layer's end by its connection, a moment before its process is seen to be gone, so
  * only its refusal is worth waiting for that.
@@ -1027,7 +1044,8 @@ static int is_any_returning(const launch_session *session) {
  */
 static void await_returning(launch_session *session) {
     double until = session->opened + runtime_ready_timeout_milliseconds();
-    while (runtime_is_session_held_by_others(session) == 1 && is_any_returning(session) && runtime_clock_milliseconds() < until &&
+    while (runtime_is_session_held_by_others(session) == 1 && is_any_returning(session) &&
+           runtime_clock_milliseconds() < until &&
            !runtime_is_stopping(session)) {
         runtime_pause_milliseconds(POLL_MILLISECONDS);
     }
