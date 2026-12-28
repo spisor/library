@@ -28,8 +28,17 @@
 #define STUCK_MILLISECONDS (60000 + REPAIR_MILLISECONDS)
 #define LATE_PROVIDER "numbers-late"
 #define LATE_MILLISECONDS "14000"
-/** The longest a host may leave a request unanswered as another takes its place. */
+/**
+ * The longest a host may leave a request unanswered as another takes its place.
+ *
+ * @implNote A sanitized build only reports the time: the sanitizers' own cost is not the swap's.
+ */
 #define SWAP_MILLISECONDS 1000
+#ifdef SPISOR_SANITIZED
+#define SWAP_BUDGET_HOLDS 0
+#else
+#define SWAP_BUDGET_HOLDS 1
+#endif
 /** Enough for a keeper to say what changed and to look after its session once more. */
 #define SAID_MILLISECONDS 3000
 /** The 10 seconds a layer may take, and what opening takes beside it. */
@@ -625,7 +634,7 @@ static void a_provider_that_comes_in_late_cuts_no_answer(void) {
     expect_runs(&only, 1, "a late provider, while the server still answers");
     double silence = longest_silence(&only, 2 * REPAIR_MILLISECONDS);
     printf("a provider comes in late: at most %.0f ms without an answer\n", silence);
-    CHECK(silence < SWAP_MILLISECONDS);
+    CHECK(!SWAP_BUDGET_HOLDS || silence < SWAP_MILLISECONDS);
     expect_runs(&only, 2, "a late provider");
     snprintf(expected, sizeof expected, "18000 %ld\n", only.process.child.pid);
     CHECK(hears(running, text, sizeof text) && strcmp(text, expected) == 0);
