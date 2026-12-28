@@ -1816,7 +1816,6 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_run_action_answer, failure);
     FIELD(runtime_processes_run_action_answer, storage);
     FIELD(runtime_processes_run_action_answer, cancelled);
-    FIELD(runtime_processes_run_action_answer, kept);
     SIZE(runtime_processes_run_action_answer);
     FIELD(runtime_processes_definition, size);
     FIELD(runtime_processes_definition, context);

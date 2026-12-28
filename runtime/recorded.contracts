@@ -2098,7 +2098,6 @@ struct runtime_processes_definition runtime_processes_run_action_answer sized 5
   member failure text none - - -
   member storage storage none - - -
   member cancelled u32 none - - -
-  member kept text none - - -
 struct runtime_processes_definition runtime_processes_definition sized 2
   member size u32 none - - -
   member context context none - - -
@@ -3665,4 +3664,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3667
+end 3666

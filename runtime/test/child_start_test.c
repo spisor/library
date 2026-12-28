@@ -10,6 +10,7 @@
 #include "pause.h"
 #include "process_alive.h"
 #include "spisor/definition.h"
+#include "spisor/json_value.h"
 #include "spisor/lock.h"
 #include "process_run.h"
 #include "text_copy.h"
@@ -751,10 +752,16 @@ static void stop_left_over(background_run *background) {
     }
 }
 
-static void check_cancelled(const run_answer *ran) {
+static void check_stopped(const run_answer *ran) {
     CHECK(ran->status == SPISOR_OK && ran->answer.cancelled == 1 && ran->answer.result == NULL);
     CHECK(ran->answer.exit_code == CANCELLED_EXIT_CODE);
-    check_text(ran->answer.failure, "the action was cancelled before it finished", "a cancelled run's failure");
+}
+
+#define CANCELLED "the action was cancelled before it finished"
+
+static void check_cancelled(const run_answer *ran) {
+    check_stopped(ran);
+    check_text(ran->answer.failure, CANCELLED, "a cancelled run's failure");
 }
 
 /**
@@ -904,14 +911,13 @@ static void a_cancel_ends_the_wait_for_the_settings(void) {
     CHECK(runtime_now_milliseconds() - started < 3000);
     let_go_of_the_places(&held);
     check_cancelled(&background.ran);
-    CHECK(background.ran.answer.kept == NULL);
     expect_places("null", "the places of a run that was cancelled first");
     end_background(&background);
     finish_base();
 }
 
 /** A right the user gave for one run stays when the settings cannot be written after it, which the run then says. */
-static void a_run_says_what_it_could_not_take_back(void) {
+static void a_stopped_run_says_what_it_could_not_take_back(void) {
     held_places held;
     start_child_world("setting-kept");
     background_run background = background_of("hang-place");
@@ -921,14 +927,121 @@ static void a_run_says_what_it_could_not_take_back(void) {
     CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
     stop_left_over(&background);
     let_go_of_the_places(&held);
-    check_cancelled(&background.ran);
-    check_text(background.ran.answer.kept,
-               "what it added to the setting places stays there, since the settings folder is locked by another program; "
-               "take it out of that setting yourself",
-               "what the run could not take back");
+    check_stopped(&background.ran);
+    check_text(background.ran.answer.failure,
+               CANCELLED ". But what it added to the setting places stays there, since the settings folder is locked by "
+                         "another program; take it out of that setting yourself",
+               "a stopped run that could not take something back");
     expect_places("[" NEAR_PLACE "]", "the places nobody could write");
     end_background(&background);
     finish_killed_world();
+}
+
+#define STAYS "what it added to the setting asked stays there, since "
+#define TAKE_IT_OUT "take it out of that setting yourself"
+
+/** How often text says what stays, each time with what the user can do. */
+static int times_told(const char *text) {
+    int times = 0;
+    for (const char *at = text; at != NULL && (at = strstr(at, STAYS)) != NULL; at++) {
+        times += strstr(at, TAKE_IT_OUT) != NULL;
+    }
+    return times;
+}
+
+/** Runs spoil-place, whose right for the run cannot be taken back, so that it ends as `ending` says. */
+static run_answer run_that_spoils(const char *ending) {
+    static char input[200];
+    runtime_processes_run_action_argument argument = action_argument("spoil-place");
+    snprintf(input, sizeof input, "{\"name\":\"%s\",\"url\":\"https://a.test\"}", ending);
+    argument.input = input;
+    argument.approved_reach = "https://a.test";
+    char *store = runtime_joined(portable, "access/" PLUGIN ".json");
+    remove(store);
+    spisor_memory_release(store);
+    return run(&argument);
+}
+
+/** The text a caller shows of a run that succeeded: the member of its result, or of its question, named shown. */
+static const char *shown_text(const cJSON *result, const char *shown) {
+    const cJSON *question = cJSON_GetObjectItemCaseSensitive(result, "ask");
+    return shown == NULL ? cJSON_GetStringValue(result) : text_at(question == NULL ? result : question, shown);
+}
+
+static void expect_told_with(const char *ending, const char *shown, const char *before) {
+    run_answer ran = run_that_spoils(ending);
+    cJSON *result = NULL;
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 0 && ran.answer.failure == NULL);
+    CHECK(ran.answer.result != NULL && spisor_json_of_value(ran.answer.result, &result) == SPISOR_OK);
+    const char *text = shown_text(result, shown);
+    if (text == NULL || strncmp(text, before, strlen(before)) != 0 || times_told(text) != 1) {
+        fprintf(stderr, "a run ending with %s: expected \"%s%s\", got \"%s\"\n", ending, before, STAYS,
+                text == NULL ? "" : text);
+        check_failures++;
+    }
+    cJSON_Delete(result);
+    release_run(&ran);
+}
+
+static void a_run_that_succeeded_says_what_it_could_not_take_back(void) {
+    start_child_world("setting-stays-succeeded");
+    expect_told_with("told", "said", "It answers. But ");
+    expect_told_with("untold", "said", "Done. But ");
+    expect_told_with("nothing", "said", "Done. But ");
+    expect_told_with("list", "said", "Done. But ");
+    expect_told_with("text", NULL, "taken. But ");
+    expect_told_with("question", "say", "Which tags? But ");
+    finish_base();
+}
+
+static void what_a_run_answered_stands_beside_what_it_could_not_take_back(void) {
+    static const char *const ENDINGS[][3] = {{"told", "count", "2"}, {"untold", "count", "2"}, {"list", "answer", "[1,2]"}};
+    start_child_world("setting-stays-beside");
+    for (size_t index = 0; index < 3; index++) {
+        run_answer ran = run_that_spoils(ENDINGS[index][0]);
+        cJSON *result = NULL;
+        CHECK(ran.answer.result != NULL && spisor_json_of_value(ran.answer.result, &result) == SPISOR_OK);
+        char *text = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(result, ENDINGS[index][1]));
+        check_text(text, ENDINGS[index][2], "what the run answered");
+        cJSON_free(text);
+        cJSON_Delete(result);
+        release_run(&ran);
+    }
+    finish_base();
+}
+
+static void a_run_that_failed_says_what_it_could_not_take_back(void) {
+    static const char FAILED_WITH[] = "the place could not be reached. But " STAYS;
+    start_child_world("setting-stays-failed");
+    run_answer ran = run_that_spoils("fail");
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3 && ran.answer.failure != NULL);
+    CHECK(ran.answer.failure != NULL && strncmp(ran.answer.failure, FAILED_WITH, strlen(FAILED_WITH)) == 0);
+    CHECK(times_told(ran.answer.failure) == 1);
+    release_run(&ran);
+    finish_base();
+}
+
+static void a_refused_run_says_what_it_could_not_take_back(void) {
+    start_child_world("setting-stays-refused");
+    run_answer ran = run_that_spoils("garbage");
+    CHECK(ran.status == SPISOR_REFUSED && ran.refusal.detail != NULL && strstr(ran.refusal.detail, STAYS) != NULL);
+    check_text(ran.refusal.fix, TAKE_IT_OUT, "what the user can do");
+    release_run(&ran);
+    finish_base();
+}
+
+/** What a run would only have been given is named by nobody when it never began. */
+static void a_run_that_never_began_leaves_nothing_to_say(void) {
+    held_places held;
+    start_child_world("setting-stays-unbegun");
+    hold_the_places(&held);
+    run_answer ran = run_that_spoils("told");
+    let_go_of_the_places(&held);
+    CHECK(ran.status == SPISOR_REFUSED && strstr(ran.refusal.detail, "locked by another program") != NULL);
+    CHECK(strstr(ran.refusal.detail, STAYS) == NULL);
+    CHECK(!exists_in(scratch, "report.json"));
+    release_run(&ran);
+    finish_base();
 }
 
 /** So a stop that is there from the start still leaves the undoing its own time. */
@@ -945,7 +1058,6 @@ static void a_cancel_does_not_end_the_wait_that_takes_back(void) {
     let_go_of_the_places(&held);
     stop_left_over(&background);
     check_cancelled(&background.ran);
-    CHECK(background.ran.answer.kept == NULL);
     expect_places("[]", "the places after a late undoing");
     end_background(&background);
     finish_killed_world();
@@ -1242,7 +1354,12 @@ int main(int count, char **arguments) {
     a_run_waits_for_the_settings_no_longer_than_it_says();
     nothing_runs_beside_what_a_killed_run_left();
     a_cancel_ends_the_wait_for_the_settings();
-    a_run_says_what_it_could_not_take_back();
+    a_stopped_run_says_what_it_could_not_take_back();
+    a_run_that_succeeded_says_what_it_could_not_take_back();
+    what_a_run_answered_stands_beside_what_it_could_not_take_back();
+    a_run_that_failed_says_what_it_could_not_take_back();
+    a_refused_run_says_what_it_could_not_take_back();
+    a_run_that_never_began_leaves_nothing_to_say();
     a_cancel_does_not_end_the_wait_that_takes_back();
     a_cancel_never_requested_changes_nothing();
     a_cancel_after_the_child_exited_keeps_its_result();

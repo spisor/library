@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "action_cancel.h"
+#include "action_stays.h"
 #include "answer_storage.h"
 #include "definition_support.h"
 #include "host_references.h"
@@ -38,7 +39,6 @@
 #define RUN_ACTION_REACH_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_argument, approved_reach)
 #define REACH_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_reach_answer, storage)
 #define RUN_ACTION_CANCELLED_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, cancelled)
-#define RUN_ACTION_KEPT_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, kept)
 
 /** The state and host a call is for, the host NULL for a call that takes none. */
 typedef struct process_target {
@@ -527,10 +527,6 @@ static spisor_status fill_run_action(const cJSON *answered, void *filled) {
         !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "failure"), &answer->failure)) {
         status = SPISOR_OUT_OF_MEMORY;
     }
-    if (status == SPISOR_OK && spisor_has_shape(answer->size, RUN_ACTION_KEPT_SHAPE) &&
-        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "kept"), &answer->kept)) {
-        status = SPISOR_OUT_OF_MEMORY;
-    }
     return status != SPISOR_OK ? status
                                : runtime_storage_value(&answer->storage,
                                                        cJSON_GetObjectItemCaseSensitive(answered, "result"),
@@ -585,6 +581,10 @@ static spisor_status run_action(void *context, const runtime_processes_run_actio
     runtime_child_action_request request = child_request_of(argument, environment);
     answered = runtime_processes_run_action(&request, &operation_refusal);
     cJSON_Delete(environment);
+    if (answered != NULL && !runtime_tell_kept(answered)) {
+        cJSON_Delete(answered);
+        answered = NULL;
+    }
     return runtime_serve_answered(answered, operation_refusal, fill_run_action, answer, RUN_ACTION_ANSWER_SHAPE,
                                   refusal);
 }

@@ -1,3 +1,4 @@
+#include "action_stays.h"
 #include "allocation_failure.h"
 #include "child_start_fixture.h"
 #include "spisor/json_allocation.h"
@@ -17,17 +18,38 @@ typedef struct printed_run {
     char printed[1024];
 } printed_run;
 
-static printed_run run_once(const char *action) {
+/**
+ * More than a run makes once its child ended. What comes before is no other for a run that leaves something, and
+ * each failure costs a child.
+ */
+#define LAST_ALLOCATIONS 1200
+
+/** An action and what it is given. */
+typedef struct tried_run {
+    const char *action;
+    const char *input;
+    /** Its right for the run cannot be taken back, which it says, with RUNTIME_STAYS where memory reaches for no more. */
+    int leaves_something;
+} tried_run;
+
+/** The text a caller shows of result, NULL for none. */
+static const char *shown_result(const spisor_value *result) {
+    const spisor_value *said = result == NULL ? NULL : spisor_value_member(result, "said", strlen("said"));
+    const spisor_value *shown = said == NULL ? result : said;
+    return shown != NULL && shown->kind == SPISOR_VALUE_TEXT ? shown->text : NULL;
+}
+
+static printed_run run_once(const tried_run *tried) {
     printed_run printed;
-    runtime_processes_run_action_argument argument = action_argument(action);
-    int takes_secret = strstr(action, "-secret") != NULL;
-    argument.input = takes_secret ? "{\"endpoint\":\"mine\",\"key\":\"sk-not-a-real-key\"}" : argument.input;
+    runtime_processes_run_action_argument argument = action_argument(tried->action);
+    argument.input = tried->input;
+    argument.approved_reach = tried->leaves_something ? "https://a.test" : NULL;
     runtime_processes_run_action_answer answer;
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     start_empty(&answer, sizeof answer);
     printed.status = processes()->run_action(NULL, &argument, &answer, &refusal);
-    snprintf(printed.printed, sizeof printed.printed, "%d %s %s %s", (int)answer.exit_code,
-             answer.result != NULL && answer.result->kind == SPISOR_VALUE_TEXT ? answer.result->text : "-",
+    const char *shown = shown_result(answer.result);
+    snprintf(printed.printed, sizeof printed.printed, "%d %s %s %s", (int)answer.exit_code, shown == NULL ? "-" : shown,
              answer.failure == NULL ? "-" : answer.failure, refusal.detail == NULL ? "-" : refusal.detail);
     printed.status = empty_unless_answered(printed.status, &answer, sizeof answer);
     processes()->release_run_action_answer(NULL, &answer);
@@ -47,27 +69,44 @@ static int leaves_a_result(allocation_failure_mode mode, spisor_status status) {
     return left;
 }
 
-static int matches_clean(const printed_run *clean, const printed_run *failed, const char *action, uint64_t attempt) {
+/** A run that ran out of memory itself is refused with that alone. */
+static int says_what_stays(const char *printed) {
+    return strstr(printed, "what it added to the setting asked stays there") != NULL ||
+           strstr(printed, RUNTIME_STAYS_MESSAGE) != NULL;
+}
+
+static int matches_clean(const printed_run *clean, const printed_run *failed, const tried_run *tried, uint64_t attempt) {
     if (failed->status == SPISOR_OUT_OF_MEMORY ||
+        (tried->leaves_something && says_what_stays(failed->printed)) ||
         (failed->status == clean->status && strcmp(failed->printed, clean->printed) == 0)) {
         return 1;
     }
-    fprintf(stderr, "%s: failing allocation %llu answered %d \"%s\"; a clean run answers %d \"%s\"\n", action,
+    fprintf(stderr, "%s: failing allocation %llu answered %d \"%s\"; a clean run answers %d \"%s\"\n", tried->action,
             (unsigned long long)attempt, (int)failed->status, failed->printed, (int)clean->status, clean->printed);
     return 0;
 }
 
-static void every_failure_of(const char *action, allocation_failure_mode mode) {
+static void forget_what_was_left(void) {
+    char *store = runtime_joined(portable, "access/" PLUGIN ".json");
+    remove(store);
+    spisor_memory_release(store);
+}
+
+static void every_failure_of(const tried_run *tried, allocation_failure_mode mode) {
+    const char *action = tried->action;
     spisor_memory_fail_at(0);
-    printed_run clean = run_once(action);
+    forget_what_was_left();
+    printed_run clean = run_once(tried);
     uint64_t allocations = spisor_memory_attempts();
-    uint64_t attempt = 1;
+    uint64_t first = tried->leaves_something ? allocations - LAST_ALLOCATIONS : 1;
+    uint64_t attempt = first;
     int ran_whole = 0;
     CHECK(clean.status == SPISOR_OK && results_left() == 0);
     for (; check_failures == 0 && !ran_whole; attempt++) {
+        forget_what_was_left();
         int64_t baseline = spisor_memory_live_blocks();
         fail_allocation(mode, attempt);
-        printed_run failed = run_once(action);
+        printed_run failed = run_once(tried);
         ran_whole = !spisor_memory_failed();
         spisor_memory_fail_at(0);
         if (spisor_memory_live_blocks() != baseline) {
@@ -77,23 +116,32 @@ static void every_failure_of(const char *action, allocation_failure_mode mode) {
         } else if (leaves_a_result(mode, failed.status)) {
             fprintf(stderr, "%s: failing allocation %llu left a result file\n", action, (unsigned long long)attempt);
             check_failures++;
-        } else if (!matches_clean(&clean, &failed, action, attempt)) {
+        } else if (!matches_clean(&clean, &failed, tried, attempt)) {
             check_failures++;
         }
     }
-    printf("run_action %s%s: %llu allocations, failures 1 to %llu checked\n", action,
-           allocation_failure_mode_name(mode), (unsigned long long)allocations, (unsigned long long)(attempt - 1));
+    printf("run_action %s%s: %llu allocations, failures %llu to %llu checked\n", action,
+           allocation_failure_mode_name(mode), (unsigned long long)allocations, (unsigned long long)first,
+           (unsigned long long)(attempt - 1));
 }
 
 int main(void) {
+    static const char SECRETS[] = "{\"endpoint\":\"mine\",\"key\":\"sk-not-a-real-key\"}";
+    static const tried_run TRIED[] = {
+        {"greet", "{}", 0},
+        {"fail", "{}", 0},
+        {"noisy", "{}", 0},
+        {"take-secret", SECRETS, 0},
+        {"tell-secret", SECRETS, 0},
+        {"spoil-place", "{\"name\":\"list\",\"url\":\"https://a.test\"}", 1},
+        {"spoil-place", "{\"name\":\"fail\",\"url\":\"https://a.test\"}", 1},
+    };
     spisor_json_use_library_allocator();
     start_child_world("out-of-memory");
     for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
-        every_failure_of("greet", (allocation_failure_mode)mode);
-        every_failure_of("fail", (allocation_failure_mode)mode);
-        every_failure_of("noisy", (allocation_failure_mode)mode);
-        every_failure_of("take-secret", (allocation_failure_mode)mode);
-        every_failure_of("tell-secret", (allocation_failure_mode)mode);
+        for (size_t index = 0; index < sizeof TRIED / sizeof *TRIED; index++) {
+            every_failure_of(&TRIED[index], (allocation_failure_mode)mode);
+        }
     }
     finish_base();
     return check_summary("out_of_memory_child_start_test");

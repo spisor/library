@@ -474,12 +474,21 @@ static void what_an_install_did_not_come_to_is_done_at_the_next_start(void) {
 }
 
 /** Lists QUILL_PLUGIN with actions. */
+#define ASKED_TOWN                                                                                 \
+    "\"inputs\": {\"name\": {\"type\": \"text\"}, \"river\": {\"type\": \"text\", \"asked\": true}}, "  \
+    "\"setting\": {\"key\": \"towns\", \"until\": {\"input\": \"river\", \"key\": \"asked\"}, "          \
+    "\"add\": {\"id\": \"name\", \"river\": \"river\"}}"
+
 static void list_acting_plugin(install_base *base) {
     static const char *const MANIFEST =
         "{\"id\": \"" QUILL_PLUGIN "\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", \"actions\": {"
         "\"render\": {\"label\": \"Render\", \"inputs\": {\"name\": {\"label\": \"Name\", \"type\": \"text\"}}}, "
         "\"sign-in\": {\"label\": \"Sign in\", \"inputs\": {\"key\": {\"label\": \"Key\", \"type\": \"secret\"}}}, "
-        "\"exit-5\": {\"label\": \"Fail\"}}}";
+        "\"exit-5\": {\"label\": \"Fail\"}, "
+        "\"exit-0-spoiling\": {\"label\": \"Ask\", " ASKED_TOWN "}, "
+        "\"exit-5-spoiling\": {\"label\": \"Ask in vain\", " ASKED_TOWN "}}, "
+        "\"settings\": {\"towns\": {\"type\": \"structured\", \"layer\": \"portable\"}, "
+        "\"asked\": {\"type\": \"structured\", \"layer\": \"portable\"}}}";
     list_file(base, catalog_item(base, QUILL_PLUGIN, "plugin", "fixture-one", "1.0.0"), QUILL_PLUGIN, "1.0.0",
               "plugin.json", MANIFEST, 0);
     write_catalog(base);
@@ -524,6 +533,35 @@ static void it_runs_an_action_of_one_of_its_plugins(void) {
     expect_contains(run.err, "action needs the plugin and the action", "without an action");
     program_free(&run);
     finish_world(&world);
+}
+
+static void expect_said_once(const char *text, const char *part) {
+    const char *found = text == NULL ? NULL : strstr(text, part);
+    if (found == NULL || strstr(found + 1, part) != NULL) {
+        fprintf(stderr, "expected once \"%s\" in \"%s\"\n", part, text == NULL ? "" : text);
+        check_failures++;
+    }
+}
+
+/** Runs an action whose setting for the run cannot be taken back; the exit code stays the action's own. */
+static void expect_told_what_stays(const char *action, int code) {
+    const char *words[] = {QUILL_PLUGIN, action, "--input", "name=ulm", NULL};
+    host_world world;
+    program run;
+    start_program_world(&world, "action-stays", QUILL_LOADER_PATH);
+    list_acting_plugin(&world.base);
+    expect_install(&world, 0, NULL, "the first install");
+    CHECK(run_quill_action(&world, &run, words) == code);
+    expect_said_once(run.err, "what it added to the setting asked stays there, since ");
+    expect_said_once(run.err, "take it out of that setting yourself");
+    CHECK((strstr(run.out, "{\"fixture\":\"result\"}") != NULL) == (code == 0));
+    program_free(&run);
+    finish_world(&world);
+}
+
+static void an_action_that_leaves_something_behind_still_ends_as_it_did(void) {
+    expect_told_what_stays("exit-0-spoiling", 0);
+    expect_told_what_stays("exit-5-spoiling", 5);
 }
 
 /** Removes the signals of the held program at step, if there are any. */
@@ -1189,6 +1227,7 @@ int main(int count, char **arguments) {
         CASE(the_library_that_draws_is_the_one_the_user_chose),
         CASE(its_plugins_are_shown_on_a_page_of_the_runtime),
         CASE(it_runs_an_action_of_one_of_its_plugins),
+        CASE(an_action_that_leaves_something_behind_still_ends_as_it_did),
         CASE(an_install_killed_anywhere_is_finished_by_the_command),
         CASE(one_killed_between_two_hosts_is_finished_by_either),
         CASE(a_layer_starts_while_a_plugin_is_added_beside_an_open_window),

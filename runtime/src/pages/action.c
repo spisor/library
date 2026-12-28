@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "action_stays.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "pages/paint.h"
@@ -201,10 +202,7 @@ static spisor_status take_answer(runtime_pages_page *page, cJSON *answer, int *a
 
 /** Has page say too what of its change the run could not take back, NULL for nothing; 0 when memory runs out. */
 static int say_kept(runtime_pages_page *page, const char *kept) {
-    size_t length = page->said == NULL ? 0 : strlen(page->said);
-    int is_sentence = length > 0 && page->said[length - 1] == '.';
-    const char *parts[] = {length == 0 ? "" : page->said, length == 0 ? "" : is_sentence ? " But " : ". But ", kept};
-    return kept == NULL || runtime_pages_say(page, spisor_joined_text(parts, 3), TERMINAL_ROLE_DANGER_TEXT);
+    return kept == NULL || runtime_pages_say(page, runtime_text_with_kept(page->said, kept), TERMINAL_ROLE_DANGER_TEXT);
 }
 
 spisor_status runtime_pages_settle_action(runtime_pages_page *page) {

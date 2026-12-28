@@ -36,7 +36,8 @@
  * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
  * own pid and start to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its own
  * to `grandchild` there and never exiting either; `late-garbage-place` writes `child` there too and does as `garbage` once
- * a file `go` stands beside it; any other writes nothing and exits 0.
+ * a file `go` stands beside it; `spoil-place` leaves no list in the setting `asked` of its plugin and then ends as its
+ * input's `name` says; any other writes nothing and exits 0.
  */
 
 #define ACTION_ARGUMENTS 9
@@ -145,6 +146,17 @@ static void keep_access_store(void) {
     }
 }
 
+static void spoil_access_store(void) {
+    const char *portable = getenv("SPISOR_HOME");
+    char path[4096];
+    snprintf(path, sizeof path, "%s/access/plugin-stub.json", portable == NULL ? "" : portable);
+    FILE *file = fopen(path, "wb");
+    if (file != NULL) {
+        fputs("{\"asked\":\"no list\"}", file);
+        fclose(file);
+    }
+}
+
 static int write_result(const char *path, const char *text) {
     make_parent(path);
     FILE *file = fopen(path, "wb");
@@ -245,6 +257,28 @@ static void hang(const char *program) {
     wait_for_ever();
 }
 
+/** Ends as the `name` of input says, writing nothing for one it does not know. */
+static int end_as_named(const char *input, const char *result) {
+    static const char *const RESULTS[][2] = {
+        {"\"question\"", "{\"ask\":{\"input\":\"tags\",\"say\":\"Which tags?\"}}"},
+        {"\"told\"", "{\"said\":\"It answers.\",\"count\":2}"},
+        {"\"untold\"", "{\"count\":2}"},
+        {"\"text\"", "\"taken\""},
+        {"\"list\"", "[1,2]"},
+        {"\"garbage\"", "not json"},
+    };
+    if (strstr(input, "\"fail\"") != NULL) {
+        fputs("the place could not be reached", stderr);
+        return 3;
+    }
+    for (size_t index = 0; index < sizeof RESULTS / sizeof *RESULTS; index++) {
+        if (strstr(input, RESULTS[index][0]) != NULL) {
+            return write_result(result, RESULTS[index][1]);
+        }
+    }
+    return 0;
+}
+
 int main(int count, char **arguments) {
     if (count == 2 && strcmp(arguments[1], "grandchild") == 0) {
         write_pid("grandchild");
@@ -268,6 +302,10 @@ int main(int count, char **arguments) {
     }
     if (strcmp(action, "look-place") == 0) {
         keep_access_store();
+    }
+    if (strcmp(action, "spoil-place") == 0) {
+        spoil_access_store();
+        return end_as_named(arguments[7], result);
     }
     if (strcmp(action, "ask-twice") == 0 && strstr(arguments[7], "\"fail\"") != NULL) {
         fputs("asked and failed", stderr);

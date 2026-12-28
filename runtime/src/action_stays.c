@@ -1,0 +1,79 @@
+#include "action_stays.h"
+
+#include <string.h>
+
+#include "action_setting.h"
+#include "json_members.h"
+#include "json_service.h"
+#include "spisor/allocation.h"
+#include "text_builder.h"
+
+#define DONE "Done."
+
+char *runtime_text_with_kept(const char *text, const char *kept) {
+    size_t length = text == NULL ? 0 : strlen(text);
+    int is_sentence = length > 0 && strchr(".!?", text[length - 1]) != NULL;
+    const char *parts[] = {length == 0 ? "" : text, length == 0 ? "" : is_sentence ? " But " : ". But ", kept};
+    return spisor_joined_text(parts, 3);
+}
+
+/** Has object hold text as name, in the place of what it holds there; 0 when memory runs out. */
+static int put_text(cJSON *object, const char *name, const char *text) {
+    cJSON *item = cJSON_CreateString(text);
+    if (cJSON_GetObjectItemCaseSensitive(object, name) == NULL) {
+        return runtime_add_owned(object, name, item);
+    }
+    if (item == NULL || !cJSON_ReplaceItemInObjectCaseSensitive(object, name, item)) {
+        cJSON_Delete(item);
+        return 0;
+    }
+    return 1;
+}
+
+/** Puts kept behind the text object holds as name, or behind without where it holds none. */
+static int tell_in(cJSON *object, const char *name, const char *without, const char *kept) {
+    const char *text = runtime_json_nonempty_text(object, name);
+    char *told = runtime_text_with_kept(text == NULL ? without : text, kept);
+    int is_told = (told != NULL && put_text(object, name, told)) || put_text(object, name, RUNTIME_STAYS);
+    spisor_memory_release(told);
+    return is_told;
+}
+
+/** The result of answer as an object that can say something, what it was before standing in it as `answer`. */
+static cJSON *speaking_result(cJSON *answer) {
+    cJSON *result = cJSON_GetObjectItemCaseSensitive(answer, "result");
+    if (cJSON_IsObject(result)) {
+        return result;
+    }
+    cJSON *speaking = cJSON_CreateObject();
+    int is_nothing = result == NULL || cJSON_IsNull(result);
+    if (speaking != NULL && !is_nothing && !runtime_add_owned(speaking, "answer", cJSON_Duplicate(result, 1))) {
+        cJSON_Delete(speaking);
+        return NULL;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(answer, "result");
+    return runtime_add_owned(answer, "result", speaking) ? speaking : NULL;
+}
+
+static int tell_success(cJSON *answer, const char *kept) {
+    cJSON *result = cJSON_GetObjectItemCaseSensitive(answer, "result");
+    if (cJSON_IsString(result)) {
+        return tell_in(answer, "result", DONE, kept);
+    }
+    if (runtime_is_question(result)) {
+        return tell_in(cJSON_GetObjectItemCaseSensitive(result, "ask"), "say", NULL, kept);
+    }
+    cJSON *speaking = speaking_result(answer);
+    return speaking != NULL && tell_in(speaking, "said", DONE, kept);
+}
+
+int runtime_tell_kept(cJSON *answer) {
+    cJSON *kept = cJSON_DetachItemFromObjectCaseSensitive(answer, "kept");
+    if (kept == NULL) {
+        return 1;
+    }
+    int is_told = cJSON_GetObjectItemCaseSensitive(answer, "failure") != NULL ? tell_in(answer, "failure", NULL, kept->valuestring)
+                                                         : tell_success(answer, kept->valuestring);
+    cJSON_Delete(kept);
+    return is_told;
+}

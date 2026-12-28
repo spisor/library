@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "action_declaration.h"
+#include "action_stays.h"
 #include "allocation.h"
 #include "refusal_json.h"
 #include "config.h"
@@ -541,7 +542,7 @@ static cJSON *kept_refusal(const runtime_action_change *change, cJSON *refusal) 
                            runtime_json_text(refusal, "message")};
     cJSON *kept = refusal == NULL ? NULL : spisor_refusal_json(parts, 4, "take it out of that setting yourself");
     cJSON_Delete(refusal);
-    return kept;
+    return kept == NULL ? runtime_refusal(RUNTIME_STAYS_MESSAGE, RUNTIME_STAYS_FIX) : kept;
 }
 
 int runtime_end_action_change(runtime_action_change *change, int is_done, cJSON **refusal) {

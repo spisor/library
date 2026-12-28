@@ -10,6 +10,7 @@
 #include "action_manifest.h"
 #include "action_declaration.h"
 #include "action_setting.h"
+#include "action_stays.h"
 #include "exposed_input.h"
 #include "held_secrets.h"
 #include "hosts_layer_start.h"
@@ -324,11 +325,15 @@ static int make_change(const runtime_child_action_request *request, runtime_acti
     return is_made;
 }
 
-/** told, an answer or a refusal, naming in `kept` what could not be taken back; NULL, told freed, when memory runs out. */
+/**
+ * told, an answer or a refusal, naming in `kept` what could not be taken back, for the pages; RUNTIME_STAYS where memory
+ * does not reach for that, and NULL, told freed, where it does not reach for this either.
+ */
 static cJSON *with_kept(cJSON *told, const cJSON *kept) {
     const char *parts[] = {runtime_json_text(kept, "message"), "; ", runtime_json_text(kept, "fix")};
     char *text = told == NULL || kept == NULL ? NULL : spisor_joined_text(parts, 3);
-    int is_told = text != NULL && cJSON_AddStringToObject(told, "kept", text) != NULL;
+    int is_told = told != NULL && ((text != NULL && cJSON_AddStringToObject(told, "kept", text) != NULL) ||
+                                   cJSON_AddStringToObject(told, "kept", RUNTIME_STAYS) != NULL);
     spisor_memory_release(text);
     if (!is_told) {
         cJSON_Delete(told);
@@ -344,7 +349,7 @@ static cJSON *refusal_with_kept(cJSON *refusal, const cJSON *kept) {
                            runtime_json_text(kept, "message")};
     cJSON *both = kept == NULL ? NULL : spisor_refusal_json(parts, 3, runtime_json_text(kept, "fix"));
     cJSON_Delete(refusal);
-    return with_kept(both, kept);
+    return with_kept(both == NULL ? runtime_refusal(RUNTIME_STAYS_MESSAGE, RUNTIME_STAYS_FIX) : both, kept);
 }
 
 /** run_given once the setting the action declares was changed, a change it added taken back unless the run is done. */

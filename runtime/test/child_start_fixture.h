@@ -49,6 +49,7 @@
     "{\"add-place\":{" CHILD_CALL "," PLACE_INPUTS "},\"tell-secret-place\":{" CHILD_CALL "," PLACE_INPUTS "}," \
     "\"ask-place\":{" CHILD_CALL "," PLACE_INPUTS "},\"hang-place\":{" CHILD_CALL "," PLACE_INPUTS "},"                                              \
     "\"look-place\":{" CHILD_CALL "," ASKED_PLACE_INPUTS "},"                                       \
+    "\"spoil-place\":{" CHILD_CALL "," ASKED_PLACE_INPUTS "},"                                      \
     "\"remove-place\":{" CHILD_CALL ",\"item\":\"name\",\"confirm\":\"Remove it?\",\"tone\":\"danger\","  \
     "\"inputs\":{\"name\":{\"type\":\"text\"}},"                                                  \
     "\"setting\":{\"key\":\"places\",\"remove\":{\"id\":\"name\"}}},"                             \

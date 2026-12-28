@@ -579,7 +579,10 @@ it as the argument's `cancel`, and `request_cancel`, from any thread, stops the 
 stayed in its job object (Windows) or process group (elsewhere) before it returns; `run_action` then answers
 `cancelled` 1 with a failure saying so. Before the child starts it ends the wait for the settings, which a run that changes
 one waits for five seconds at most. A change that has to be taken back after the run has five seconds of its own; where that
-fails, `kept` says what stays in which setting and why, since the plugin may reach it still, and a run beside what a killed one
+fails, a sentence says what stays in which setting, why and what the user can do, since the plugin may reach it still. It stands
+once, behind the text every caller shows anyway: `failure` for a run that failed or was stopped, `said` of the result for one that
+succeeded, `say` for one that asks, and the detail of a refusal; `spisor-host action` writes it behind what the action said and
+exits as the action did. A run beside what a killed one
 left is refused while that cannot be taken out. A descendant that asks to leave, through `CREATE_BREAKAWAY_FROM_JOB` on Windows
 or `setsid` elsewhere, is let go on every OS, as a host an action starts to outlive it must be. A request after the child
 exited by itself stops nothing. On POSIX the child leads a process group of its own, so a terminal's SIGINT or SIGHUP
