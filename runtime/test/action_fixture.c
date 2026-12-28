@@ -12,6 +12,7 @@
 #include <direct.h>
 #include <process.h>
 #include <windows.h>
+#include <aclapi.h>
 #include <debugapi.h>
 #define make_folder(path) _mkdir(path)
 #define process_id() ((long)GetCurrentProcessId())
@@ -45,7 +46,7 @@
  * LARGE_BYTES of memory and no stream, so the system takes a while to end it and no pipe tells of it;
  * `hang-threads` does as `hang-large` with a grandchild of several threads whose first one has ended; `hang-held` has a
  * process outside its group hold it as a debugger, so the system keeps it from ending until that one ends, whose pid stands
- * in `grandchild`; `late-garbage-place` writes `child` there too and does as `garbage` once a file `go` stands beside it; `spoil-place`
+ * in `grandchild`; `hang-closed`, on Windows, does as `hang` with a grandchild nobody may open; `late-garbage-place` writes `child` there too and does as `garbage` once a file `go` stands beside it; `spoil-place`
  * leaves no list in the setting `asked` of its plugin and then ends as its input's `name` says; any other writes nothing
  * and exits 0.
  */
@@ -53,6 +54,7 @@
 #define ACTION_ARGUMENTS 9
 #define LARGE_BYTES ((size_t)256 * 1024 * 1024)
 #define THREADS 12
+#define SECONDS_A_DAY 86400
 #define HELD_VARIABLE "SPISOR_FIXTURE_HELD"
 #define OUTPUT_LIMIT 4096
 #define WARNING_LENGTH 1000
@@ -286,6 +288,13 @@ static void hold_much_memory(void) {
     wait_for_ever();
 }
 
+/** @implNote It returns, unlike wait_for_ever, behind which a thread's own return counts as code never reached. */
+static void rest_a_day(void) {
+    for (int second = 0; second < SECONDS_A_DAY; second++) {
+        rest_a_second();
+    }
+}
+
 #if defined(_WIN32)
 static DWORD WINAPI wait_beside(LPVOID tells) {
 #else
@@ -295,7 +304,7 @@ static void *wait_beside(void *tells) {
         rest_a_second();
         write_pid("grandchild");
     }
-    wait_for_ever();
+    rest_a_day();
     return 0;
 }
 
@@ -337,6 +346,20 @@ static void hold_as_debugger(void) {
     write_pid("grandchild");
     wait_for_ever();
 }
+
+#if defined(_WIN32)
+/** Lets nobody open this process, by an access list that names no one. */
+static void hang_closed(void) {
+    ACL nobody;
+    InitializeAcl(&nobody, sizeof nobody, ACL_REVISION);
+    if (SetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &nobody, NULL) !=
+        ERROR_SUCCESS) {
+        exit(2);
+    }
+    write_pid("grandchild");
+    wait_for_ever();
+}
+#endif
 
 static void hang_held(const char *program) {
     char own[32];
@@ -390,6 +413,11 @@ int main(int count, char **arguments) {
     if (count == 2 && strcmp(arguments[1], "threaded-grandchild") == 0) {
         hold_much_memory_in_threads();
     }
+#if defined(_WIN32)
+    if (count == 2 && strcmp(arguments[1], "closed-grandchild") == 0) {
+        hang_closed();
+    }
+#endif
     if (count == 2 && strcmp(arguments[1], "holder") == 0) {
         hold_as_debugger();
     }
@@ -463,6 +491,9 @@ int main(int count, char **arguments) {
     }
     if (strcmp(action, "hang-threads") == 0) {
         hang(arguments[0], "threaded-grandchild");
+    }
+    if (strcmp(action, "hang-closed") == 0) {
+        hang(arguments[0], "closed-grandchild");
     }
     if (strcmp(action, "hang-held") == 0) {
         hang_held(arguments[0]);

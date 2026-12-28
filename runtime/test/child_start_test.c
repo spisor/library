@@ -870,6 +870,53 @@ static void a_run_answers_once_its_grandchild_has_ended(const char *action, void
     finish_killed_world();
 }
 
+#if defined(_WIN32)
+static int is_grandchild_noted(const void *unused) {
+    (void)unused;
+    return exists_in(pids, "grandchild");
+}
+
+/** Gives up the privilege that opens every process, which an elevated shell may hand on. */
+static void give_up_debugging(void) {
+    HANDLE token = NULL;
+    TOKEN_PRIVILEGES given = {.PrivilegeCount = 1};
+    CHECK(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token));
+    CHECK(LookupPrivilegeValueW(NULL, L"SeDebugPrivilege", &given.Privileges[0].Luid));
+    CHECK(AdjustTokenPrivileges(token, FALSE, &given, 0, NULL, NULL));
+    CloseHandle(token);
+}
+
+static int may_open_grandchild(void) {
+    char *text = text_in(pids, "grandchild");
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, strtoul(text, NULL, 10));
+    spisor_memory_release(text);
+    if (process != NULL) {
+        CloseHandle(process);
+    }
+    return process != NULL || GetLastError() != ERROR_ACCESS_DENIED;
+}
+
+/** One that lets nobody open it ends with its job all the same, which then is all there is to know of it. */
+static void a_grandchild_nobody_may_open_is_not_said_to_run_on(void) {
+    start_child_world("hang-closed");
+    give_up_debugging();
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument("hang-closed");
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(is_grandchild_noted, NULL, STARTED_MILLISECONDS));
+    CHECK(!may_open_grandchild());
+    request_cancel(background.argument.cancel);
+    runtime_thread_join(&background.thread);
+    check_cancelled(&background.ran);
+    release_run(&background.ran);
+    processes()->release_cancel(NULL, background.argument.cancel);
+    finish_killed_world();
+}
+#endif
+
 #if !defined(__APPLE__)
 #define ENDING_MILLISECONDS 5000.0
 #define MAY_STILL_RUN                                                                             \
@@ -1477,6 +1524,9 @@ int main(int count, char **arguments) {
     a_run_answers_once_its_grandchild_has_ended("hang-threads", request_cancel);
 #if !defined(_WIN32)
     a_run_answers_once_its_grandchild_has_ended("hang-large", request_cancel_without_descriptors);
+#endif
+#if defined(_WIN32)
+    a_grandchild_nobody_may_open_is_not_said_to_run_on();
 #endif
 #if !defined(__APPLE__)
     a_child_that_cannot_end_holds_no_run_for_ever();
