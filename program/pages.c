@@ -62,7 +62,7 @@ spisor_program_pages_outcome spisor_program_show_pages(spisor_program *program, 
     }
     program->drawing = spisor_program_pages(program, DRAWING, DRAWING_REVISION, refusal);
     if (program->drawing == NULL) {
-        return *refusal == NULL ? SPISOR_PROGRAM_PAGES_UNSEEN : SPISOR_PROGRAM_PAGES_FAILED;
+        return program_has_drawing(program) ? SPISOR_PROGRAM_PAGES_FAILED : SPISOR_PROGRAM_PAGES_UNSEEN;
     }
     int is_shown = open_terminal(program, shown, refusal) && run_terminal(program, &ended, refusal);
     int is_signalled = ended.reason == TERMINAL_REASON_SIGNAL;

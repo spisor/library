@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "allocation_failure.h"
 #include "check.h"
+#include "spisor/allocation.h"
 
 /** What a maker was called for, as `<maker> <call> <page>`. */
 static char called[128];
@@ -75,8 +77,21 @@ static void a_full_table_takes_no_more(void) {
     CHECK(table.program.tell(table.program.context, "late/page") == SPISOR_MALFORMED);
 }
 
+static void pages_are_passed_on_when_no_memory_is_left(void) {
+    terminal_program orchard = maker_called("orchard");
+    spisor_program_page_table table;
+    fail_allocation(FAIL_EVERY_LATER_ALLOCATION, 1);
+    spisor_program_start_page_table(&table);
+    CHECK(spisor_program_add_page_part(&table, (spisor_program_page_part){"orchard/", &orchard}));
+    CHECK(table.program.tell(table.program.context, "orchard/tree") == SPISOR_OK);
+    CHECK(table.program.left(table.program.context, "orchard/tree") == SPISOR_OK);
+    CHECK(!spisor_memory_failed());
+    spisor_memory_fail_at(0);
+}
+
 int main(void) {
     every_call_goes_to_who_makes_the_page();
     a_full_table_takes_no_more();
+    pages_are_passed_on_when_no_memory_is_left();
     return check_summary("page_table_test");
 }

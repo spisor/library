@@ -65,6 +65,9 @@ void program_reached(const char *step);
 #define program_reached(step) ((void)0)
 #endif
 
+/** Whether a library that draws is in use for this program, whether or not it can be loaded. */
+int program_has_drawing(const spisor_program *program);
+
 /** Has the fix of refusal name an installed spisor-host by its path, since none is on the user's PATH; NULL is let be. */
 void program_name_fix(const spisor_program *program, cJSON *refusal);
 
