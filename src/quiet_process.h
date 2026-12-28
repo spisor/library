@@ -31,7 +31,8 @@ typedef int spisor_stream;
  *
  * With `is_grouped`, or a stop, a stop reaches every process the child started, and so does the end of this process, a
  * hard kill included. What is left of them when the child ends by itself is ended too, or with `leaves_rest` let go.
- * The run answers once all it ends have ended, or after five seconds when the system holds one of them longer.
+ * The run answers once all it ends have ended, the child too. Where that is not known five seconds after it began to end
+ * them, as when the system holds one in a call nothing ends, it answers with `may_still_run` 1, the outcome the same.
  * On Windows `line`, when not NULL, is the whole command line, which names the program in place of the other two.
  *
  * @implNote Both files are opened here, through the wide APIs on Windows, so a path the child could not take as an
@@ -77,6 +78,7 @@ typedef struct spisor_quiet_end {
     spisor_quiet_outcome outcome;
     int64_t exit_code;
     unsigned long error;
+    int may_still_run;
 } spisor_quiet_end;
 
 /**
@@ -96,10 +98,13 @@ typedef struct spisor_quiet_end {
  */
 spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *run);
 
+/** What a reason says behind the rest of a run with `may_still_run`. */
+#define SPISOR_QUIET_MAY_STILL_RUN ", though something it started may still run"
+
 /** Room for what spisor_quiet_reason writes. */
 #define SPISOR_QUIET_REASON_BYTES 256
 
-/** Why a run gave no exit code of its own, for a sentence that names the program. */
+/** Why a run gave no exit code of its own, and that something may still run, for a sentence that names the program. */
 void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_REASON_BYTES]);
 
 #endif

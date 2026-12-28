@@ -263,9 +263,9 @@ runtime_test(scope_threads_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJE
 target_link_libraries(scope_threads_test PRIVATE weivel_standard)
 
 add_executable(action_fixture action_fixture.c ${PROJECT_SOURCE_DIR}/runtime/src/process_alive.c)
-target_include_directories(action_fixture PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+target_include_directories(action_fixture PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src ${PROJECT_SOURCE_DIR}/src)
 if(UNIX)
-    target_link_libraries(action_fixture PRIVATE m)
+    target_link_libraries(action_fixture PRIVATE m Threads::Threads)
 endif()
 spisor_strict_warnings(action_fixture)
 runtime_test(child_start_test ${known_process_sources} ${runtime_install_test_objects})

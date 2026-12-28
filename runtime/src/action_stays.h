@@ -5,8 +5,8 @@
 
 /**
  * @file
- * What a run's caller hears of what was given for that run and could not be taken back: `kept`, a sentence of what stays,
- * why, and what the user can do. The caller shows it by showing the texts it shows anyway.
+ * What a run's caller hears of what was given for that run and could not be taken back, and of what it started that may
+ * still run: `kept`, a sentence of what stays, why, and what the user can do. The caller shows it by showing the texts it shows anyway.
  */
 
 #define RUNTIME_STAYS_MESSAGE "what it added to the settings of its plugin may still stand there"

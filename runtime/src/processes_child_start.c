@@ -30,6 +30,8 @@
 #define PLACES_FIX "pass the cache and state that places' resolve answers for the same environment"
 #define UNREADABLE_RESULT_MESSAGE "the result the action's run wrote could not be read as JSON"
 #define CANCELLED_FAILURE "the action was cancelled before it finished"
+#define STILL_RUNS_MESSAGE "something it started may still run, since it did not end in five seconds"
+#define STILL_RUNS_FIX "look for it and end it yourself"
 #define CANCEL_HELD_MESSAGE "the cancel is given to another action that is still running"
 #define CANCEL_HELD_FIX "open a cancel for each action that runs at the same time"
 #define EXIT_SENTENCE_SIZE 96
@@ -226,6 +228,36 @@ static cJSON *answer_of(int64_t exit_code, const char *text, const char *errors,
     return answer;
 }
 
+/** Has told name text in `kept`, behind what it names there already; 0 when memory runs out. */
+static int add_kept(cJSON *told, const char *text) {
+    const char *before = runtime_json_text(told, "kept");
+    const char *parts[] = {before == NULL ? "" : before, before == NULL ? "" : ". And ", text};
+    char *joined = spisor_joined_text(parts, 3);
+    cJSON *kept = joined == NULL ? NULL : cJSON_CreateString(joined);
+    int is_added = kept != NULL && (before == NULL ? cJSON_AddItemToObject(told, "kept", kept)
+                                                   : cJSON_ReplaceItemInObjectCaseSensitive(told, "kept", kept));
+    if (!is_added) {
+        cJSON_Delete(kept);
+    }
+    spisor_memory_release(joined);
+    return is_added;
+}
+
+/** answer, or else *refusal, saying too that something may still run; NULL for both when memory runs out. */
+static cJSON *telling_what_runs(cJSON *answer, cJSON **refusal) {
+    const char *message = runtime_json_text(*refusal, "message");
+    if (answer == NULL && message != NULL) {
+        const char *parts[] = {message, "; ", STILL_RUNS_MESSAGE};
+        cJSON *both = spisor_refusal_json(parts, 3, STILL_RUNS_FIX);
+        cJSON_Delete(*refusal);
+        *refusal = both;
+    } else if (answer != NULL && !add_kept(answer, STILL_RUNS_MESSAGE "; " STILL_RUNS_FIX)) {
+        cJSON_Delete(answer);
+        return NULL;
+    }
+    return answer;
+}
+
 /**
  * Runs the layer's start and answers what it did. The result file is removed whatever happened once the start was
  * attempted, since a child that ran may have written it before memory ran out.
@@ -235,12 +267,13 @@ static cJSON *run_layer(const cJSON *layer, const char *result, const cJSON *sec
     int64_t exit_code = 1;
     int out_of_memory = 0;
     int cancelled = 0;
+    int may_still_run = 0;
     char *errors = NULL;
     char *problem = NULL;
     runtime_reported_run reported = {runtime_json_text(layer, "executable"),
                                      cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
                                      cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel, pipe, 0};
-    int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem);
+    int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &may_still_run, &problem);
     int failed = ran && exit_code != 0 && !cancelled;
     char *text = failed ? NULL : runtime_take_result(result, ran && !cancelled ? 0 : 1, &out_of_memory);
     out_of_memory = (failed && !prefer_reason(&errors, result)) || out_of_memory;
@@ -253,6 +286,7 @@ static cJSON *run_layer(const cJSON *layer, const char *result, const cJSON *sec
     } else if (ran && !out_of_memory) {
         answer = answer_of(exit_code, text, errors, refusal);
     }
+    answer = ran && may_still_run ? telling_what_runs(answer, refusal) : answer;
     spisor_memory_release(text);
     spisor_memory_release(problem);
     spisor_memory_release(errors);
@@ -332,8 +366,7 @@ static int make_change(const runtime_child_action_request *request, runtime_acti
 static cJSON *with_kept(cJSON *told, const cJSON *kept) {
     const char *parts[] = {runtime_json_text(kept, "message"), "; ", runtime_json_text(kept, "fix")};
     char *text = told == NULL || kept == NULL ? NULL : spisor_joined_text(parts, 3);
-    int is_told = told != NULL && ((text != NULL && cJSON_AddStringToObject(told, "kept", text) != NULL) ||
-                                   cJSON_AddStringToObject(told, "kept", RUNTIME_STAYS) != NULL);
+    int is_told = told != NULL && ((text != NULL && add_kept(told, text)) || add_kept(told, RUNTIME_STAYS));
     spisor_memory_release(text);
     if (!is_told) {
         cJSON_Delete(told);

@@ -189,9 +189,10 @@ static int ask(runtime_install_run *run, const asked_host *host, const char *res
     char *errors = NULL;
     char *problem = NULL;
     int cancelled = 0;
+    int may_still_run = 0;
     int out_of_memory = 0;
     int ran = program != NULL && arguments != NULL && environment != NULL &&
-              runtime_run_reporting_errors(&reported, &code, &errors, &cancelled, &problem);
+              runtime_run_reporting_errors(&reported, &code, &errors, &cancelled, &may_still_run, &problem);
     cJSON *said = take_answer(result, &out_of_memory);
     int reported_it = ran ? !out_of_memory && errors != NULL && report_answer(run, host, said, code, errors, done)
                           : problem != NULL && report_silent(run, host, "could not be run", problem);

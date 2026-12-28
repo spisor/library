@@ -131,21 +131,23 @@ int spisor_group_watcher_start(pid_t group, spisor_group_watcher *watcher) {
 
 static void forget(spisor_group_watcher *watcher) {
     close(watcher->pipe);
-    reap(watcher->pid);
     watcher->pid = 0;
     watcher->pipe = -1;
 }
 
-void spisor_group_watcher_release(spisor_group_watcher *watcher) {
-    if (watcher->pid > 0) {
-        spisor_group_end(watcher->group);
-        forget(watcher);
+int spisor_group_watcher_release(spisor_group_watcher *watcher, double until) {
+    if (watcher->pid <= 0) {
+        return 1;
     }
+    int has_ended = spisor_group_end(watcher->group, watcher->pid, until);
+    forget(watcher);
+    return has_ended;
 }
 
 void spisor_group_watcher_let_go(spisor_group_watcher *watcher) {
     if (watcher->pid > 0) {
         kill(watcher->pid, SIGKILL);
+        reap(watcher->pid);
         forget(watcher);
     }
 }

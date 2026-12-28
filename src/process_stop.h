@@ -36,6 +36,9 @@ void spisor_process_stop_request(spisor_process_stop *stop);
 /** Whether the stop is requested. Safe from any thread. */
 int spisor_process_stop_is_requested(spisor_process_stop *stop);
 
+/** Whether the group of the run holding it was stopped, which does not say that it has ended. Safe from any thread. */
+int spisor_process_stop_has_stopped(spisor_process_stop *stop);
+
 /** What the child of a run that was stopped exits with. */
 int spisor_process_stop_exit_code(void);
 

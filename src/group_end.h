@@ -3,15 +3,19 @@
 
 #include <sys/types.h>
 
+/** How long a run waits in all for what it told to end. */
+#define SPISOR_ENDING_MILLISECONDS 5000
+
 /**
- * Kills every process of `group` and waits until each has ended, one that nobody has reaped yet counting as ended; for
- * five seconds at most, since the system may hold one in a call no signal ends. The caller has a member of the group it
- * has not reaped, so the id names no other group meanwhile.
+ * Kills every process of `group`, reaps `holder`, a child of this process in the group that is not reaped yet, so that
+ * the id names no other group before, and waits until every process of the group has ended, one that nobody has reaped
+ * yet counting as ended: 1 then, and 0 when that is not known by `until` on the monotonic clock.
  *
- * @implNote A kill returns before what it killed has ended, and whether a group still stands cannot be asked with a
- * signal, which a process nobody has reaped takes too. The kill is repeated with each look, for a process that a member
- * was forking as the last one landed.
+ * @implNote A kill returns before what it killed has ended. Whether anyone is left is asked with a signal that does
+ * nothing first, which costs nothing for the group that is empty as most are; only then is it looked at who that is,
+ * since one nobody has reaped takes the signal too. Linux kills a group whole, a process being forked in it included.
+ * On macOS a kill can miss that one, so there it is repeated with each look and the holder reaped last.
  */
-void spisor_group_end(pid_t group);
+int spisor_group_end(pid_t group, pid_t holder, double until);
 
 #endif

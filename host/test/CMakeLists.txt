@@ -72,7 +72,7 @@ session_numbers_library(session_numbers_later session/numbers_later.h)
 add_library(session_numbers_plugin SHARED session/numbers_plugin.c ${PROJECT_SOURCE_DIR}/runtime/src/process_alive.c
     ${PROJECT_SOURCE_DIR}/runtime/src/thread.c)
 target_link_libraries(session_numbers_plugin PRIVATE spisor_library spisor_allocator weivel_c_shared)
-target_include_directories(session_numbers_plugin PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+target_include_directories(session_numbers_plugin PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(session_numbers_plugin PROPERTIES C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
 spisor_strict_warnings(session_numbers_plugin)
 if(WIN32)

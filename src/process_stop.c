@@ -57,6 +57,13 @@ int spisor_process_stop_is_requested(spisor_process_stop *stop) {
     return is_requested;
 }
 
+int spisor_process_stop_has_stopped(spisor_process_stop *stop) {
+    spisor_mutex_lock(&stop->lock);
+    int has_stopped = stop->attached && stop->stopped;
+    spisor_mutex_unlock(&stop->lock);
+    return has_stopped;
+}
+
 int spisor_process_stop_enter(spisor_process_stop *stop) {
     spisor_mutex_lock(&stop->lock);
     int entered = !stop->entered;

@@ -70,11 +70,11 @@ static int fill_answer(cli_quiet_answer *answer, const spisor_quiet_end *end, co
     return 1;
 }
 
-static cJSON *timeout_refusal(const cli_quiet_run *run) {
+static cJSON *timeout_refusal(const cli_quiet_run *run, const spisor_quiet_end *end) {
     char limit[64];
     snprintf(limit, sizeof limit, " took longer than %u ms and was stopped", run->timeout_milliseconds);
-    const char *parts[2] = {run->executable, limit};
-    return cli_refusal(parts, 2, TIMEOUT_FIX);
+    const char *parts[3] = {run->executable, limit, end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : ""};
+    return cli_refusal(parts, 3, TIMEOUT_FIX);
 }
 
 /** The refusal of a program that did not start: of the folder it was to run in when that is none. */
@@ -97,7 +97,7 @@ static cJSON *refusal_of(const cli_quiet_run *run, const spisor_quiet_end *end) 
         case SPISOR_QUIET_NOT_STARTED:
             return unstarted_refusal(run, end);
         case SPISOR_QUIET_TIMED_OUT:
-            return timeout_refusal(run);
+            return timeout_refusal(run, end);
         case SPISOR_QUIET_STOPPED:
         case SPISOR_QUIET_LOST:
             spisor_quiet_reason(end, reason);
