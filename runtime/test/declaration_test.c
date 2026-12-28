@@ -56,13 +56,20 @@ static int read_library(weivel_standard_library *library) {
     return 1;
 }
 
-/** The symbols' middle for a service id: the id itself, or `standard_<name>` for the standard's `weivel.<name>`. */
+/**
+ * The symbols' middle for a service id: the id itself without the number of a contract not settled yet, or
+ * `standard_<name>` for the standard's `weivel.<name>`.
+ */
 static void middle_of(const char *service_id, char *middle, size_t capacity) {
     size_t prefix_length = sizeof standard_prefix - 1;
     if (strncmp(service_id, standard_prefix, prefix_length) == 0) {
         snprintf(middle, capacity, "standard_%s", service_id + prefix_length);
     } else {
         snprintf(middle, capacity, "%s", service_id);
+    }
+    char *unsettled = strstr(middle, ".0");
+    if (unsettled != NULL && unsettled[2] == '\0') {
+        *unsettled = '\0';
     }
 }
 

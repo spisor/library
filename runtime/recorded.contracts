@@ -2873,6 +2873,139 @@ enum runtime_ui_definition runtime_ui_state
   entry RUNTIME_UI_STATE_READY 1
   entry RUNTIME_UI_STATE_ERROR 2
   entry RUNTIME_UI_STATE_UNAVAILABLE 3
+contract layers.0 1
+  answered-by runtime_layers_definition_of
+definition runtime_layers_definition 11
+operation runtime_layers_definition open status
+  parameter context context input none - - -
+  parameter argument pointer input struct runtime_layers_open_argument - -
+  parameter caller definition input none runtime_layers_caller - -
+  parameter answer pointer answer struct runtime_layers_open_answer - release_open_answer
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+  blocks
+operation runtime_layers_definition hold_for status
+  parameter context context input none - - -
+  parameter session handle input none runtime_layers_session - release_session
+  parameter process i64 input none - - -
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+  blocks
+operation runtime_layers_definition look status
+  parameter context context input none - - -
+  parameter session handle input none runtime_layers_session - release_session
+  parameter answer pointer answer struct runtime_layers_look_answer - release_look_answer
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+operation runtime_layers_definition close status
+  parameter context context input none - - -
+  parameter session handle input none runtime_layers_session - release_session
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+  blocks
+operation runtime_layers_definition users_environment status
+  parameter context context input none - - -
+  parameter argument pointer input struct runtime_layers_note_argument - -
+  parameter answer pointer answer struct runtime_layers_environment_answer - release_environment_answer
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+operation runtime_layers_definition add_note status
+  parameter context context input none - - -
+  parameter argument pointer input struct runtime_layers_note_argument - -
+  parameter answer pointer answer struct runtime_layers_environment_answer - release_environment_answer
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+operation runtime_layers_definition release_session nothing
+  parameter context context input none - - -
+  parameter session handle input none runtime_layers_session - release_session
+operation runtime_layers_definition release_open_answer nothing
+  parameter context context input none - - -
+  parameter answer pointer answer struct runtime_layers_open_answer - -
+operation runtime_layers_definition release_look_answer nothing
+  parameter context context input none - - -
+  parameter answer pointer answer struct runtime_layers_look_answer - -
+operation runtime_layers_definition release_environment_answer nothing
+  parameter context context input none - - -
+  parameter answer pointer answer struct runtime_layers_environment_answer - -
+operation runtime_layers_definition release_refusal nothing
+  parameter context context input none - - -
+  parameter refusal pointer refusal struct spisor_refusal - -
+struct runtime_layers_definition spisor_refusal sized 4
+  member size u32 none - - -
+  member detail text none - - -
+  member fix text none - - -
+  member storage storage none - - -
+struct runtime_layers_definition runtime_variable unsized 0
+  member name text none - - -
+  member value text none - - -
+struct runtime_layers_definition runtime_layers_open_argument sized 9
+  member size u32 none - - -
+  member loader text none - - -
+  member version text none - - -
+  member portable text none - - -
+  member state text none - - -
+  member cache text none - - -
+  member environment array struct runtime_variable environment_count -
+  member environment_count size none - - -
+  member is_kept u32 none - - -
+struct runtime_layers_definition runtime_layers_front_door unsized 0
+  member is_missing u32 none - - -
+  member why_missing text none - - -
+  member address text none - - -
+  member asked_address text none - - -
+  member authorization text none - - -
+struct runtime_layers_definition runtime_layers_open_answer sized 5
+  member size u32 none - - -
+  member is_stopped u32 none - - -
+  member session handle none runtime_layers_session - release_session
+  member front_door struct none runtime_layers_front_door - -
+  member storage storage none - - -
+struct runtime_layers_definition runtime_layers_plugin unsized 0
+  member id text none - - -
+  member standing u32 none runtime_layers_standing - -
+  member is_known u32 none - - -
+  member offers texts none - offer_count -
+  member offer_count size none - - -
+struct runtime_layers_definition runtime_layers_layer unsized 0
+  member language text none - - -
+  member run u32 none - - -
+struct runtime_layers_definition runtime_layers_look_answer sized 6
+  member size u32 none - - -
+  member layers array struct runtime_layers_layer layer_count -
+  member layer_count size none - - -
+  member plugins array struct runtime_layers_plugin plugin_count -
+  member plugin_count size none - - -
+  member storage storage none - - -
+struct runtime_layers_definition runtime_layers_environment_answer sized 4
+  member size u32 none - - -
+  member variables array struct runtime_variable variable_count -
+  member variable_count size none - - -
+  member storage storage none - - -
+struct runtime_layers_definition runtime_layers_note_argument sized 6
+  member size u32 none - - -
+  member loader text none - - -
+  member given array struct runtime_variable given_count -
+  member given_count size none - - -
+  member users array struct runtime_variable users_count -
+  member users_count size none - - -
+struct runtime_layers_definition runtime_layers_definition sized 2
+  member size u32 none - - -
+  member context context none - - -
+enum runtime_layers_definition runtime_layers_standing
+  entry RUNTIME_LAYERS_SERVES 0
+  entry RUNTIME_LAYERS_AWAITED 1
+  entry RUNTIME_LAYERS_STAYS_AWAY 2
+  entry RUNTIME_LAYERS_NOT_INSTALLED 3
+  entry RUNTIME_LAYERS_INSTALLED_SINCE 4
+definition runtime_layers_caller 2
+operation runtime_layers_caller say status
+  parameter context context input none - - -
+  parameter line text input none - - -
+  parameter fix text input none - - -
+  parameter is_passing u32 input none - - -
+operation runtime_layers_caller asks_to_stop status
+  parameter context context input none - - -
+  parameter wait u32 input none runtime_layers_wait - -
+struct runtime_layers_caller runtime_layers_caller sized 2
+  member size u32 none - - -
+  member context context none - - -
+enum runtime_layers_caller runtime_layers_wait
+  entry RUNTIME_LAYERS_WAIT_OPENING 0
+  entry RUNTIME_LAYERS_WAIT_LEAVING 1
 contract spisor.http 1
   made-at-run-time
 definition runtime_http 11
@@ -3424,4 +3557,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3426
+end 3559
