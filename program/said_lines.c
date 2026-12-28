@@ -57,10 +57,14 @@ void program_say_entry(program_said *said, const char *text, const char *fix) {
     char *way_out = line == NULL || fix == NULL ? NULL : cli_printable(fix);
     if (line != NULL) {
         spisor_mutex_lock(&said->mutex);
-        if (!is_said_again(said, line, way_out)) {
+        int is_again = is_said_again(said, line, way_out);
+        if (!is_again || said->is_last_due) {
             write_entry(line, "", way_out);
+        }
+        if (!is_again) {
             keep(said, line, way_out);
         }
+        said->is_last_due = 0;
         spisor_mutex_unlock(&said->mutex);
     }
     spisor_memory_release(way_out);
@@ -91,6 +95,7 @@ void program_say_entries_again(program_said *said) {
         count_of(entry, count);
         write_entry(runtime_json_text(entry, "text"), count, runtime_json_text(entry, "fix"));
     }
+    said->is_last_due = 1;
     spisor_mutex_unlock(&said->mutex);
 }
 
