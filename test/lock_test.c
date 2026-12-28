@@ -224,9 +224,15 @@ static void a_note_left_by_a_holder_that_crashed_keeps_no_lock_file(void) {
     static const char NOTE[] = "\0" "4242 1734567890123.0625\n";
     static const char TEXT[] = "4242 1734567890123.0625\n";
     static const char LONG[100] = "";
+    static const char LETTERS[] = "\0" "my own bytes, not a lock";
+    static const char NUMBERED[] = "\0" "42 is what I noted";
+    static const char SMALL[] = "\0" "4242 1.5e-05\n\0\0";
     CHECK(removal_of_file_holding(NOTE, sizeof NOTE - 1) == SPISOR_LOCK_REMOVED);
     CHECK(removal_of_file_holding(TEXT, sizeof TEXT - 1) == SPISOR_LOCK_NOT_EMPTY);
     CHECK(removal_of_file_holding(LONG, sizeof LONG) == SPISOR_LOCK_NOT_EMPTY);
+    CHECK(removal_of_file_holding(LETTERS, sizeof LETTERS - 1) == SPISOR_LOCK_NOT_EMPTY);
+    CHECK(removal_of_file_holding(NUMBERED, sizeof NUMBERED - 1) == SPISOR_LOCK_NOT_EMPTY);
+    CHECK(removal_of_file_holding(SMALL, sizeof SMALL - 1) == SPISOR_LOCK_REMOVED);
 }
 
 static int delete_the_lock_file(void) {
