@@ -24,9 +24,10 @@ typedef struct spisor_group_watcher {
 int spisor_group_watcher_start(pid_t group, spisor_group_watcher *watcher);
 
 /**
- * Lets the watcher go, which kills whatever of its group still runs, and reaps it; nothing for none.
+ * Kills whatever of the watcher's group still runs, waits until it has ended (group_end.h) and reaps the watcher;
+ * nothing for none.
  *
- * @implNote This process kills the group as well, before it reaps the watcher, whose entry, a zombie at worst, keeps the
+ * @implNote This process kills the group itself, before it reaps the watcher, whose entry, a zombie at worst, keeps the
  * group's id from naming another group meanwhile. On macOS a group stop can miss a process its member was forking as
  * the stop landed, and a cancel's stop kills the watcher too, so this sweep, made once the run's child is reaped and
  * so done forking, is what reaches it.

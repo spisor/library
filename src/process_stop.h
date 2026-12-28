@@ -7,7 +7,7 @@
 #include <sys/types.h>
 #endif
 
-/** What one run's child and all its descendants belong to: a job object on Windows, a process group elsewhere. */
+/** What one run's child and all its descendants belong to: a spisor_windows_job on Windows, a process group elsewhere. */
 #if defined(_WIN32)
 typedef void *spisor_process_group;
 #else

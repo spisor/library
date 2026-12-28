@@ -7,6 +7,7 @@
 
 #include "allocation.h"
 #include "wide_path.h"
+#include "windows_job.h"
 #include "windows_process.h"
 
 #define POLL_MILLISECONDS 10
@@ -36,7 +37,7 @@ typedef struct windows_run {
     wchar_t *environment;
     HANDLE inherited[STREAMS];
     LPPROC_THREAD_ATTRIBUTE_LIST attributes;
-    HANDLE job;
+    spisor_windows_job job;
     spisor_process_stop *stop;
     int is_stopped;
     int is_out_of_memory;
@@ -82,32 +83,6 @@ static int open_file(windows_run *run, const char *path, DWORD access, DWORD dis
     spisor_memory_release(wide);
     SetLastError(error);
     return is_open(*file);
-}
-
-/**
- * A job a descendant may leave by asking to (CREATE_BREAKAWAY_FROM_JOB), as one leaves a process group with setsid, so a
- * host an action starts to outlive it, as processes.hold starts one, does; NULL when none could be made. Its one handle
- * is this process's, never inherited, and every process still in the job ends when it closes: when the run ends, or
- * when this process ends however it ends.
- */
-static HANDLE breakaway_job(void) {
-    HANDLE job = CreateJobObjectW(NULL, NULL);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
-    memset(&limits, 0, sizeof limits);
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (job != NULL && !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) {
-        CloseHandle(job);
-        job = NULL;
-    }
-    return job;
-}
-
-/** Has the job let what is left in it go on once its handle closes. */
-static void let_job_go(HANDLE job) {
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
-    memset(&limits, 0, sizeof limits);
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-    SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
 }
 
 /**
@@ -166,8 +141,7 @@ static int prepare(windows_run *run) {
         return 0;
     }
     if (run->stop != NULL || run->asked->is_grouped) {
-        run->job = breakaway_job();
-        return run->job != NULL;
+        return spisor_windows_job_open(&run->job);
     }
     return 1;
 }
@@ -197,7 +171,7 @@ static void release(windows_run *run) {
     close_handle(&run->null);
     close_handle(&run->kept[0].read_end);
     close_handle(&run->kept[1].read_end);
-    close_handle(&run->job);
+    spisor_windows_job_close(&run->job);
 }
 
 static int create(windows_run *run, PROCESS_INFORMATION *information) {
@@ -210,7 +184,8 @@ static int create(windows_run *run, PROCESS_INFORMATION *information) {
     startup.StartupInfo.hStdError = run->errors;
     startup.lpAttributeList = run->attributes;
     DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT |
-                  (run->environment != NULL ? CREATE_UNICODE_ENVIRONMENT : 0) | (run->job != NULL ? CREATE_SUSPENDED : 0);
+                  (run->environment != NULL ? CREATE_UNICODE_ENVIRONMENT : 0) |
+                  (run->job.handle != NULL ? CREATE_SUSPENDED : 0);
     wchar_t *line = run->asked->line != NULL ? run->asked->line : run->line;
     return spisor_windows_create_process(run->application, line, TRUE, flags, run->environment, run->directory,
                                          &startup.StartupInfo, information);
@@ -237,10 +212,10 @@ static void end_process(HANDLE process) {
  * then holds too.
  */
 static int join_job(windows_run *run, PROCESS_INFORMATION *information) {
-    int is_running = AssignProcessToJobObject(run->job, information->hProcess) != 0;
+    int is_running = AssignProcessToJobObject(run->job.handle, information->hProcess) != 0;
     if (is_running) {
         if (run->stop != NULL) {
-            spisor_process_stop_attach(run->stop, run->job);
+            spisor_process_stop_attach(run->stop, &run->job);
         }
         is_running = ResumeThread(information->hThread) != (DWORD)-1;
     }
@@ -328,21 +303,28 @@ static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
     }
     end.exit_code = (int64_t)code;
     end.outcome = run->is_stopped && code == ERROR_CANCELLED ? SPISOR_QUIET_STOPPED : SPISOR_QUIET_ENDED;
-    if (end.outcome == SPISOR_QUIET_ENDED && run->job != NULL && run->asked->leaves_rest) {
-        let_job_go(run->job);
-    }
     return end;
+}
+
+/** Ends what the child left in its job, or lets it go when the child ended by itself and the run leaves the rest. */
+static void end_rest(windows_run *run, const spisor_quiet_end *end) {
+    if (run->job.handle != NULL && end->outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest) {
+        spisor_windows_job_let_go(&run->job);
+    } else if (run->job.handle != NULL) {
+        spisor_windows_job_end(&run->job);
+    }
 }
 
 static spisor_quiet_end run_prepared(windows_run *run) {
     spisor_quiet_end end = {SPISOR_QUIET_NOT_STARTED, 0, 0};
     PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
-    int is_running = create(run, &information) && (run->job == NULL || join_job(run, &information));
+    int is_running = create(run, &information) && (run->job.handle == NULL || join_job(run, &information));
     end.error = is_running ? ERROR_SUCCESS : GetLastError();
     close_handle(&information.hThread);
     close_child_ends(run);
     if (is_running) {
         end = end_of(run, information.hProcess);
+        end_rest(run, &end);
     }
     close_handle(&information.hProcess);
     return end;

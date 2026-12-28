@@ -35,12 +35,15 @@
  * that the output kept begins inside the secret; `ask-place` asks for `tags` when its input holds none; `crash` exits as an
  * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
  * own pid and start to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its own
- * to `grandchild` there and never exiting either; `late-garbage-place` writes `child` there too and does as `garbage` once
- * a file `go` stands beside it; `spoil-place` leaves no list in the setting `asked` of its plugin and then ends as its
- * input's `name` says; any other writes nothing and exits 0.
+ * to `grandchild` there and never exiting either; `hang-large` does as `hang` with a grandchild that holds
+ * LARGE_BYTES of memory and no stream, so the system takes a while to end it and no pipe tells of it;
+ * `late-garbage-place` writes `child` there too and does as `garbage` once a file `go` stands beside it; `spoil-place`
+ * leaves no list in the setting `asked` of its plugin and then ends as its input's `name` says; any other writes nothing
+ * and exits 0.
  */
 
 #define ACTION_ARGUMENTS 9
+#define LARGE_BYTES ((size_t)256 * 1024 * 1024)
 #define OUTPUT_LIMIT 4096
 #define WARNING_LENGTH 1000
 /** How much of what `tell-secret-early` tells stands in the output kept, its beginning cut off. */
@@ -207,12 +210,12 @@ static void wait_to_go(void) {
     fclose(file);
 }
 
-static void start_grandchild(const char *program) {
+static void start_grandchild(const char *program, const char *kind) {
 #if defined(_WIN32)
-    _spawnl(_P_NOWAIT, program, "action-fixture", "grandchild", NULL);
+    _spawnl(_P_NOWAIT, program, "action-fixture", kind, NULL);
 #else
     if (fork() == 0) {
-        execl(program, program, "grandchild", (char *)NULL);
+        execl(program, program, kind, (char *)NULL);
         _exit(127);
     }
 #endif
@@ -251,9 +254,21 @@ static int start_grandchild_outside(const char *program) {
 #endif
 }
 
-static void hang(const char *program) {
-    start_grandchild(program);
+static void hang(const char *program, const char *kind) {
+    start_grandchild(program, kind);
     write_pid("child");
+    wait_for_ever();
+}
+
+static void hold_much_memory(void) {
+    char *held = malloc(LARGE_BYTES);
+    if (held == NULL) {
+        exit(2);
+    }
+    memset(held, 1, LARGE_BYTES);
+    fclose(stdout);
+    fclose(stderr);
+    write_pid("grandchild");
     wait_for_ever();
 }
 
@@ -286,6 +301,9 @@ int main(int count, char **arguments) {
     if (count == 2 && strcmp(arguments[1], "grandchild") == 0) {
         write_pid("grandchild");
         wait_for_ever();
+    }
+    if (count == 2 && strcmp(arguments[1], "large-grandchild") == 0) {
+        hold_much_memory();
     }
     report(count, arguments);
     if (count != ACTION_ARGUMENTS || strcmp(arguments[4], "action") != 0) {
@@ -350,10 +368,13 @@ int main(int count, char **arguments) {
         return 5;
     }
     if (strcmp(action, "hang") == 0 || strcmp(action, "hang-place") == 0) {
-        hang(arguments[0]);
+        hang(arguments[0], "grandchild");
+    }
+    if (strcmp(action, "hang-large") == 0) {
+        hang(arguments[0], "large-grandchild");
     }
     if (strcmp(action, "linger") == 0) {
-        start_grandchild(arguments[0]);
+        start_grandchild(arguments[0], "grandchild");
         write_pid("child");
         return write_result(result, "\"done\"");
     }

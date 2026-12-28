@@ -7,7 +7,7 @@
 #include <string.h>
 
 #if defined(_WIN32)
-#include <windows.h>
+#include "windows_job.h"
 #else
 #include <signal.h>
 #endif
@@ -23,7 +23,7 @@ int spisor_process_stop_exit_code(void) {
 
 static void stop_group(spisor_process_group group) {
 #if defined(_WIN32)
-    TerminateJobObject(group, (UINT)spisor_process_stop_exit_code());
+    spisor_windows_job_stop(group, (UINT)spisor_process_stop_exit_code());
 #else
     kill(-group, SIGKILL);
 #endif

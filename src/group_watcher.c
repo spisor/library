@@ -16,6 +16,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "group_end.h"
+
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
@@ -136,7 +138,7 @@ static void forget(spisor_group_watcher *watcher) {
 
 void spisor_group_watcher_release(spisor_group_watcher *watcher) {
     if (watcher->pid > 0) {
-        kill(-watcher->group, SIGKILL);
+        spisor_group_end(watcher->group);
         forget(watcher);
     }
 }
