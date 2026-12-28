@@ -204,7 +204,8 @@ static runtime_updates_target updates_target(const start_context *context) {
 }
 
 static cJSON *applied(const start_context *context, cJSON **refusal) {
-    runtime_updates_apply_request request = {updates_target(context), context->settings, NULL, context->running};
+    runtime_updates_apply_request request = {updates_target(context), context->settings, NULL, context->running,
+                                             NULL};
     return runtime_updates_apply(&request, refusal);
 }
 
