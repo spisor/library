@@ -65,14 +65,13 @@ static void set_gate(listener *told, int is_shut) {
     spisor_mutex_unlock(&told->lock);
 }
 
-static spisor_status answer_stop(void *context, uint32_t wait, uint32_t *is_stop) {
+static spisor_status answer_stop(void *context, uint32_t wait) {
     listener *told = context;
     told->asked++;
     if (told->ends_opening && wait == RUNTIME_LAYERS_WAIT_OPENING && told->front_door == 0) {
         told->front_door = (double)layer_pid(told->world, LOADER_ID);
     }
-    *is_stop = told->ends_opening && told->front_door != 0 ? 1 : 0;
-    return SPISOR_OK;
+    return told->ends_opening && told->front_door != 0 ? SPISOR_REFUSED : SPISOR_OK;
 }
 
 static listener new_listener(const host_world *world) {

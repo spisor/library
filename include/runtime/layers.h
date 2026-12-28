@@ -52,10 +52,9 @@ typedef struct runtime_layers_caller {
      * once.
      *
      * @param wait a `runtime_layers_wait`.
-     * @param is_stop set to 1 to end the wait, else 0. Required.
-     * @return OK; anything else goes on waiting.
+     * @return REFUSED to end the wait; OK, and anything else, goes on waiting.
      */
-    spisor_status (*asks_to_stop)(void *context, uint32_t wait, uint32_t *is_stop);
+    spisor_status (*asks_to_stop)(void *context, uint32_t wait);
 } runtime_layers_caller;
 
 /** An open session, opaque, alive until the definition's `release_session` frees it. */
