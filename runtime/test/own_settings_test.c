@@ -7,7 +7,9 @@
 #include "hosts.h"
 #include "install_plugins.h"
 #include "links.h"
+#include "own_settings.h"
 #include "pause.h"
+#include "registry.h"
 #include "spisor/allocation.h"
 #include "spisor/lock.h"
 #include "thread.h"
@@ -452,6 +454,130 @@ static void an_install_that_crashed_before_enabling_leaves_nothing(int is_repeat
     finish_install_base(&base);
 }
 
+/** Registers the loader with the home of the settings and nothing else, so what is recorded is of the enabling alone. */
+static void register_loader(const install_base *base) {
+    char *home = runtime_joined(base->user, HOME);
+    cJSON *registration = parsed("{\"id\": \"" LOADER "\", \"kind\": \"host\", \"version\": \"1.0.0\"}");
+    CHECK(spisor_make_directories(base->state) == SPISOR_OK);
+    CHECK(cJSON_AddStringToObject(registration, "home", home) != NULL);
+    CHECK(runtime_registry_store(base->state, registration) == RUNTIME_REGISTRY_OK);
+    cJSON_Delete(registration);
+    spisor_memory_release(home);
+}
+
+static int enable_in_settings(const install_base *base, const char *ids_json, cJSON **refusal) {
+    char *home = runtime_joined(base->user, HOME);
+    cJSON *ids = parsed(ids_json);
+    const runtime_own_settings settings = {base->state, LOADER, home};
+    int is_enabled = runtime_enable_in_own_settings(&settings, ids, NULL, refusal);
+    cJSON_Delete(ids);
+    spisor_memory_release(home);
+    return is_enabled;
+}
+
+static void take_back_what_is_recorded(const install_base *base) {
+    cJSON *refusal = NULL;
+    cJSON *answer = runtime_changes_reverse(base->state, LOADER, &refusal);
+    CHECK(answer != NULL && refusal == NULL);
+    cJSON_Delete(refusal);
+    cJSON_Delete(answer);
+}
+
+#if defined(_WIN32)
+#define TRIES_TO_BE_IN_TIME 20
+
+/** An application that opens its settings the moment ours show in them, as the C library does: nobody can replace them. */
+typedef struct settings_reader {
+    char *path;
+    FILE *opened;
+    volatile long is_over;
+} settings_reader;
+
+static int holds_ours(const char *path) {
+    size_t length = 0;
+    spisor_read_outcome outcome;
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
+    int is_there = bytes != NULL && strstr((const char *)bytes, "first") != NULL;
+    spisor_memory_release(bytes);
+    return is_there;
+}
+
+static void open_once_ours_show(void *argument) {
+    settings_reader *reader = argument;
+    while (reader->opened == NULL && !reader->is_over) {
+        reader->opened = holds_ours(reader->path) ? fopen(reader->path, "rb") : NULL;
+    }
+}
+
+/** Has the second plugin refused while the settings are open; whether ours stayed in them, as they were in time. */
+static int is_refused_leaving_ours(const install_base *base) {
+    settings_reader reader = {runtime_joined(base->user, SETTINGS), NULL, 0};
+    runtime_thread thread;
+    cJSON *refusal = NULL;
+    CHECK(runtime_thread_start(&thread, open_once_ours_show, &reader));
+    CHECK(!enable_in_settings(base, "[\"first\", \"second\"]", &refusal) && refusal != NULL);
+    reader.is_over = 1;
+    runtime_thread_join(&thread);
+    int is_left = holds_ours(reader.path);
+    if (reader.opened != NULL) {
+        fclose(reader.opened);
+    }
+    cJSON_Delete(refusal);
+    spisor_memory_release(reader.path);
+    return is_left;
+}
+
+static void what_a_refused_enabling_could_not_undo_goes_with_the_loader(void) {
+    int is_left = 0;
+    for (int tries = 0; !is_left && tries < TRIES_TO_BE_IN_TIME; tries++) {
+        install_base base;
+        prepare_world(&base, "refused-open");
+        make_folder(&base, HOME "/config");
+        write_in(base.user, SETTINGS, "{\"theme\": \"dark\", \"plugins\": {\"second\": 5}}\n");
+        char *before = tree_snapshot(base.user, NULL);
+        register_loader(&base);
+        is_left = is_refused_leaving_ours(&base);
+        take_back_what_is_recorded(&base);
+        expect_as_before(&base, before);
+        finish_install_base(&base);
+    }
+    CHECK(is_left);
+}
+#endif
+
+/** Two locks one after the other: the registry for longer than a wait for the settings lasts, and then the settings. */
+typedef struct both_locks {
+    spisor_lock *registry;
+    spisor_lock *settings;
+} both_locks;
+
+static void release_one_after_the_other(void *argument) {
+    both_locks *locks = argument;
+    runtime_pause_milliseconds(RUNTIME_LOCK_LIMIT_MILLISECONDS + 500);
+    spisor_unlock(locks->registry);
+    runtime_pause_milliseconds(1000);
+    spisor_unlock(locks->settings);
+}
+
+static void the_settings_are_waited_for_from_when_the_registry_is_held(void) {
+    install_base base;
+    prepare_world(&base, "waits-anew");
+    make_folder(&base, HOME "/config");
+    register_loader(&base);
+    char *lock = runtime_joined(base.user, LOCK);
+    both_locks locks = {NULL, NULL};
+    runtime_thread thread;
+    cJSON *refusal = NULL;
+    CHECK(runtime_hosts_lock(base.state, &locks.registry) == SPISOR_OK);
+    CHECK(spisor_lock_file(lock, &locks.settings) == SPISOR_OK);
+    CHECK(runtime_thread_start(&thread, release_one_after_the_other, &locks));
+    CHECK(enable_in_settings(&base, "[\"first\"]", &refusal) && refusal == NULL);
+    runtime_thread_join(&thread);
+    cJSON_Delete(refusal);
+    spisor_memory_release(lock);
+    finish_install_base(&base);
+}
+
 /** Stops the taking back after count changes; 1 when that was before the last one. */
 static int stop_after(const install_base *base, long count) {
     cJSON *refusal = NULL;
@@ -500,6 +626,10 @@ int main(void) {
     an_install_that_crashed_before_enabling_leaves_nothing(0);
     an_install_that_crashed_before_enabling_leaves_nothing(1);
     a_removal_stopped_anywhere_is_finished_by_the_next();
+#if defined(_WIN32)
+    what_a_refused_enabling_could_not_undo_goes_with_the_loader();
+#endif
+    the_settings_are_waited_for_from_when_the_registry_is_held();
     expect_user_path_unchanged(&guard);
     return summary_with_links("own_settings_test");
 }

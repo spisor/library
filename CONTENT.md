@@ -1282,8 +1282,10 @@ records as changes of that host (`runtime/src/own_settings.h`): the setting that
 back as every other change: a setting the user changed since stays and is named in `drifted`, a folder goes only when it
 is empty, and what was there before, or what somebody else wrote, stays. Whoever writes these settings holds
 `config/.settings.lock`, so the lock file is deleted only by one that holds it, and one that waited for it meanwhile
-locks the file that is there then. While the registry lock is held, that lock is waited for 5 seconds at most; the
-install or the removal is refused after that and can be repeated. `own_settings_test` holds it.
+locks the file that is there then. While the registry lock is held, that lock is waited for 5 seconds at most to take
+it; the install or the removal is refused after that and can be repeated. An install that enabled nothing also takes back
+the lock file it made, and waits for whoever holds it by then 5 seconds in the undo and 5 more in the reversal behind
+it, after which the file stays recorded and goes with the host. `own_settings_test` holds it.
 
 ### The portable layer
 
