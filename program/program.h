@@ -70,7 +70,8 @@ const char *spisor_program_cache(const spisor_program *program);
 /**
  * Writes text to standard error as a line, and fix, what the user can do about it, as another, NULL for nothing, with
  * whatever could command a terminal made visible, and keeps the two as one entry. An entry that equals the one before is
- * not written but counted, and one that comes back after another is written again. Any thread may call it.
+ * not written but counted, and one that comes back after another, or after spisor_program_say_again, is written again. Any
+ * thread may call it.
  *
  * @implNote A program that runs for days keeps the last 64 entries, or it would grow for as long as something warns. One an
  * install has register itself keeps each, since the install reports them all.

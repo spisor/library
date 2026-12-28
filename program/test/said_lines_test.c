@@ -87,6 +87,20 @@ static void what_went_and_came_back_is_told_again(void) {
     program_end_saying(&said);
 }
 
+static void a_warning_that_comes_back_after_all_was_said_again_is_shown_anew(void) {
+    program_said said = started(0);
+    program_say_entry(&said, "no key", "sign in");
+    program_say_entries_again(&said);
+    expect_written("no key\nfix: sign in\nno key\nfix: sign in\n", "said and said again");
+    program_say_entry(&said, "no key", "sign in");
+    expect_written("no key\nfix: sign in\n", "the first that comes back");
+    program_say_entry(&said, "no key", "sign in");
+    expect_written("", "the next right behind it");
+    CHECK(count_entries(&said) == 1);
+    expect_entry(&said, 0, "no key (said 3 times)", "sign in", "each of them counted");
+    program_end_saying(&said);
+}
+
 static void another_fix_makes_another_entry(void) {
     program_said said = started(0);
     program_say_entry(&said, "no key", NULL);
@@ -149,6 +163,7 @@ int main(void) {
     CHECK(freopen(WRITTEN, "wb", stderr) != NULL);
     a_warning_said_again_with_its_fix_is_counted_and_not_written();
     what_went_and_came_back_is_told_again();
+    a_warning_that_comes_back_after_all_was_said_again_is_shown_anew();
     another_fix_makes_another_entry();
     neither_part_breaks_its_line();
     only_the_last_entries_are_kept_and_the_rest_counted();
