@@ -378,11 +378,24 @@ uint32_t spisor_lock_holder(const char *path, double *started) {
     return (uint32_t)holder;
 }
 
+/** Every character spisor_note_lock_holder writes. */
+#define NOTE_CHARACTERS "0123456789.e+- \n"
+
+/** @implNote A zero is found in the characters too, as their end: what the lock covers and a longer note left behind. */
+static int is_of_a_note(const char *text, size_t length) {
+    for (size_t index = 0; index < length; index++) {
+        if (strchr(NOTE_CHARACTERS, text[index]) == NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /** Whether all the locked file holds is the note of a holder that ended without releasing it. */
 static int holds_only_a_note(open_file file) {
     char text[HOLDER_OFFSET + HOLDER_CAPACITY + 1];
     size_t length = read_at(file, 0, text, sizeof text);
-    return length > HOLDER_OFFSET && length < sizeof text && text[0] == 0;
+    return length > HOLDER_OFFSET && length < sizeof text && text[0] == 0 && is_of_a_note(text, length);
 }
 
 static const native_character *native_form(const spisor_prepared_path *prepared) {
