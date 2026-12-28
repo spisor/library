@@ -200,6 +200,10 @@ static const char *pages_library(const spisor_program *program) {
     return NULL;
 }
 
+int program_has_drawing(const spisor_program *program) {
+    return pages_library(program) != NULL;
+}
+
 static void close_library(program_library *library) {
     weivel_standard_library_release(&library->declaration);
     spisor_memory_release(library->id);
