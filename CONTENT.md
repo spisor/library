@@ -546,9 +546,10 @@ A provider serves the session when an enabled plugin's manifest provides `provid
 and nothing mapped gets none of these. A member the standard's `modelVariables` or `sessionVariables` misspells is
 refused, as is one naming `PATH` or a variable the proxy declares elsewhere.
 
-The application's environment carries `SPISOR_LAUNCH`, the launch's note (`runtime/src/launch_note.h`): the variables it set
-and the first 4096 bytes of what it told the user, with how many lines more. A launch inside the application drops each variable that still holds the value noted, so only
-what the user set counts as the user's; a value of the user's that the launch around it replaced from the map is lost to it. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
+The application's environment carries `SPISOR_LAUNCH`, the launch's note (`runtime/src/launch_note.h`): the variables it
+changed, each with what the user had there, and the first 4096 bytes of what it told the user, with how many lines more. A
+launch inside the application gives each variable that still holds the value noted back as the user had it, or drops it
+where they had none; one changed since counts as the user's. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
 `{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its
 user shows the lines its own screen drew over.
 
