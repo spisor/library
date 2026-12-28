@@ -218,7 +218,7 @@ int runtime_enable_in_held_settings(runtime_held_settings *held, const cJSON *id
     *refusal = NULL;
     int is_enabled = changes != NULL && let_go_of_every_changed(&held->settings, changes) &&
                      runtime_changes_settle_start(&settling, refusal);
-    held->is_used = held->is_used || is_enabled;
+    held->is_used = held->is_used || is_enabled || settling.is_left;
     runtime_changes_settle_end(&settling);
     cJSON_Delete(changes);
     return is_enabled;
@@ -235,6 +235,14 @@ void runtime_let_go_of_own_settings(runtime_held_settings *held, cJSON **refusal
     memset(held, 0, sizeof *held);
 }
 
+/** @implNote The registry is waited for without an end, so the wait for the settings begins only now that it is held. */
+static int hold_and_enable(const runtime_own_settings *settings, const cJSON *ids, runtime_held_settings *held,
+                           cJSON **refusal) {
+    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
+    return runtime_hold_own_settings(settings, &wait, held, refusal) &&
+           runtime_enable_in_held_settings(held, ids, refusal);
+}
+
 int runtime_enable_in_own_settings(const runtime_own_settings *settings, const cJSON *ids,
                                    const runtime_lock_condition *condition, cJSON **refusal) {
     runtime_held_settings held = {0};
@@ -243,11 +251,8 @@ int runtime_enable_in_own_settings(const runtime_own_settings *settings, const c
     if (cJSON_GetArraySize(ids) == 0) {
         return 1;
     }
-    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
     int is_enabled = runtime_hosts_lock_within(settings->state, NULL, &registry, refusal) &&
-                     runtime_is_condition_met(condition, refusal) &&
-                     runtime_hold_own_settings(settings, &wait, &held, refusal) &&
-                     runtime_enable_in_held_settings(&held, ids, refusal);
+                     runtime_is_condition_met(condition, refusal) && hold_and_enable(settings, ids, &held, refusal);
     runtime_let_go_of_own_settings(&held, refusal);
     spisor_unlock(registry);
     return is_enabled;
