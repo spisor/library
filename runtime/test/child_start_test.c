@@ -974,7 +974,8 @@ static void expect_told_with(const char *ending, const char *shown, const char *
     CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 0 && ran.answer.failure == NULL);
     CHECK(ran.answer.result != NULL && spisor_json_of_value(ran.answer.result, &result) == SPISOR_OK);
     const char *text = shown_text(result, shown);
-    if (text == NULL || strncmp(text, before, strlen(before)) != 0 || times_told(text) != 1) {
+    if (text == NULL || strncmp(text, before, strlen(before)) != 0 ||
+        strncmp(text + strlen(before), STAYS, strlen(STAYS)) != 0 || times_told(text) != 1) {
         fprintf(stderr, "a run ending with %s: expected \"%s%s\", got \"%s\"\n", ending, before, STAYS,
                 text == NULL ? "" : text);
         check_failures++;
@@ -987,6 +988,9 @@ static void a_run_that_succeeded_says_what_it_could_not_take_back(void) {
     start_child_world("setting-stays-succeeded");
     expect_told_with("told", "said", "It answers. But ");
     expect_told_with("untold", "said", "Done. But ");
+    expect_told_with("line", "said", "Saved. But ");
+    expect_told_with("loose-line", "said", "saved. But ");
+    expect_told_with("blank", "said", "");
     expect_told_with("nothing", "said", "Done. But ");
     expect_told_with("list", "said", "Done. But ");
     expect_told_with("text", NULL, "taken. But ");

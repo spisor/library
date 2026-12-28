@@ -14,7 +14,10 @@
 /** The sentence where none that says more could be made, since memory ran out. */
 #define RUNTIME_STAYS RUNTIME_STAYS_MESSAGE "; " RUNTIME_STAYS_FIX
 
-/** text and then kept, freed; kept alone for a text that is NULL or empty, NULL when memory runs out. */
+/**
+ * text without the space and line breaks behind it and then kept, freed; kept alone for a text that is NULL or holds nothing
+ * else, NULL when memory runs out.
+ */
 char *runtime_text_with_kept(const char *text, const char *kept);
 
 /**

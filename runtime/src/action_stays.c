@@ -10,11 +10,28 @@
 
 #define DONE "Done."
 
+static size_t length_without_space_behind(const char *text) {
+    size_t length = strlen(text);
+    while (length > 0 && strchr(" \t\r\n", text[length - 1]) != NULL) {
+        length--;
+    }
+    return length;
+}
+
 char *runtime_text_with_kept(const char *text, const char *kept) {
-    size_t length = text == NULL ? 0 : strlen(text);
-    int is_sentence = length > 0 && strchr(".!?", text[length - 1]) != NULL;
-    const char *parts[] = {length == 0 ? "" : text, length == 0 ? "" : is_sentence ? " But " : ". But ", kept};
-    return spisor_joined_text(parts, 3);
+    size_t length = text == NULL ? 0 : length_without_space_behind(text);
+    if (length == 0) {
+        return spisor_memory_duplicate_text(kept);
+    }
+    char *before = spisor_memory_duplicate_text(text);
+    if (before == NULL) {
+        return NULL;
+    }
+    before[length] = '\0';
+    const char *parts[] = {before, strchr(".!?", before[length - 1]) != NULL ? " But " : ". But ", kept};
+    char *told = spisor_joined_text(parts, 3);
+    spisor_memory_release(before);
+    return told;
 }
 
 /** Has object hold text as name, in the place of what it holds there; 0 when memory runs out. */
