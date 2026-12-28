@@ -31,7 +31,10 @@ int spisor_group_watcher_start(pid_t group, spisor_group_watcher *watcher);
  */
 int spisor_group_watcher_release(spisor_group_watcher *watcher, double until);
 
-/** Ends the watcher alone, so what still runs of its group goes on; nothing for none. */
+/**
+ * Ends the watcher alone, so what still runs of its group goes on; nothing for none. Where the system refuses to signal
+ * the watcher, its pipe ends it, and the group with it.
+ */
 void spisor_group_watcher_let_go(spisor_group_watcher *watcher);
 
 #endif

@@ -22,12 +22,15 @@
 
 /** Far past what a child that ends at once takes, on any machine. */
 #define LONGEST_WAIT_SECONDS 60
+#define SECONDS_FOR_A_LOST_SIGNAL 10
 #define HOLDS_BACK "holds-back"
 
 static int ends_after_a_look = 0;
 static atomic_int is_collected = 0;
 static atomic_int signals_after_collection = 0;
 static int waits_for_collection = 0;
+static int loses_signals = 0;
+static int lost_signals = 0;
 
 static void pause_briefly(void) {
     struct timespec moment = {0, 10 * 1000000L};
@@ -75,17 +78,24 @@ static int send_signal(pid_t process, int signal_number) {
 #endif
 }
 
-/** Stands in for the system's kill: a signal waits until the child was collected, where another thread can do that. */
+/**
+ * Stands in for the system's kill: a signal waits until the child was collected, where another thread can do that, and
+ * goes nowhere then; every signal is lost while loses_signals is set.
+ */
 int kill(pid_t process, int signal_number) {
+    if (loses_signals) {
+        lost_signals++;
+        return 0;
+    }
     for (int turn = 0; waits_for_collection && !is_collected && turn < 100; turn++) {
         pause_briefly();
     }
     signals_after_collection += is_collected;
-    return is_collected ? 0 : send_signal(process, signal_number);
+    return waits_for_collection && is_collected ? 0 : send_signal(process, signal_number);
 }
 
-static void say_nobody_woke_the_wait(int signal_number) {
-    static const char message[] = "nobody woke the wait for a child that ended\n";
+static void say_the_wait_never_ended(int signal_number) {
+    static const char message[] = "the wait for a child never ended\n";
     (void)signal_number;
     (void)!write(STDERR_FILENO, message, sizeof message - 1);
     _exit(1);
@@ -195,6 +205,17 @@ static int run_quietly(const char *script) {
     return exit_code;
 }
 
+/** A sandbox can refuse a signal as well, and what is told to end by one must not be waited for without a limit. */
+static void a_quiet_run_ends_though_its_signals_are_lost(void) {
+    unsigned left = alarm(SECONDS_FOR_A_LOST_SIGNAL);
+    lost_signals = 0;
+    loses_signals = 1;
+    CHECK(run_quietly("exit 3") == 3);
+    loses_signals = 0;
+    CHECK(lost_signals > 0);
+    alarm(left);
+}
+
 /** The signal that ended script, run in the place of a process that holds back what this thread does; 0 for none. */
 static int run_in_place(const char *script) {
     int status = 0;
@@ -216,6 +237,7 @@ static void a_child_of_a_thread_that_takes_no_signal_ends_on_a_terminate(void) {
     sigset_t every;
     sigset_t before;
     sigfillset(&every);
+    sigdelset(&every, SIGALRM);
     pthread_sigmask(SIG_BLOCK, &every, &before);
     CHECK(run_child(ENDS_ITSELF, NULL) == 128 + SIGTERM);
     CHECK(run_quietly(ENDS_ITSELF) == 128 + SIGTERM);
@@ -254,7 +276,7 @@ static int is_asked(const char *only, const char *name) {
 
 int main(int count, char **arguments) {
     const char *only = count > 1 ? arguments[1] : NULL;
-    signal(SIGALRM, say_nobody_woke_the_wait);
+    signal(SIGALRM, say_the_wait_never_ended);
     alarm(LONGEST_WAIT_SECONDS);
     if (only != NULL && strcmp(only, HOLDS_BACK) == 0) {
         a_child_holds_back_what_its_program_was_started_to_hold_back();
@@ -263,6 +285,9 @@ int main(int count, char **arguments) {
     if (is_asked(only, "mask")) {
         a_child_of_a_thread_that_takes_no_signal_ends_on_a_terminate();
         start_holding_back(arguments[0]);
+    }
+    if (is_asked(only, "lost")) {
+        a_quiet_run_ends_though_its_signals_are_lost();
     }
     if (is_asked(only, "taken")) {
         a_child_s_end_is_seen_though_another_thread_takes_its_signal();
