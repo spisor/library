@@ -30,16 +30,17 @@ static int open_terminal(spisor_program *program, const spisor_program_shown_pag
     options.name = shown->name;
     options.page = shown->page;
     spisor_status status = drawing->open(drawing->context, &options, pages, &program->terminal, &writer, &why);
-    *refusal = status == SPISOR_OK ? NULL : spisor_program_service_refusal(status, &why);
+    *refusal = status == SPISOR_OK ? NULL : spisor_program_service_refusal(shown->name, status, &why);
     drawing->release_refusal(drawing->context, &why);
     return status == SPISOR_OK && shown->open(shown->context, writer, refusal);
 }
 
-static int run_terminal(spisor_program *program, terminal_ending *ending, cJSON **refusal) {
+static int run_terminal(spisor_program *program, const spisor_program_shown_pages *shown, terminal_ending *ending,
+                        cJSON **refusal) {
     const terminal_pages *drawing = program->drawing;
     spisor_refusal why = SPISOR_INIT(spisor_refusal);
     spisor_status status = drawing->run(drawing->context, program->terminal, ending, &why);
-    *refusal = status == SPISOR_OK ? NULL : spisor_program_service_refusal(status, &why);
+    *refusal = status == SPISOR_OK ? NULL : spisor_program_service_refusal(shown->name, status, &why);
     drawing->release_refusal(drawing->context, &why);
     return status == SPISOR_OK;
 }
@@ -64,7 +65,7 @@ spisor_program_pages_outcome spisor_program_show_pages(spisor_program *program, 
     if (program->drawing == NULL) {
         return program_has_drawing(program) ? SPISOR_PROGRAM_PAGES_FAILED : SPISOR_PROGRAM_PAGES_UNSEEN;
     }
-    int is_shown = open_terminal(program, shown, refusal) && run_terminal(program, &ended, refusal);
+    int is_shown = open_terminal(program, shown, refusal) && run_terminal(program, shown, &ended, refusal);
     int is_signalled = ended.reason == TERMINAL_REASON_SIGNAL;
     shown->close(shown->context, is_signalled);
     close_terminal(program);

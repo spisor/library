@@ -362,7 +362,7 @@ static int open_quill(void *context, const terminal_writer *writer, cJSON **refu
     argument.environment = variables;
     argument.host_id = is_signalled("show.unnamed") ? NULL : own_id;
     spisor_status status = pages->service->open(pages->service->context, &argument, &pages->opened, &plugins, &why);
-    *refusal = status == SPISOR_OK ? NULL : spisor_program_service_refusal(status, &why);
+    *refusal = status == SPISOR_OK ? NULL : spisor_program_service_refusal("quill", status, &why);
     pages->service->release_refusal(pages->service->context, &why);
     spisor_memory_release(variables);
     return status == SPISOR_OK &&
