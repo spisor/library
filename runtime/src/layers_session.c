@@ -30,9 +30,8 @@ static void tell_program(void *context, const char *line, const char *fix, int i
 
 static int is_program_stopping(void *context, runtime_wait wait) {
     const runtime_layers_caller *program = context;
-    uint32_t is_stop = 0;
     uint32_t asked = wait == RUNTIME_WAIT_LEAVING ? RUNTIME_LAYERS_WAIT_LEAVING : RUNTIME_LAYERS_WAIT_OPENING;
-    return program->asks_to_stop(program->context, asked, &is_stop) == SPISOR_OK && is_stop != 0;
+    return program->asks_to_stop(program->context, asked) == SPISOR_REFUSED;
 }
 
 static void queue_entry(void *context, const char *line, const char *fix, int is_passing) {
