@@ -793,6 +793,55 @@ static void a_cancel_stops_a_hung_action_and_its_child(void) {
     finish_killed_world();
 }
 
+/** The process a run is asked to stop: on Windows its handle, since its exit code stands before it has ended. */
+typedef struct stopped_process {
+    runtime_processes_cancel *cancel;
+    double pid;
+#if defined(_WIN32)
+    HANDLE process;
+#endif
+} stopped_process;
+
+static void cancel_once_both_stand(void *asked) {
+    stopped_process *stopped = asked;
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    stopped->pid = pid_written("grandchild");
+#if defined(_WIN32)
+    stopped->process = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)stopped->pid);
+    CHECK(stopped->process != NULL);
+#endif
+    CHECK(processes()->request_cancel(NULL, stopped->cancel, NULL) == SPISOR_OK);
+}
+
+static int has_ended(stopped_process *stopped) {
+#if defined(_WIN32)
+    int ended = WaitForSingleObject(stopped->process, 0) == WAIT_OBJECT_0;
+    CloseHandle(stopped->process);
+    return ended;
+#else
+    return !runtime_process_is_alive(stopped->pid);
+#endif
+}
+
+/** A kill only asks for a process's end, and one that holds much memory is a while in ending. */
+static void a_stopped_run_answers_once_its_grandchild_has_ended(void) {
+    start_child_world("hang-large");
+    runtime_processes_run_action_argument argument = action_argument("hang-large");
+    argument.environment = hang_environment(&argument.environment_count);
+    stopped_process stopped = {.cancel = open_cancel()};
+    argument.cancel = stopped.cancel;
+    runtime_thread canceller;
+    CHECK(runtime_thread_start(&canceller, cancel_once_both_stand, &stopped));
+    run_answer ran = run(&argument);
+    int ended = has_ended(&stopped);
+    runtime_thread_join(&canceller);
+    CHECK(ended);
+    check_cancelled(&ran);
+    release_run(&ran);
+    processes()->release_cancel(NULL, stopped.cancel);
+    finish_killed_world();
+}
+
 /** A cancel requested before its run starts stays requested, so the run is stopped as soon as its child starts. */
 static void a_cancel_requested_first_stops_the_run_at_its_start(void) {
     start_child_world("cancelled-first");
@@ -1350,6 +1399,7 @@ int main(int count, char **arguments) {
     places_the_environment_does_not_resolve_to_are_refused();
     an_argument_out_of_shape_is_malformed();
     a_cancel_stops_a_hung_action_and_its_child();
+    a_stopped_run_answers_once_its_grandchild_has_ended();
     a_cancel_requested_first_stops_the_run_at_its_start();
     a_run_waits_for_the_settings_no_longer_than_it_says();
     nothing_runs_beside_what_a_killed_run_left();

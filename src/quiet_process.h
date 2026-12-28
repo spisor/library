@@ -31,6 +31,7 @@ typedef int spisor_stream;
  *
  * With `is_grouped`, or a stop, a stop reaches every process the child started, and so does the end of this process, a
  * hard kill included. What is left of them when the child ends by itself is ended too, or with `leaves_rest` let go.
+ * The run answers once all it ends have ended, or after five seconds when the system holds one of them longer.
  * On Windows `line`, when not NULL, is the whole command line, which names the program in place of the other two.
  *
  * @implNote Both files are opened here, through the wide APIs on Windows, so a path the child could not take as an

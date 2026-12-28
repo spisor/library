@@ -22,6 +22,7 @@
 
 #include "allocation.h"
 #include "argument_vector.h"
+#include "group_end.h"
 #include "group_watcher.h"
 #include "monotonic_clock.h"
 #include "spawn_posix.h"
@@ -169,7 +170,7 @@ static int hold_group(posix_run *run) {
     errno = 0;
     if (!spisor_group_watcher_start(run->child, &run->watcher)) {
         int error = errno != 0 ? errno : EAGAIN;
-        kill(-run->child, SIGKILL);
+        spisor_group_end(run->child);
         reap(run->child);
         return error;
     }
