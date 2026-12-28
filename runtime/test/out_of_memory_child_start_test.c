@@ -92,9 +92,9 @@ static int matches_clean(const printed_run *clean, const printed_run *failed, co
 }
 
 static void forget_what_was_left(void) {
-    char *store = runtime_joined(portable, "access/" PLUGIN ".json");
-    remove(store);
-    spisor_memory_release(store);
+    char *stores = runtime_joined(portable, "access");
+    CHECK(runtime_remove_tree(stores) == SPISOR_OK);
+    spisor_memory_release(stores);
 }
 
 /** Fails the allocations of tried from the folders as they are, and leaves what the last, whole run left. */
