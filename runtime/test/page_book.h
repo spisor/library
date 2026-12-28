@@ -377,13 +377,6 @@ static inline void book_expect(const page_book *book, const char *text) {
     }
 }
 
-/** Expects text of a run nothing holds back, unless that one was over before the page was told. */
-static inline void book_expect_meanwhile(const page_book *book, const char *text) {
-    if (!book->is_change_told) {
-        book_expect(book, text);
-    }
-}
-
 static inline void book_expect_not(const page_book *book, const char *text) {
     if (strstr(book->sheet, text) != NULL) {
         fprintf(stderr, "the page says `%s`:\n%s", text, book->sheet);

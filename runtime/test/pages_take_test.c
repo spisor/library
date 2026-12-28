@@ -79,7 +79,6 @@ static void asks_what_a_plugin_on_offer_may_access_before_it_is_installed(void) 
     book_open(book, PREFIX "plugin/" OFFERED);
     book_expect(book, "text It is not installed.\nrow Install and switch on\n");
     book_choose(book, "install");
-    book_expect_meanwhile(book, "status Fetching it to see what it wants to access...\n");
     book_wait(book);
     book_expect(book, "text Install fresh 1.2.0 and switch it on?\ntext It wants to access:\n");
     book_expect(book, "told network, connect | https://fresh.test | to ask it\n");
@@ -97,7 +96,6 @@ static void asks_what_a_plugin_on_offer_may_access_before_it_is_installed(void) 
     book_wait(book);
     CHECK(!is_enabled(OFFERED));
     book_choose(book, "yes");
-    book_expect_meanwhile(book, "status Installing...\n");
     book_wait(book);
     book_expect(book, "status It is installed and on.\n");
     book_expect(book, "row Switch off\n");
@@ -316,10 +314,6 @@ static void a_row_says_what_its_keys_do_and_each_asks_first(void) {
     book_expect_keys(book, "plugin/" PLUGIN, "enter open, f switch off");
     book_expect_keys(book, "plugin/" OFFERED, "enter open, i install");
     book_press(book, "plugin/" OFFERED, "i");
-    if (!book->is_change_told) {
-        check_text(book_page(book), PREFIX "plugin/" OFFERED, "the page that installs");
-        book_expect_keys(book, "stop", "enter stop");
-    }
     book_wait(book);
     book_expect(book, "text Install fresh 1.2.0 and switch it on?\n");
     book_expect_keys(book, "no", "enter leave it");
@@ -411,8 +405,8 @@ static void a_loading_plugin_is_stopped_on_its_page(void) {
     page_book *book = &world.book;
     start_a_stalled_download(&world, "take-stop");
     double started = runtime_now_milliseconds();
+    book_expect_keys(book, "stop", "enter stop");
     book_choose(book, "stop");
-    book_expect_meanwhile(book, "status Stopping...\n");
     book_wait(book);
     expect_nothing_was_left(started);
     book_expect(book, "status Stopped. Nothing was switched on.\n");
@@ -642,6 +636,23 @@ static void leaving_the_page_ends_the_wait_for_a_lock(void) {
     close_world(&world);
 }
 
+static void a_stop_is_told_until_what_was_fetched_is_taken_back(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, "take-stop-waiting");
+    spisor_lock *held = hold_the_markers();
+    book_choose(book, "yes");
+    book_expect(book, "status Installing...\n");
+    book_choose(book, "stop");
+    book_expect(book, "status Stopping...\n");
+    spisor_unlock(held);
+    book_wait(book);
+    book_expect(book, "status Stopped. Nothing was switched on.\n");
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
+    expect_nothing_switched_over();
+    close_world(&world);
+}
+
 /** Has the user say yes while hold's lock is held for good, expecting that the page names holder and that nothing is on. */
 static void gives_up_on_a_lock(const char *label, spisor_lock *(*hold)(void), const char *holder) {
     static pages_world world;
@@ -747,35 +758,19 @@ static void a_stop_before_the_question_says_that_nothing_was_installed(void) {
 
 /* Switching on what is installed, while another program writes the settings. */
 
-/** Lets a lock go a while after it was given, having had a newer version installed if it is told to. */
-typedef struct short_hold {
-    spisor_lock *held;
-    int is_overtaken;
-    runtime_thread thread;
-} short_hold;
-
-static void let_go_soon(void *argument) {
-    short_hold *hold = argument;
-    runtime_pause_milliseconds(700);
-    if (hold->is_overtaken) {
-        install_detected("1.2.0", WIDER_ACCESS);
-    }
-    spisor_unlock(hold->held);
-}
-
 static void switches_on_once_the_settings_are_let_go(const char *label, int is_overtaken, const char *says) {
     static pages_world world;
     page_book *book = &world.book;
-    short_hold hold;
     open_a_plugin_that_is_off(&world, label, "1.2.0");
     book_choose(book, "switch-on");
     book_expect(book, "text Switch idle 1.1.0 on?\n");
-    hold.is_overtaken = is_overtaken;
-    hold.held = hold_the_settings();
-    CHECK(runtime_thread_start(&hold.thread, let_go_soon, &hold));
+    spisor_lock *held = hold_the_settings();
     choose_at_once(book, "yes");
-    book_expect_meanwhile(book, "status Switching it on...\n");
-    runtime_thread_join(&hold.thread);
+    book_expect(book, "status Switching it on...\n");
+    if (is_overtaken) {
+        install_detected("1.2.0", WIDER_ACCESS);
+    }
+    spisor_unlock(held);
     book_wait(book);
     book_expect(book, says);
     CHECK(is_enabled(DETECTED) == !is_overtaken);
@@ -962,10 +957,21 @@ static void switches_that_closing_gave_up_are_told_when_the_pages_are_opened_aga
     close_world(&world);
 }
 
+/** Lets a lock go a while after it was given. */
+typedef struct short_hold {
+    spisor_lock *held;
+    runtime_thread thread;
+} short_hold;
+
+static void let_go_soon(void *argument) {
+    short_hold *hold = argument;
+    runtime_pause_milliseconds(700);
+    spisor_unlock(hold->held);
+}
+
 static void closing_gives_a_switch_its_time(void) {
     static pages_world world;
     short_hold hold;
-    hold.is_overtaken = 0;
     hold.held = have_a_switch_wait(&world, "take-on-close");
     CHECK(runtime_thread_start(&hold.thread, let_go_soon, &hold));
     close_pages_of(&world);
@@ -1145,6 +1151,7 @@ int main(int count, char **arguments) {
     a_second_no_takes_back_what_the_first_could_not();
     closing_takes_back_what_a_no_could_not();
     what_a_refused_install_could_not_take_back_goes_later();
+    a_stop_is_told_until_what_was_fetched_is_taken_back();
     leaving_the_page_ends_the_wait_for_a_lock();
     gives_up_on_a_lock_that_is_not_let_go();
     switches_nothing_on_when_a_newer_version_came_during_the_wait();
