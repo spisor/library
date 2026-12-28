@@ -913,7 +913,8 @@ static void prepare_processes(void) {
              "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"run\":{\"a\":\"0.9.0\"}}\n", GONE_PID,
              STAMPED_AT);
     write_in(base.state, "bundles/runs/" BACKGROUND_HOST "/gone.json", text);
-    snprintf(text, sizeof text, "{\"pid\":%d,\"environment\":{\"PORT\":\"1\"}}\n", (int)fixture_process_id());
+    snprintf(text, sizeof text, "{\"pid\":%d,\"address\":\"http://127.0.0.1:1\",\"authorization\":\"Acme 1\"}\n",
+             (int)fixture_process_id());
     write_in(base.state, "processes/" BACKGROUND_HOST ".ready.json", text);
     snapshot_left_out = "/state/processes";
 }
