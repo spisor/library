@@ -7,6 +7,7 @@
 #include "directory_listing.h"
 #include "known_process.h"
 #include "page_book.h"
+#include "pages/pages.h"
 #include "pause.h"
 #include "runtime/pages.h"
 #include "text_copy.h"

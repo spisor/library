@@ -268,4 +268,7 @@ spisor_status runtime_pages_settle_action(runtime_pages_page *page);
 /** Frees the action. */
 void runtime_pages_free_action(runtime_pages_action *action);
 
+/** The static runtime_pages_definition of pages.0, which a program asks weivel for by that id and never calls here. */
+RUNTIME_DEFINITION_API const void *runtime_pages_definition_of(void);
+
 #endif
