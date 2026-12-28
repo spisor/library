@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "abandoned_writes.h"
 #include "change_kinds.h"
 #include "changes.h"
 #include "hosts_lock.h"
@@ -46,6 +47,7 @@ typedef struct reversal_session {
     int lock_held;
     int reversed;
     int finished;
+    int is_cleared;
 } reversal_session;
 
 /** A step's stop for memory running out: 0, with no refusal. */
@@ -226,6 +228,21 @@ static int finish(reversal_session *session, int settled, cJSON **refusal) {
     return !settled || store(session, refusal);
 }
 
+/**
+ * Deletes, once in a removal, what stopped writes left beside the files the host's changes are about; 0 out of memory.
+ *
+ * @implNote Before the records are settled, as one that was stopped in its first write is dropped then, and nothing
+ * names its file any more. What stayed would also keep its folder from going.
+ */
+static int clear_abandoned(reversal_session *session) {
+    if (!session->is_cleared && session->listed == NULL) {
+        session->is_cleared = runtime_remove_abandoned_writes_of(
+            cJSON_GetObjectItemCaseSensitive(session->registration, "changes"));
+        return session->is_cleared;
+    }
+    return 1;
+}
+
 /** One step under the lock: read the registration afresh, settle it, reverse its newest change and store. */
 static int reverse_step(reversal_session *session, cJSON **refusal) {
     int out_of_memory_settling = 0;
@@ -236,6 +253,9 @@ static int reverse_step(reversal_session *session, cJSON **refusal) {
     }
     if (loaded != RUNTIME_REGISTRY_OK) {
         return refuse_load(loaded, session->host, refusal);
+    }
+    if (!clear_abandoned(session)) {
+        return out_of_memory(refusal);
     }
     int settled = runtime_changes_settle_pending(session->registration, &out_of_memory_settling);
     if (out_of_memory_settling) {
@@ -298,7 +318,7 @@ static int reverse_held(reversal_session *session, int *out_of_memory) {
 
 int runtime_changes_reverse_listed_held(const char *state, const char *host, const double *sequences, size_t count,
                                         int *out_of_memory) {
-    reversal_session session = {state, host, NULL, NULL, 0, sequences, count, 1, 0, 0};
+    reversal_session session = {state, host, NULL, NULL, 0, sequences, count, 1, 0, 0, 0};
     return reverse_held(&session, out_of_memory);
 }
 
@@ -319,7 +339,7 @@ int runtime_changes_take_back(const char *state, const char *host, runtime_chang
 }
 
 cJSON *runtime_changes_reverse(const char *state, const char *host, cJSON **refusal) {
-    reversal_session session = {state, host, NULL, NULL, -1, NULL, 0, 0, 0, 0};
+    reversal_session session = {state, host, NULL, NULL, -1, NULL, 0, 0, 0, 0, 0};
     cJSON *result = cJSON_CreateObject();
     *refusal = NULL;
     session.drifted = result == NULL ? NULL : cJSON_AddArrayToObject(result, "drifted");

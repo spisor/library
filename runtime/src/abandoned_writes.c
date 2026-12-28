@@ -6,6 +6,7 @@
 #include "allocation.h"
 #include "directory_listing.h"
 #include "directory_tree.h"
+#include "entry_places.h"
 #include "host_path.h"
 #include "path_separator.h"
 #include "process_alive.h"
@@ -62,4 +63,15 @@ int runtime_remove_abandoned_writes(const char *path) {
     }
     spisor_memory_release(folder);
     return complete;
+}
+
+int runtime_remove_abandoned_writes_of(const cJSON *changes) {
+    const cJSON *change;
+    cJSON_ArrayForEach(change, changes) {
+        const char *place = runtime_entry_place(change);
+        if (place != NULL && !runtime_remove_abandoned_writes(place)) {
+            return 0;
+        }
+    }
+    return 1;
 }
