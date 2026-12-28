@@ -169,15 +169,15 @@ static char *shown_text(const launch_session *session, const char *const *parts,
     return shown;
 }
 
-static void say_shown(const launch_session *session, const char *shown, const char *fix) {
+static void say_shown(const launch_session *session, const char *shown, const char *fix, int is_passing) {
     if (session->caller != NULL) {
-        session->caller->say(session->caller->context, shown, fix);
+        session->caller->say(session->caller->context, shown, fix, is_passing);
     }
 }
 
 void runtime_tell_for_now(const launch_session *session, const char *const *parts, size_t count) {
     char *shown = shown_text(session, parts, count);
-    say_shown(session, shown == NULL ? OUT_OF_MEMORY : shown, NULL);
+    say_shown(session, shown == NULL ? OUT_OF_MEMORY : shown, NULL, 1);
     spisor_memory_release(shown);
 }
 
@@ -205,7 +205,7 @@ void runtime_tell_with_fix(const launch_session *session, const char *const *par
     char *way_out = fix == NULL ? NULL : shown_text(session, &fix, 1);
     const char *line = shown == NULL ? OUT_OF_MEMORY : shown;
     int is_before = session->told == NULL;
-    say_shown(session, line, way_out);
+    say_shown(session, line, way_out, 0);
     cJSON *kept = is_before ? noted_entry(line, way_out) : told_entry(line, way_out);
     if (kept != NULL && !cJSON_AddItemToArray(is_before ? session->told_before : session->told, kept)) {
         cJSON_Delete(kept);
@@ -224,7 +224,7 @@ void runtime_tell_again(const launch_session *session) {
         return;
     }
     cJSON_ArrayForEach(entry, session->told) {
-        say_shown(session, runtime_json_text(entry, "line"), runtime_json_text(entry, "fix"));
+        say_shown(session, runtime_json_text(entry, "line"), runtime_json_text(entry, "fix"), 0);
     }
 }
 

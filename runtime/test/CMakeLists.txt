@@ -36,6 +36,7 @@ foreach(name paths_test settings_test log_test places_test)
 endforeach()
 
 # The stamper built with clocks the test sets; what it is linked with reads the real ones.
+runtime_test(said_queue_test ${PROJECT_SOURCE_DIR}/runtime/src/said_queue.c $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(run_stamper_test ${PROJECT_SOURCE_DIR}/runtime/src/run_stamper.c $<TARGET_OBJECTS:runtime_secret_store>)
 target_compile_definitions(run_stamper_test PRIVATE runtime_now_milliseconds=set_wall_milliseconds
     runtime_clock_milliseconds=set_awake_milliseconds)

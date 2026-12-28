@@ -13,7 +13,7 @@ void runtime_say(const runtime_caller *caller, const char *const *parts, size_t 
     char *text = spisor_joined_text(parts, count);
     char *line = text == NULL ? NULL : spisor_visible_text(text);
     char *way_out = fix == NULL ? NULL : spisor_visible_text(fix);
-    caller->say(caller->context, line == NULL ? OUT_OF_MEMORY : line, way_out);
+    caller->say(caller->context, line == NULL ? OUT_OF_MEMORY : line, way_out, 0);
     spisor_memory_release(way_out);
     spisor_memory_release(line);
     spisor_memory_release(text);

@@ -7,6 +7,6 @@
 extern const runtime_caller host_command_caller;
 
 /** Writes line to stderr, and fix unless it is NULL as a line of its own after it, for a command; context is not read. */
-void host_write_entry(void *context, const char *line, const char *fix);
+void host_write_entry(void *context, const char *line, const char *fix, int is_passing);
 
 #endif

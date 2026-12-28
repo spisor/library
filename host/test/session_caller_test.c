@@ -45,7 +45,7 @@
 static runtime_launch_place place;
 
 /**
- * What the caller heard, `<line>` or `<line>|<fix>`, which waits it wants ended, and who ran the front door when it ended
+ * What the caller heard, `<line>` or `<line>|<fix>`, and after it `|passing` for what is over once it was read, which waits it wants ended, and who ran the front door when it ended
  * the opening.
  */
 typedef struct listener {
@@ -55,9 +55,9 @@ typedef struct listener {
     double front_door;
 } listener;
 
-static void hear(void *heard, const char *line, const char *fix) {
-    const char *parts[3] = {line, fix == NULL ? "" : "|", fix == NULL ? "" : fix};
-    char *entry = spisor_joined_text(parts, 3);
+static void hear(void *heard, const char *line, const char *fix, int is_passing) {
+    const char *parts[4] = {line, fix == NULL ? "" : "|", fix == NULL ? "" : fix, is_passing ? "|passing" : ""};
+    char *entry = spisor_joined_text(parts, 4);
     cJSON_AddItemToArray(((listener *)heard)->lines, cJSON_CreateString(entry));
     spisor_memory_release(entry);
 }
@@ -307,17 +307,19 @@ static void every_line_goes_to_the_caller_and_none_to_a_stream(void) {
         runtime_hold_for_application(&session, (double)current_process_id());
         runtime_tell(&session, parts, 1);
         runtime_tell_with_fix(&session, parts, 1, "close \x1b[2Jit");
+        runtime_tell_for_now(&session, parts, 1);
         runtime_close_session(&session);
     }
     long written = give_streams_back(&led);
     CHECK(opened);
     CHECK(written == 0);
-    CHECK(cJSON_GetArraySize(told.lines) == 5);
+    CHECK(cJSON_GetArraySize(told.lines) == 6);
     check_text(line_of(&told, 0), "spisor: the key is old\\x1b[31m", "a layer's warning");
     check_text(line_of(&told, 1), parts[0], "a line said while the application runs");
     check_text(line_of(&told, 2), WITH_FIX, "one with what to do about it, as one entry");
-    check_text(line_of(&told, 3), parts[0], "that line once more after it");
-    check_text(line_of(&told, 4), WITH_FIX, "and that entry, still one");
+    check_text(line_of(&told, 3), "spisor: said while the application runs|passing", "one that is over once it was read");
+    check_text(line_of(&told, 4), parts[0], "the first line once more after it");
+    check_text(line_of(&told, 5), WITH_FIX, "and the entry, still one");
     runtime_withdraw_ready(state, FRONT, (double)current_process_id());
     lay_leaving();
     cJSON_Delete(refusal);

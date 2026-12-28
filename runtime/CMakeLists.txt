@@ -236,7 +236,7 @@ set_target_properties(runtime_processes PROPERTIES POSITION_INDEPENDENT_CODE ON 
 spisor_strict_warnings(runtime_processes)
 
 set(runtime_layers_sources src/launch_note.c src/launch_place.c src/launch_session.c src/loader_layers.c src/loader_versions.c
-    src/open_requests.c src/session_caller.c src/session_ending.c src/session_forming.c src/session_hanging.c
+    src/open_requests.c src/said_queue.c src/session_caller.c src/session_ending.c src/session_forming.c src/session_hanging.c
     src/session_joining.c src/session_look.c src/session_repair.c)
 if(WIN32)
     list(APPEND runtime_layers_sources src/open_requests_windows.c)
