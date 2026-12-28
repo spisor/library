@@ -211,9 +211,10 @@ static cJSON *no_front_door_refusal(const launch_session *session) {
     return spisor_refusal_json(parts, 3, session->is_front_missing ? NO_ENTRY_FIX : HOST_REINSTALL_FIX);
 }
 
-/** Whether the session runs a front door that says no address, though its application is to be handed one. */
+/** Whether the session has a front door, running or not, that says no address its application is to be handed. */
 static int lacks_address(const launch_session *session, const loader_start *loader) {
-    return runtime_json_text(proxy_of(loader), "baseUrlVariable") != NULL && cJSON_GetArraySize(session->layers) > 0;
+    return runtime_json_text(proxy_of(loader), "baseUrlVariable") != NULL &&
+           (session->is_front_missing || cJSON_GetArraySize(session->layers) > 0);
 }
 
 /**
