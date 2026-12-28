@@ -132,6 +132,9 @@ typedef struct runtime_pages_definition {
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_pages_definition;
 
+/** The static runtime_pages_definition, living until the library is unloaded. */
+RUNTIME_DEFINITION_API const void *runtime_pages_definition_of(void);
+
 #ifdef __cplusplus
 }
 #endif

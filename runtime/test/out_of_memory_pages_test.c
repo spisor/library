@@ -7,7 +7,6 @@
 #include "config.h"
 #include "directory_tree.h"
 #include "page_book.h"
-#include "pages/pages.h"
 #include "pages/settings_form.h"
 #include "pages/untold.h"
 #include "pages_home.h"
