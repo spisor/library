@@ -1,0 +1,235 @@
+#include "layers_session.h"
+
+#include "allocation.h"
+#include "atomic.h"
+#include "definition_support.h"
+#include "json_members.h"
+#include "launch_note.h"
+#include "loader_layers.h"
+#include "loader_versions.h"
+#include "refusal_json.h"
+#include "registry.h"
+#include "required_plugins.h"
+#include "session_entry.h"
+
+#ifdef _WIN32
+#include <process.h>
+#define current_process_id() _getpid()
+#else
+#include <unistd.h>
+#define current_process_id() getpid()
+#endif
+
+/** How many sessions this process has, above 1 only until one that is refused has found that out. */
+static volatile long session_count;
+
+static void tell_program(void *context, const char *line, const char *fix, int is_passing) {
+    const runtime_layers_caller *program = context;
+    (void)program->say(program->context, line, fix, is_passing ? 1u : 0u);
+}
+
+static int is_program_stopping(void *context, runtime_wait wait) {
+    const runtime_layers_caller *program = context;
+    uint32_t is_stop = 0;
+    uint32_t asked = wait == RUNTIME_WAIT_LEAVING ? RUNTIME_LAYERS_WAIT_LEAVING : RUNTIME_LAYERS_WAIT_OPENING;
+    return program->asks_to_stop(program->context, asked, &is_stop) == SPISOR_OK && is_stop != 0;
+}
+
+static void queue_entry(void *context, const char *line, const char *fix, int is_passing) {
+    runtime_layers_session *session = context;
+    runtime_add_said(&session->said, line, fix, is_passing);
+}
+
+static int ask_program(void *context, runtime_wait wait) {
+    const runtime_layers_session *session = context;
+    return runtime_asks_to_stop(&session->outside, wait);
+}
+
+static int copy_place(runtime_layers_session *session, const runtime_layers_opening *opening) {
+    session->place.environment = runtime_users_environment(opening->environment);
+    session->place.portable = spisor_memory_duplicate_text(opening->portable);
+    session->place.state = spisor_memory_duplicate_text(opening->state);
+    session->place.cache = spisor_memory_duplicate_text(opening->cache);
+    session->loader_id = spisor_memory_duplicate_text(opening->loader_id);
+    session->seen = cJSON_CreateObject();
+    return session->place.environment != NULL && session->place.portable != NULL && session->place.state != NULL &&
+           session->place.cache != NULL && session->loader_id != NULL && session->seen != NULL;
+}
+
+/**
+ * Decides the plugins this start runs and reads how each layer of them is started; 0 with *refusal set or out of
+ * memory.
+ */
+static int read_starts(runtime_layers_session *session, const char *version, cJSON **refusal) {
+    session->plugins =
+        runtime_switch_plugin_versions(&session->place, session->loader_id, session->registration, version, refusal);
+    int is_ready = session->plugins != NULL &&
+                   runtime_check_required_plugins(session->place.cache, session->place.portable, session->loader_id,
+                                                  runtime_json_text(session->registration, "home"),
+                                                  session->registration, refusal);
+    session->starts = is_ready ? runtime_layers_to_start(&session->place, &session->caller, session->loader_id,
+                                                         session->registration, session->plugins, refusal)
+                               : NULL;
+    return session->starts != NULL;
+}
+
+static int open_launch(runtime_layers_session *session, const runtime_layers_opening *opening, cJSON **refusal) {
+    session->launch = (launch_session){.place = &session->place, .loader_id = session->loader_id,
+                                       .layers = session->starts,
+                                       .home = runtime_json_text(session->registration, "home"),
+                                       .holder = (double)current_process_id(), .caller = &session->caller,
+                                       .is_told_again = opening->is_told_again, .is_kept = opening->is_kept};
+    session->is_open = runtime_open_session(&session->launch, refusal);
+    return session->is_open;
+}
+
+static int open_all(runtime_layers_session *session, const runtime_layers_opening *opening, cJSON **refusal) {
+    if (!copy_place(session, opening)) {
+        return 0;
+    }
+    session->registration = runtime_usable_registration(session->place.state, session->loader_id, refusal);
+    return session->registration != NULL && read_starts(session, opening->version, refusal) &&
+           open_launch(session, opening, refusal);
+}
+
+/**
+ * The memory of the one session there may be, its queue begun; NULL with *refusal set while there is one, or out of
+ * memory.
+ */
+static runtime_layers_session *begin_session(const runtime_layers_opening *opening, cJSON **refusal) {
+    runtime_layers_session *session = spisor_memory_allocate_zeroed(1, sizeof *session);
+    if (session == NULL) {
+        return NULL;
+    }
+    if (runtime_atomic_increment(&session_count) > 1) {
+        runtime_atomic_decrement(&session_count);
+        spisor_memory_release(session);
+        *refusal = runtime_refusal("this process has a session of layers already, and it can have one at a time",
+                                   "close and release the other session first");
+        return NULL;
+    }
+    if (opening->program == NULL) {
+        session->outside = *opening->caller;
+    } else {
+        session->program = *opening->program;
+        session->outside = (runtime_caller){&session->program, tell_program, is_program_stopping};
+    }
+    session->caller = (runtime_caller){session, queue_entry, ask_program};
+    runtime_open_said(&session->said, &session->outside);
+    return session;
+}
+
+runtime_layers_end runtime_open_layers(const runtime_layers_opening *opening, runtime_layers_session **opened,
+                                       cJSON **refusal) {
+    *opened = NULL;
+    *refusal = NULL;
+    runtime_layers_session *session = begin_session(opening, refusal);
+    if (session == NULL) {
+        return RUNTIME_LAYERS_FAILED;
+    }
+    int is_opened = open_all(session, opening, refusal);
+    runtime_drain_said(&session->said);
+    int is_stopped = runtime_asks_to_stop(&session->outside, RUNTIME_WAIT_OPENING);
+    if (is_opened && !is_stopped) {
+        if (!opening->is_watched_once_held) {
+            runtime_start_watching(&session->launch);
+        }
+        *opened = session;
+        return RUNTIME_LAYERS_OPENED;
+    }
+    runtime_free_layers_session(session);
+    if (is_stopped) {
+        cJSON_Delete(*refusal);
+        *refusal = NULL;
+        return RUNTIME_LAYERS_STOPPED;
+    }
+    return RUNTIME_LAYERS_FAILED;
+}
+
+/** Adds the address with the session's secret in it, none while that cannot be read; 0 when memory runs out. */
+static int add_asked_address(const runtime_layers_session *session, cJSON *front_door, const char *address) {
+    int out_of_memory = 0;
+    if (!session->launch.asks_entry) {
+        return runtime_json_add_text(front_door, "askedAddress", address);
+    }
+    char *secret = runtime_read_entry(session->place.state, session->loader_id, &out_of_memory);
+    if (secret == NULL) {
+        return !out_of_memory;
+    }
+    char *asked = runtime_address_with_entry(address, secret);
+    int added = asked != NULL && runtime_json_add_text(front_door, "askedAddress", asked);
+    runtime_free_entry(asked);
+    runtime_free_entry(secret);
+    return added;
+}
+
+/** Whether the loader has a front door that the session goes on without. */
+static int lacks_front_door(const runtime_layers_session *session) {
+    return runtime_json_text(session->registration, "frontDoor") != NULL &&
+           (cJSON_GetArraySize(session->starts) == 0 || session->launch.is_front_missing);
+}
+
+static const char *why_front_door_is_missing(const runtime_layers_session *session) {
+    const char *language = runtime_json_text(cJSON_GetArrayItem(session->starts, 0), "language");
+    return language == NULL ? NULL : runtime_json_text(session->launch.said, language);
+}
+
+cJSON *runtime_layers_front_door_of(const runtime_layers_session *session) {
+    const cJSON *published = session->launch.published;
+    const char *address = runtime_json_text(published, "address");
+    int is_missing = lacks_front_door(session);
+    cJSON *front_door = cJSON_CreateObject();
+    int is_built = front_door != NULL && (!is_missing || cJSON_AddTrueToObject(front_door, "missing") != NULL) &&
+                   runtime_json_add_text(front_door, "why", is_missing ? why_front_door_is_missing(session) : NULL) &&
+                   runtime_json_add_text(front_door, "address", address) &&
+                   (address == NULL || add_asked_address(session, front_door, address)) &&
+                   runtime_json_add_text(front_door, "authorization", runtime_json_text(published, "authorization"));
+    if (!is_built) {
+        runtime_free_front_door(front_door);
+        front_door = NULL;
+    }
+    return front_door;
+}
+
+void runtime_free_front_door(cJSON *front_door) {
+    if (front_door != NULL) {
+        runtime_overwrite_json_texts(front_door);
+        cJSON_Delete(front_door);
+    }
+}
+
+void runtime_hold_layers_for(runtime_layers_session *session, double process) {
+    runtime_hold_beside_watch(&session->launch, process);
+}
+
+void runtime_hold_for_launched(runtime_layers_session *session, double process) {
+    runtime_hold_for_application(&session->launch, process);
+    runtime_start_watching(&session->launch);
+}
+
+void runtime_close_layers(runtime_layers_session *session) {
+    if (session->is_open) {
+        runtime_close_session(&session->launch);
+        session->is_open = 0;
+    }
+    runtime_drain_said(&session->said);
+}
+
+void runtime_free_layers_session(runtime_layers_session *session) {
+    if (session == NULL) {
+        return;
+    }
+    runtime_close_layers(session);
+    runtime_close_said(&session->said);
+    cJSON_Delete(session->seen);
+    cJSON_Delete(session->starts);
+    cJSON_Delete(session->plugins);
+    cJSON_Delete(session->registration);
+    spisor_memory_release(session->loader_id);
+    spisor_memory_release((char *)session->place.cache);
+    spisor_memory_release((char *)session->place.state);
+    spisor_memory_release((char *)session->place.portable);
+    cJSON_Delete(session->place.environment);
+    spisor_memory_release(session);
+    runtime_atomic_decrement(&session_count);
+}
