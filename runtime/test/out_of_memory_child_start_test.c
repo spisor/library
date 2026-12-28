@@ -102,8 +102,8 @@ static void every_failure_of(const tried_run *tried, allocation_failure_mode mod
     const char *action = tried->action;
     kept_tree before = {NULL, 0};
     keep_folder(&before, state);
-    spisor_memory_fail_at(0);
     forget_what_was_left();
+    spisor_memory_fail_at(0);
     printed_run clean = run_once(tried);
     uint64_t allocations = spisor_memory_attempts();
     uint64_t first = tried->leaves_something ? allocations - LAST_ALLOCATIONS : 1;
