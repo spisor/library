@@ -2578,7 +2578,7 @@ static void give_program_back(const host_world *world, int index, taken_program 
 static void expect_unstartable_named(const window *opened, const char *plugin) {
     CHECK(awaits_told(opened, plugin, REPAIR_MILLISECONDS));
     CHECK(awaits_told(opened, "did not start: ", REPAIR_MILLISECONDS));
-    CHECK(awaits_told(opened, "; run spisor-host update", REPAIR_MILLISECONDS));
+    CHECK(awaits_told(opened, "spisor-host" EXECUTABLE_ENDING " update", REPAIR_MILLISECONDS));
 }
 
 /** A first launch, one of a new session, and one once the program is back. */
