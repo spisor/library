@@ -704,7 +704,9 @@ wherever it stands. A redirect is followed only to an origin the same check allo
 check, so a target that redirects elsewhere is refused without that hop being contacted; none leads from https to
 plain http. The request is copied before it is checked, and the copy is what is sent, so a caller rewriting its own
 text while `open` runs changes nothing. Origins are read and compared by intisy/download's own reader, so the check
-reads a url exactly as the transfer that sends it does. `open` answers once the response's head arrived, with its
+reads a url exactly as the transfer that sends it does; only a blank in the path of a url a setting holds is let pass,
+since whoever sends that url writes it as `%20`, while a request's own url holds none. A request with an empty body
+says so with `empty_body_sent`, since one of length 0 is sent as none. `open` answers once the response's head arrived, with its
 status and the headers the request asked for by name; behind it one thread per response runs
 `download_fetch_streamed`, handing each chunk over and waiting until `read` took it, so no more than one chunk is
 held, and `read` answers NONE at the body's end. A plugin that hands an answer on whole reads `all_headers`, every
@@ -721,7 +723,8 @@ never waits, so it may be called on a host program's event loop: it asks a trans
 transfer ends by itself and frees what is left. A thread that is over is joined by the next one to be over or by the
 scope's release, so none outlives its scope and the library can be unloaded after it. A scope holds at most
 `RUNTIME_HTTP_OPEN_RESPONSES` (256) bodies; one released counts until its transfer is over, and an `open` that finds
-every place taken waits for those and is refused only when none is ending. A process that may open no more files, which
+every place taken waits for those, at most until its request's deadline, which that wait counts into, and is refused
+then or when none is ending. A process that may open no more files, which
 macOS sets at 256 unless told otherwise, is told so with its limit, and an answer whose headers pass 64 KiB is refused
 naming that. A chunk left untaken holds its transfer no
 longer than the request's deadline or idle limit, after which the transfer is cut off, so a plugin cannot keep threads

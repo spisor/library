@@ -68,6 +68,12 @@ const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer);
 spisor_status runtime_http_transfer_listen(runtime_http_transfer *transfer, const runtime_http_listener *listener,
                                            spisor_refusal *refusal);
 
+/**
+ * When a transfer that has its listener passes its deadline, on runtime_clock_milliseconds, below 0 for one without; it
+ * counts from the listening on, so a wait before the start takes from it.
+ */
+double runtime_http_transfer_deadline(const runtime_http_transfer *transfer);
+
 /** OK for a transfer nobody cancelled or ended, else REFUSED saying which. */
 spisor_status runtime_http_transfer_check(runtime_http_transfer *transfer, spisor_refusal *refusal);
 

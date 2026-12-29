@@ -50,6 +50,7 @@
 #define RELEASE_MILLISECONDS 500.0
 #define HOLD_WAIT_MILLISECONDS 10000.0
 #define CANCEL_DELAY_MILLISECONDS 200
+#define PLACE_WAIT_MILLISECONDS 3000
 #define SLOW_READ_MILLISECONDS 20
 #define SLOW_READS 10
 #define ACCESS_REFUSAL "network access of mode connect"
@@ -556,6 +557,62 @@ static void a_list_setting_allows_each_of_its_origins_and_nothing_else(void) {
 }
 
 /** A list the plugin writes into its own settings files moves no target, as a text there moves none (rev 349). */
+/** Each entry with the fixture's port in it, and whether it names the fixture's origin. */
+typedef struct written_target {
+    const char *format;
+    int is_named;
+} written_target;
+
+static const written_target WRITTEN_TARGETS[] = {
+    {"http://127.0.0.1:%u/a b", 1},
+    {"http://127.0.0.1:%u/a b/c d?e=f g#h i", 1},
+    {"http://127.0.0.1:%u?a b", 1},
+    {"http://127.0.0.1:%u ", 0},
+    {" http://127.0.0.1:%u/", 0},
+    {"http://127.0.0.1 :%u/", 0},
+    {"http: //127.0.0.1:%u/", 0},
+    {"http://127.0.0.1:%u\\\\@elsewhere.example/a b", 0},
+    {"http://elsewhere.example\\\\@127.0.0.1:%u/a b", 0},
+    {"http://elsewhere.example@127.0.0.1:%u/a b", 0},
+    {"http://127.0.0.1:%u@elsewhere.example/a b", 0},
+    {"http://elsewhere.example/a b@127.0.0.1:%u", 0},
+    {"http://127.0.0.1:%u/a\\tb", 0},
+    {"http://127.0.0.1:%u/a\\nb", 0},
+    {"http://127.0.0\\t.1:%u/a b", 0},
+    {"http://127.0.0\\n.1:%u/a b", 0},
+    {"http://http://127.0.0.1:%u/a b", 0},
+    {"http://elsewhere.example/ http://127.0.0.1:%u/", 0},
+    {"javascript://http://127.0.0.1:%u/a b", 0},
+};
+
+static void a_settings_path_may_hold_a_blank_and_nothing_else_a_url_may_not(void) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = list_manifest("blank", SERVERS_ACCESS, "[]");
+    char url[128];
+    url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    CHECK(http != NULL);
+    for (size_t index = 0; http != NULL && index < sizeof WRITTEN_TARGETS / sizeof *WRITTEN_TARGETS; index++) {
+        const written_target *target = &WRITTEN_TARGETS[index];
+        char written[256];
+        char servers[300];
+        snprintf(written, sizeof written, target->format, (unsigned)http_fixture_port(server));
+        snprintf(servers, sizeof servers, "[\"%s\"]", written);
+        set_servers_as_the_user("blank", servers);
+        int is_named = access_lets_through(http, url);
+        if (is_named != target->is_named) {
+            fprintf(stderr, "%s is taken as %s target\n", written, is_named ? "a" : "no");
+        }
+        CHECK(is_named == target->is_named);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
 static void a_list_in_the_plugins_own_settings_moves_no_target(void) {
     http_route route = small_route();
     http_fixture *declared = http_fixture_start(&route, 1);
@@ -1168,14 +1225,18 @@ static void a_cancel_ends_an_open_whose_transfer_does_not_hear_it(void) {
     spisor_memory_release(manifest);
 }
 
-/** Every place is taken by a body that was released and whose transfer is kept from being over. */
+/** Has every place taken by a body that was released and whose transfer is kept from being over. */
+static void open_silent_answers_that_do_not_end(silent_answers *held, const char *id) {
+    open_silent_answers(held, id, OPEN_AT_ONCE);
+    runtime_scope_test_hold_ending_transfers();
+    for (size_t index = 0; index < held->opened; index++) {
+        release_answer(held->http, &held->responses[index]);
+    }
+}
+
 static void a_cancel_ends_an_open_waiting_for_a_place(void) {
     static silent_answers held;
-    open_silent_answers(&held, "placeless", OPEN_AT_ONCE);
-    runtime_scope_test_hold_ending_transfers();
-    for (size_t index = 0; index < held.opened; index++) {
-        release_answer(held.http, &held.responses[index]);
-    }
+    open_silent_answers_that_do_not_end(&held, "placeless");
     if (held.http != NULL) {
         expect_a_cancel_to_end_the_open(held.http, held.url, runtime_scope_test_let_ending_transfers_go);
     } else {
@@ -1204,6 +1265,55 @@ static void no_release_waits_for_a_transfer_still_ending(void) {
     }
     runtime_thread_join(&later);
     CHECK(!endings.waited_in_vain);
+    close_silent_answers(&held);
+}
+
+static void an_open_waits_for_a_place_no_longer_than_its_deadline(void) {
+    static silent_answers held;
+    held_transfers endings = {runtime_scope_test_let_ending_transfers_go, SPISOR_MUTEX_INIT, 0, 0};
+    runtime_thread later;
+    open_silent_answers_that_do_not_end(&held, "latecomer");
+    CHECK(runtime_thread_start(&later, let_transfers_go, &endings));
+    if (held.http != NULL) {
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        runtime_http_request request = request_of(held.url);
+        request.deadline_milliseconds = CANCEL_DELAY_MILLISECONDS;
+        CHECK(held.http->open(held.http->context, &request, &response, &refusal) == SPISOR_REFUSED);
+        CHECK(holds(refusal.detail, "the most one scope holds") && response.storage == NULL);
+        release_answer(held.http, &response);
+        held.http->release_refusal(held.http->context, &refusal);
+    }
+    note_returned(&endings);
+    runtime_thread_join(&later);
+    CHECK(!endings.waited_in_vain);
+    close_silent_answers(&held);
+}
+
+static void let_endings_go_late(void *argument) {
+    (void)argument;
+    runtime_pause_milliseconds(PLACE_WAIT_MILLISECONDS);
+    runtime_scope_test_let_ending_transfers_go();
+}
+
+/** The body stays silent, so only the deadline ends its read. */
+static void the_wait_for_a_place_counts_into_the_deadline(void) {
+    static silent_answers held;
+    runtime_thread later;
+    open_silent_answers_that_do_not_end(&held, "waiter");
+    double started = elapsed_clock_milliseconds();
+    CHECK(runtime_thread_start(&later, let_endings_go_late, NULL));
+    if (held.http != NULL) {
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
+        runtime_http_request request = request_of(held.url);
+        request.deadline_milliseconds = PLACE_WAIT_MILLISECONDS + 1000;
+        CHECK(held.http->open(held.http->context, &request, &response, NULL) == SPISOR_OK);
+        CHECK(held.http->read(held.http->context, response.body, &chunk, NULL) == SPISOR_REFUSED);
+        CHECK(elapsed_clock_milliseconds() - started < 2 * PLACE_WAIT_MILLISECONDS);
+        release_answer(held.http, &response);
+    }
+    runtime_thread_join(&later);
     close_silent_answers(&held);
 }
 
@@ -1594,6 +1704,41 @@ static void a_redirect_is_the_response_when_asked_for(void) {
     CHECK(log != NULL && log[0] == '\0');
     spisor_memory_release(log);
     spisor_memory_release(manifest);
+}
+
+/** The head of a request of `method` as the server took it, its body empty and sent or not there at all; freed. */
+static char *head_of_a_bodiless(const char *method, unsigned empty_body_sent) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "bodiless", &scope, &manifest);
+    CHECK(http != NULL);
+    if (http != NULL) {
+        char url[128];
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        runtime_http_request request = request_of(url);
+        request.method = method;
+        request.empty_body_sent = empty_body_sent;
+        CHECK(open_request(http, &request, &response, NULL) == SPISOR_OK);
+        release_answer(http, &response);
+    }
+    release_scope(&scope);
+    spisor_memory_release(manifest);
+    return http_fixture_stop(server);
+}
+
+static void an_empty_body_is_told_from_none(void) {
+    static const char *const methods[] = {"PATCH", "DELETE"};
+    for (size_t index = 0; index < 2; index++) {
+        char *sent = head_of_a_bodiless(methods[index], 1);
+        char *none = head_of_a_bodiless(methods[index], 0);
+        CHECK(holds(sent, methods[index]) && holds(sent, "Content-Length: 0"));
+        CHECK(holds(none, methods[index]) && !holds(none, "Content-Length"));
+        spisor_memory_release(sent);
+        spisor_memory_release(none);
+    }
 }
 
 /** A response that may be silent for long is asked for with a long idle limit and no deadline. */
@@ -2395,7 +2540,7 @@ static void a_request_open_cannot_send_is_malformed(void) {
         runtime_http_response response = SPISOR_INIT(runtime_http_response);
         runtime_http_request request = request_of("http://127.0.0.1:1/");
         expect_malformed(http, NULL, &response, "short of its first shape");
-        request.size = (uint32_t)offsetof(runtime_http_request, redirects_answered);
+        request.size = (uint32_t)offsetof(runtime_http_request, empty_body_sent);
         expect_malformed(http, &request, &response, "short of its first shape");
         request = request_of("http://127.0.0.1:1/");
         response.size = (uint32_t)offsetof(runtime_http_response, storage);
@@ -2412,6 +2557,9 @@ static void a_request_open_cannot_send_is_malformed(void) {
         request = request_of("http://127.0.0.1:1/");
         request.redirects_answered = 2;
         expect_malformed(http, &request, &response, "redirects_answered");
+        request = request_of("http://127.0.0.1:1/");
+        request.empty_body_sent = 2;
+        expect_malformed(http, &request, &response, "empty_body_sent");
         request = request_of(NULL);
         expect_malformed(http, &request, &response, "url");
         request = request_of("http://127.0.0.1:1/");
@@ -2460,6 +2608,8 @@ static const named_test TESTS[] = {
     NAMED(releasing_a_silent_body_returns_at_once_and_leaves_the_headers),
     NAMED(no_release_waits_for_a_transfer_still_ending),
     NAMED(a_cancel_ends_an_open_waiting_for_a_place),
+    NAMED(an_open_waits_for_a_place_no_longer_than_its_deadline),
+    NAMED(the_wait_for_a_place_counts_into_the_deadline),
     NAMED(a_cancel_ends_an_open_whose_transfer_does_not_hear_it),
     NAMED(every_silent_body_released_at_once_gives_its_place_back),
     NAMED(a_scope_released_right_after_its_silent_bodies_leaves_nothing_running),
@@ -2474,12 +2624,14 @@ static const named_test TESTS[] = {
     NAMED(a_target_reaching_into_a_list_is_refused),
     NAMED(a_plugin_naming_itself_after_another_reads_none_of_its_grant),
     NAMED(a_list_setting_allows_each_of_its_origins_and_nothing_else),
+    NAMED(a_settings_path_may_hold_a_blank_and_nothing_else_a_url_may_not),
     NAMED(a_list_in_the_plugins_own_settings_moves_no_target),
     NAMED(proxy_and_connect_entries_never_widen_each_other),
     NAMED(a_proxy_target_any_routes_through_every_origin),
     NAMED(a_redirect_reaches_only_a_declared_origin),
     NAMED(every_header_is_answered_with_its_repeats_in_order),
     NAMED(a_redirect_is_the_response_when_asked_for),
+    NAMED(an_empty_body_is_told_from_none),
     NAMED(a_request_may_wait_an_hour_for_each_byte_and_name_no_deadline),
     NAMED(a_failed_transfer_names_no_path_or_query),
     NAMED(a_request_short_of_its_cancel_is_malformed),
