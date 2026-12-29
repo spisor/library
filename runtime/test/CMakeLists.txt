@@ -273,11 +273,11 @@ spisor_strict_warnings(action_fixture)
 runtime_test(child_start_test ${known_process_sources} ${runtime_install_test_objects})
 target_compile_definitions(child_start_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
 add_dependencies(child_start_test action_fixture)
-runtime_test_with_allocator(out_of_memory_child_start_test spisor_allocator_counting ${runtime_install_test_objects})
+runtime_test_with_allocator(out_of_memory_child_start_test spisor_allocator_counting IN_PARTS 7
+    ${runtime_install_test_objects})
 target_compile_definitions(out_of_memory_child_start_test PRIVATE
     RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
 add_dependencies(out_of_memory_child_start_test action_fixture)
-set_tests_properties(out_of_memory_child_start_test PROPERTIES TIMEOUT 1800)
 # A test serving byId over the loopback fake needs plain http, which only the fetch test hooks allow.
 set(runtime_install_plain_http_test_objects ${runtime_install_test_objects})
 list(TRANSFORM runtime_install_plain_http_test_objects REPLACE "runtime_fetch>$" "runtime_fetch_test_hooks>")
