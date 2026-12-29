@@ -155,10 +155,10 @@ static void say_what_changed(runtime_layers_session *session, cJSON **known) {
 }
 
 /** Holds the open session for application until something asks for its end. */
-static void keep(runtime_layers_session *session, double application) {
+static void keep(runtime_layers_session *session, const kept_application *application) {
     double look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
     cJSON *serving = serving_layers(session);
-    runtime_hold_layers_for(session, application);
+    runtime_hold_layers_for(session, application->id, application->started);
     cli_write(0, READY_LINE);
     while (!runtime_asks_to_stop(&keeper, RUNTIME_WAIT_OPENING)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
@@ -178,11 +178,11 @@ static int start_waiting(kept_application *application) {
            runtime_thread_start(&input, await_the_end_of_input, NULL);
 }
 
-static int keep_session(const host_context *context, const char *loader_id, double application) {
+static int keep_session(const host_context *context, const char *loader_id, const cJSON *plugins, double application) {
     static kept_application awaited;
     runtime_layers_opening opening = {.caller = &keeper, .environment = context->environment,
                                       .portable = context->portable, .state = context->state, .cache = context->cache,
-                                      .loader_id = loader_id, .is_kept = 1, .is_told_again = cli_error_is_terminal()};
+                                      .loader_id = loader_id, .plugins = plugins, .is_kept = 1, .is_told_again = cli_error_is_terminal()};
     runtime_layers_session *session = NULL;
     cJSON *refusal = NULL;
     awaited.id = application;
@@ -196,7 +196,7 @@ static int keep_session(const host_context *context, const char *loader_id, doub
         return cli_refuse(refusal);
     }
     if (end == RUNTIME_LAYERS_OPENED) {
-        keep(session, application);
+        keep(session, &awaited);
         runtime_free_layers_session(session);
     }
     return cli_stop_code();
@@ -206,7 +206,7 @@ static int form_recorded(const host_context *context, const char *loader_id, dou
     loader_start loader;
     cJSON *refusal = NULL;
     int code = host_start_loader(context, &keeper, loader_id, &loader, &refusal)
-                   ? keep_session(context, loader_id, application)
+                   ? keep_session(context, loader_id, loader.plugins, application)
                    : cli_refuse(refusal);
     host_finish_loader(&loader);
     return code;

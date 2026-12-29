@@ -305,7 +305,7 @@ static void every_line_goes_to_the_caller_and_none_to_a_stream(void) {
     led_streams led = lead_streams(path);
     (void)opened_for(&session, &opened);
     if (opened) {
-        runtime_hold_for_application(&session, (double)current_process_id());
+        runtime_hold_for_application(&session, (double)current_process_id(), 0);
         runtime_tell(&session, parts, 1);
         runtime_tell_with_fix(&session, parts, 1, "close \x1b[2Jit");
         runtime_tell_for_now(&session, parts, 1);

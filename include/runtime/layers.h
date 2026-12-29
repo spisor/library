@@ -8,8 +8,14 @@
  * is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for the call; what an answer
  * or a refusal points at is the provider's until the release for its kind.
  *
- * One thread opens, looks and closes. A process has one session at a time, and a second is refused. No signal handler
- * is installed: a program that wants to end a wait says so through its caller's `asks_to_stop`.
+ * A session takes one call at a time, `hold_for` and `release_session` included, from whichever thread, and none from inside
+ * the program's own `say` and `asks_to_stop`: such a call is REFUSED, since it would wait for itself. A process has one
+ * session at a time, and a second is refused. No signal handler is installed: a program that wants to end a wait says so
+ * through its caller's `asks_to_stop`.
+ *
+ * The program keeps a run record of its own for as long as it runs (`processes`' `record_run`), of itself and what it runs.
+ * `open` leaves none of the program's: the one it writes as it switches versions is gone when it returns, and an update
+ * may replace what a program without one still uses.
  */
 
 #include <stddef.h>
@@ -63,7 +69,8 @@ typedef struct runtime_layers_session runtime_layers_session;
 
 /**
  * The session of `loader`, the id it is registered under, at the `version` this program is, for the places and the user
- * of `environment`, handed in as the program got it: what a launch around this one set in it is taken out first.
+ * of `environment`, handed in as the program got it: what a launch around this one set in it is taken out first, as
+ * `users_environment` does.
  * `is_kept` is 1 for a session held for an application this program did not start, so that no entry tells of Ctrl+C,
  * and else 0. First shape ends at `is_kept`.
  */
@@ -154,17 +161,24 @@ typedef struct runtime_layers_look_answer {
     void *storage;
 } runtime_layers_look_answer;
 
-/** An environment. First shape ends at `storage`. */
+/**
+ * An environment. `kept` are the names of the variables `users_environment` left as the launch around this one did, since
+ * that noted them as secrets and not what they were: the user is to be told of those the program does not set itself.
+ * `add_note` answers none. First shape ends at `storage`.
+ */
 typedef struct runtime_layers_environment_answer {
     uint32_t size;
     const runtime_variable *variables;
     size_t variable_count;
+    const char *const *kept;
+    size_t kept_count;
     void *storage;
 } runtime_layers_environment_answer;
 
 /**
  * The environment the application gets, `given`, and the user's own it was made from, `users`, of the launch of
- * `loader`. First shape ends at `users_count`.
+ * `loader`. `secrets` names the variables of either that may hold a secret, as a key, a login or an address or header with
+ * one in it, whether or not they differ. First shape ends at `secret_count`.
  */
 typedef struct runtime_layers_note_argument {
     uint32_t size;
@@ -173,6 +187,8 @@ typedef struct runtime_layers_note_argument {
     size_t given_count;
     const runtime_variable *users;
     size_t users_count;
+    const char *const *secrets;
+    size_t secret_count;
 } runtime_layers_note_argument;
 
 /**
@@ -199,7 +215,9 @@ typedef struct runtime_layers_definition {
                           spisor_refusal *refusal);
     /**
      * Has every layer of the session last as long as `process` too, however this one ends. What cannot be held is said,
-     * and the watch tries it again. A process it was held for before is let go of.
+     * and the watch tries it again. A process it was held for before is let go of, and another that is given its id once it
+     * ended holds nothing. Refused for a process that does not run any more and for this one, which holds the session as
+     * long as it is open.
      *
      * @blocking
      */
@@ -219,18 +237,23 @@ typedef struct runtime_layers_definition {
     spisor_status (*close)(void *context, runtime_layers_session *session, spisor_refusal *refusal);
     /**
      * The user's own environment: `given` with each variable that a launch around this one changed as it was before
-     * that, unless it was changed again since. Like `add_note` it takes no session, reads no file and starts nothing;
-     * `loader` and `users` are not read.
+     * that, unless it was changed again since, and but for those in `kept`. Like `add_note` it takes no session, reads no
+     * file and starts nothing; `loader`, `users` and `secrets` are not read.
      */
     spisor_status (*users_environment)(void *context, const runtime_layers_note_argument *argument,
                                        runtime_layers_environment_answer *answer, spisor_refusal *refusal);
     /**
-     * `given` with a note of what differs in it from `users`, which `users_environment` goes by: the name of each such
-     * variable, both its values, and the loader.
+     * `given` with a note of what differs in it from `users`, which `users_environment` goes by: the loader and each such
+     * variable with BOTH ITS VALUES IN CLEAR, so also what the program emptied or took out of it, readable for every
+     * program started inside the application. Of a variable `secrets` names the name alone is noted, neither value. Nothing
+     * tells a secret by itself: one that is not named is noted in clear.
      */
     spisor_status (*add_note)(void *context, const runtime_layers_note_argument *argument,
                               runtime_layers_environment_answer *answer, spisor_refusal *refusal);
-    /** Frees the session, which is closed before; one that is not is closed as `close` does, and that may wait. */
+    /**
+     * Frees the session, which is closed before. As a release never waits, one that is still open stays so, with its
+     * layers, until this process ends, and so does one released from inside `say` or `asks_to_stop`.
+     */
     void (*release_session)(void *context, runtime_layers_session *session);
     void (*release_open_answer)(void *context, runtime_layers_open_answer *answer);
     void (*release_look_answer)(void *context, runtime_layers_look_answer *answer);

@@ -17,7 +17,8 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
 
 /**
  * One launch's part in the session of loader_id: the place it starts for, `layers`, the start of each in the order
- * hosts' layer_start answered them, `holder`, this process, and once it runs `application`, 0 before; `caller`, whom it
+ * hosts' layer_start answered them, `holder`, this process, and once it runs `application`, 0 before, which started at
+ * `application_started`, 0 where that is not known; `caller`, whom it
  * tells and asks, NULL for nobody, and `is_told_again`, whether what the caller was told while the application ran is
  * said once more after it, as on a terminal it drew on; and `is_kept`, whether it is held for an application this
  * process did not start, so that nobody can press Ctrl+C for it. The rest is the session's own, empty to begin with:
@@ -44,6 +45,7 @@ typedef struct launch_session {
     const char *home;
     double holder;
     double application;
+    double application_started;
     const runtime_caller *caller;
     int is_told_again;
     int is_kept;
@@ -93,15 +95,19 @@ int runtime_open_session(launch_session *session, cJSON **refusal);
 
 /**
  * Holds every layer for the application's process as well, so a launcher killed hard leaves each one serving it until
- * it exits; what cannot be held is said and never ends the launch.
+ * it exits; what cannot be held is said and never ends the launch. `started` is when the application started, 0 for not
+ * known: another process that got its id since holds nothing.
  */
-void runtime_hold_for_application(launch_session *session, double application);
+void runtime_hold_for_application(launch_session *session, double application, double started);
+
+/** Whether the application the session is held for runs, no other process under its id being taken for it. */
+int runtime_is_application_running(const launch_session *session);
 
 /**
  * runtime_hold_for_application for a session that is watched already, the watch resting meanwhile: it waits for a
  * repair under way, which gives up its waits and is gone on with after. An application held for before is let go of.
  */
-void runtime_hold_beside_watch(launch_session *session, double application);
+void runtime_hold_beside_watch(launch_session *session, double application, double started);
 
 /**
  * Watches the session on a thread of its own and repairs it (session_repair.h) until it is closed, when there is

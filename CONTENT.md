@@ -461,7 +461,8 @@ again" before anything is switched. Its opening is answered how the front door i
 of its settings, in the version the session runs: a window that joins one goes on with the version it began with. A look
 answers for each plugin the user enabled whether it serves, is awaited, stays away, is not installed or was installed
 since, and for each layer that serves a `run`, raised once it started anew or moved. It waits for no repair and starts
-nothing.
+nothing. A session takes one call at a time and none from inside the program's own callbacks, and it is held for one running
+process beside the program: another process that is given the id of one that ended holds nothing.
 
 While the application runs, a thread of launch looks at the session every second (`runtime/src/session_repair.h`), one of
 a front door alone too, and closing the application ends whatever it is at. A layer that ended is started again
@@ -561,7 +562,10 @@ refused, as is one naming `PATH` or a variable the proxy declares elsewhere.
 The application's environment carries `SPISOR_LAUNCH`, the launch's note (`runtime/src/launch_note.h`): the variables it
 changed, each with what the user had there, and the first 4096 bytes of what it told the user, with how many lines more. A
 launch inside the application gives each variable that still holds the value noted back as the user had it, or drops it
-where they had none; one changed since counts as the user's. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
+where they had none; one changed since counts as the user's. The note is readable for everything the application starts, so
+of a variable that may hold a secret it has the name alone: the front door's address with the session's secret in it, the
+token beside it and those of the application's own login, or what a program names as `secrets` of `layers.0`'s `add_note`.
+Such a one stays inside the application as the launch left it, which a launch in there tells the user of. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
 `{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its
 user shows the lines its own screen drew over.
 

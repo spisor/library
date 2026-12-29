@@ -153,7 +153,7 @@ static inline long layer_pid(const host_world *world, const char *identity) {
 /** The numbers plugin as version of id in language, its manifest's capabilities the JSON object given. */
 static inline void list_numbers_plugin(host_world *world, const char *id, const char *version, const char *language,
                                        const char *capabilities) {
-    char manifest[1024];
+    char manifest[2048];
     char rest[128];
     snprintf(manifest, sizeof manifest,
              "{\"id\": \"%s\", \"importName\": \"%s\", \"version\": \"%s\", \"language\": \"%s\", "

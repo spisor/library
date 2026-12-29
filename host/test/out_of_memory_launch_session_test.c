@@ -114,7 +114,7 @@ static int run_launch(const runtime_launch_place *place, const cJSON *layers, ex
     int opened = runtime_open_session(&session, &refusal);
     int answered = opened ? 1 : refusal != NULL ? 0 : -1;
     if (opened) {
-        runtime_hold_for_application(&session, (double)current_process_id());
+        runtime_hold_for_application(&session, (double)current_process_id(), 0);
         if (ends_while_watched(fate)) {
             crash_exporter();
             fail_allocation(failure_mode, attempt);

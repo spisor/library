@@ -107,7 +107,7 @@ static int is_doubt_settled(launch_session *session, int doubtful) {
 }
 
 static int join_for_application(launch_session *session, cJSON **refusal) {
-    return session->application == 0 || runtime_join_layers(session, session->application, refusal);
+    return !runtime_is_application_running(session) || runtime_join_layers(session, session->application, refusal);
 }
 
 static void release_layers(const launch_session *session, double holder) {
@@ -140,7 +140,7 @@ static void tell_of_giving_up(const launch_session *session, const cJSON *refusa
 static int note_as_open(const launch_session *session) {
     runtime_session_place place = runtime_place_of_session(session);
     return runtime_note_open_window(&place, session->holder) &&
-           (session->application == 0 || runtime_note_open_window(&place, session->application));
+           (!runtime_is_application_running(session) || runtime_note_open_window(&place, session->application));
 }
 
 /** @implNote Noted before the holds go, so no launch finds the window closed; one that cannot be noted keeps them. */
@@ -679,7 +679,7 @@ void runtime_watch_session(launch_session *session) {
     if (session->is_unheld && !session->repairing && !session->gave_up) {
         hold_what_is_unheld(session);
     }
-    if (session->application != 0 && !session->gave_up) {
+    if (runtime_is_application_running(session) && !session->gave_up) {
         hold_on_for_application(session);
     }
     say_what_changed(session);

@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "front_door_models.h"
 #include "launch_session.h"
+#include "layers_session.h"
 #include "loader_start.h"
 
 /**
@@ -33,6 +34,13 @@ typedef struct launch_models {
  */
 cJSON *host_launch_environment(launch_session *session, const loader_start *loader, launch_models *models,
                                cJSON **refusal);
+
+/**
+ * host_launch_environment for an open session, returning once the user was told every fault: said while the application
+ * starts, or after a refusal is printed, it would stand on the application's screen or below what it explains.
+ */
+cJSON *host_session_environment(runtime_layers_session *session, const loader_start *loader, launch_models *models,
+                                cJSON **refusal);
 
 /**
  * Asks the front door once more, while the session still holds it, for the size of a model it had not listed when the
