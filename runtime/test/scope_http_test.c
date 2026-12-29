@@ -2,6 +2,8 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <fcntl.h>
+#include <unistd.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1376,6 +1378,11 @@ static void open_silent_answers(silent_answers *held, const char *id, size_t cou
         request.response_header_name_count = 1;
         held->responses[index] = (runtime_http_response)SPISOR_INIT(runtime_http_response);
         held->opened += open_request(held->http, &request, &held->responses[index], &refusal) == SPISOR_OK ? 1 : 0;
+        if (refusal.detail != NULL) {
+            int file = open("/dev/null", 0);
+            fprintf(stderr, "%s %u: %s / %s, the next file is %d\n", id, (unsigned)index, refusal.detail, refusal.fix, file);
+            close(file);
+        }
         held->http->release_refusal(held->http->context, &refusal);
     }
     CHECK(held->opened == count);
