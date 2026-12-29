@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /**
- * A bare command name, such as "claude", and the environment whose PATH (and on Windows PATHEXT) it is looked up on.
+ * A bare command name, such as "quill", and the environment whose PATH (and on Windows PATHEXT) it is looked up on.
  * First shape ends at `environment_count`.
  */
 typedef struct runtime_detect_on_path_argument {
