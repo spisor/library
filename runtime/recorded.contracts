@@ -842,7 +842,7 @@ struct runtime_commands_definition runtime_commands_definition sized 2
 struct runtime_commands_definition runtime_variable unsized 0
   member name text none - - -
   member value text none - - -
-contract install 2
+contract install 1
   answered-by runtime_install_definition_of
 definition runtime_install_definition 21
 operation runtime_install_definition warnings status
@@ -1144,7 +1144,6 @@ struct runtime_install_definition runtime_install_ecosystem_argument sized 15
   member platform text none - - -
   member approved_commands texts none - approved_command_count -
   member approved_command_count size none - - -
-  member are_sources_recorded u32 none - - -
 struct runtime_install_definition runtime_install_unavailable unsized 0
   member id text none - - -
   member detail text none - - -
@@ -3665,4 +3664,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3667
+end 3666

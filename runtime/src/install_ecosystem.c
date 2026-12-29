@@ -13,6 +13,7 @@
 #include "interface_choice.h"
 #include "catalog_time.h"
 #include "file_times.h"
+#include "install_definition.h"
 #include "hosts_layers.h"
 #include "install_draft.h"
 #include "install_entries.h"

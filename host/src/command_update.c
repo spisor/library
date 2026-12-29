@@ -15,6 +15,7 @@
 #include "host_notes.h"
 #include "host_output.h"
 #include "host_service.h"
+#include "install_definition.h"
 #include "install_hosts.h"
 #include "install_run.h"
 #include "runtime/install.h"

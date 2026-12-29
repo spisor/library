@@ -23,13 +23,21 @@ typedef struct runtime_install_host_choice {
 } runtime_install_host_choice;
 
 /**
+ * The id of a local catalog source that is gone while the cache keeps what it listed last, which the install went by:
+ * nothing is wrong with what is installed.
+ */
+#define RUNTIME_INSTALL_GONE_CATALOG "gone-catalog"
+
+/**
  * install's ecosystem with the native hosts the user chose, answering beside it which there are to choose. A chosen one
- * the catalog does not list is refused before anything is installed.
+ * the catalog does not list is refused before anything is installed. `are_sources_recorded` is 1 when the sources are
+ * those an earlier install recorded: a local one that cannot be used then counts by what it listed last, and one the
+ * user names only as it stands.
  *
  * @implNote Not in the public header, where a member needs a second repo that installs hosts for its user.
  */
 spisor_status runtime_install_ecosystem_with_hosts(const runtime_install_ecosystem_argument *argument,
-                                                   runtime_install_host_choice *hosts,
+                                                   runtime_install_host_choice *hosts, int are_sources_recorded,
                                                    runtime_install_ecosystem_answer *answer, spisor_refusal *refusal);
 
 #endif

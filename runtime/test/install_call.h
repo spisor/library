@@ -10,6 +10,7 @@
 #include "catalog_service_call.h"
 #include "check.h"
 #include "definition_support.h"
+#include "install_definition.h"
 #include "runtime/install.h"
 #include "spisor/status.h"
 #include "spisor/value.h"
@@ -539,8 +540,10 @@ static inline spisor_status install_ecosystem_call(const runtime_install_definit
     argument.requested = install_texts_of(held, cJSON_GetObjectItemCaseSensitive(request, "requested"),
                                           &argument.requested_count);
     argument.platform = runtime_json_text(request, "platform");
-    argument.are_sources_recorded = (uint32_t)cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "recorded"));
-    status = install->ecosystem(install->context, &argument, &answer, refusal);
+    runtime_install_host_choice hosts = {NULL, 0, NULL, 0};
+    int is_recorded = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "recorded"));
+    status = is_recorded ? runtime_install_ecosystem_with_hosts(&argument, &hosts, 1, &answer, refusal)
+                         : install->ecosystem(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = install_report_rows_json(&answer);
         if (answer.javascript != NULL) {
