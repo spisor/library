@@ -101,6 +101,18 @@ static void a_warning_that_comes_back_after_all_was_said_again_is_shown_anew(voi
     program_end_saying(&said);
 }
 
+static void what_is_over_once_read_is_not_said_again(void) {
+    program_said said = started(0);
+    program_say_entry(&said, "no key", "sign in");
+    program_say_passing_entry(&said, "still waiting\x1b[2J", "press Ctrl+C");
+    program_say_entry(&said, "no key", "sign in");
+    expect_written("no key\nfix: sign in\nstill waiting\\x1b[2J\nfix: press Ctrl+C\n", "one that passes, once");
+    CHECK(count_entries(&said) == 1);
+    program_say_entries_again(&said);
+    expect_written("no key (said 2 times)\nfix: sign in\n", "without the one that passed");
+    program_end_saying(&said);
+}
+
 static void another_fix_makes_another_entry(void) {
     program_said said = started(0);
     program_say_entry(&said, "no key", NULL);
@@ -164,6 +176,7 @@ int main(void) {
     a_warning_said_again_with_its_fix_is_counted_and_not_written();
     what_went_and_came_back_is_told_again();
     a_warning_that_comes_back_after_all_was_said_again_is_shown_anew();
+    what_is_over_once_read_is_not_said_again();
     another_fix_makes_another_entry();
     neither_part_breaks_its_line();
     only_the_last_entries_are_kept_and_the_rest_counted();
