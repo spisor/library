@@ -166,6 +166,15 @@ static void refuses_a_program_that_is_not_there(void) {
     expect_refusal(&run, "could not be started");
 }
 
+#if defined(_WIN32)
+static void refuses_an_argument_that_is_no_utf8(void) {
+    static const char *const WORDS[] = {"plum\xFF", NULL};
+    cli_quiet_run run = run_of(WORDS);
+    expect_refusal(&run, "one of its arguments is no valid UTF-8");
+    cJSON_Delete((cJSON *)run.arguments);
+}
+#endif
+
 /** The folder name below the scratch folder, emptied of the marks of a run before. */
 static char *fresh_folder(const char *name) {
     static char paths[4][4096];
@@ -439,6 +448,9 @@ int main(void) {
     runs_in_the_folder_it_is_given();
     runs_under_the_environment_it_is_given();
     refuses_a_program_that_is_not_there();
+#if defined(_WIN32)
+    refuses_an_argument_that_is_no_utf8();
+#endif
     says_of_a_program_not_started_that_it_may_still_run();
     in_every_failure_mode(answers_or_says_that_memory_ran_out);
 #if defined(_WIN32)
