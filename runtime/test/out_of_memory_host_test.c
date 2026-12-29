@@ -677,7 +677,7 @@ static void every_failure_of_one_layer(failure_part part) {
     snprintf(result_path, sizeof result_path, "%s/results/7-1.json", state);
     snprintf(port_setting, sizeof port_setting, "{\"proxy\": {\"port\": %d}}",
              runtime_free_port_after(20000 + 1000 * (int)part.number));
-    write_in(portable, "plugins/a/config.json", port_setting);
+    write_in(portable, "access/a.json", port_setting);
     list_plugin("a", "1.1.0", "1.1.0");
     write_catalog();
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
