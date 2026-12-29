@@ -11,6 +11,16 @@ include_guard(GLOBAL)
 
 option(SPISOR_SANITIZE "Build under AddressSanitizer and UndefinedBehaviorSanitizer (GCC and Clang)" OFF)
 
+option(SPISOR_SANITIZE_THREADS "Build under ThreadSanitizer (GCC and Clang), which no other sanitizer goes with" OFF)
+
+if(SPISOR_SANITIZE_THREADS)
+    if(MSVC OR SPISOR_SANITIZE)
+        message(FATAL_ERROR "SPISOR_SANITIZE_THREADS needs GCC or Clang, and SPISOR_SANITIZE to be off")
+    endif()
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=thread)
+endif()
+
 if(SPISOR_SANITIZE)
     if(MSVC)
         message(FATAL_ERROR "SPISOR_SANITIZE needs GCC or Clang: see cmake/sanitizers.cmake for why MSVC is not used")
