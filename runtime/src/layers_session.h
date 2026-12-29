@@ -32,8 +32,10 @@ struct runtime_layers_session {
 /**
  * What a session is opened with, borrowed for the call: `program`, whom it is opened for through the service, or with
  * that NULL `caller`, for a command of this library. `version` is what the program runs of the loader, NULL for what is
- * in use. The last two are a command's: whether it says at the end again what it said while the application ran, and
- * whether the watch begins only with runtime_hold_for_launched.
+ * in use, and `plugins` {id: version} of what a start that switched the loader's versions already runs, NULL for one that
+ * has not, since a second switch forgets what the first can be rolled back to. `is_told_again` is a command's: whether it
+ * says at the end again what it said while the application ran. With `is_watched_later` the watch, which changes what is
+ * read of the open session, begins only with runtime_watch_layers or runtime_hold_for_launched.
  */
 typedef struct runtime_layers_opening {
     const runtime_layers_caller *program;
@@ -44,9 +46,10 @@ typedef struct runtime_layers_opening {
     const char *cache;
     const char *loader_id;
     const char *version;
+    const cJSON *plugins;
     int is_kept;
     int is_told_again;
-    int is_watched_once_held;
+    int is_watched_later;
 } runtime_layers_opening;
 
 typedef enum runtime_layers_end {
@@ -63,7 +66,7 @@ runtime_layers_end runtime_open_layers(const runtime_layers_opening *opening, ru
                                        cJSON **refusal);
 
 /**
- * The front door as it stands: {missing?: true, why?, address?, askedAddress?, authorization?, config?, access?}; NULL
+ * The front door as it stands, for a session not watched yet: {missing?: true, why?, address?, askedAddress?, authorization?, config?, access?}; NULL
  * when memory runs out. `config` and `access` are what its plugin.json says in the version its layer runs, or is to run
  * while there is no layer of it, absent where that says nothing or cannot be read. It holds the session's secret, so it
  * is freed with runtime_free_front_door.
@@ -71,10 +74,22 @@ runtime_layers_end runtime_open_layers(const runtime_layers_opening *opening, ru
 cJSON *runtime_layers_front_door_of(const runtime_layers_session *session);
 void runtime_free_front_door(cJSON *front_door);
 
-/** Has every layer of the open session last as long as process too, instead of one it was held for before. */
-void runtime_hold_layers_for(runtime_layers_session *session, double process);
+/** Begins the watch of an open session that is_watched_later. */
+void runtime_watch_layers(runtime_layers_session *session);
 
-/** The same for the application a command started itself, whose hold begins the watch (is_watched_once_held). */
+/** Waits until the caller took everything the session said so far. */
+void runtime_await_all_said(runtime_layers_session *session);
+
+/** Whether this thread is inside one of the program's `say` or `asks_to_stop`, where a call would wait for itself. */
+int runtime_is_inside_caller(void);
+
+/**
+ * Has every layer of the open session last as long as process, which started at started, 0 for not known, instead of one
+ * it was held for before.
+ */
+void runtime_hold_layers_for(runtime_layers_session *session, double process, double started);
+
+/** The same for the application a command started itself, whose hold begins the watch (is_watched_later). */
 void runtime_hold_for_launched(runtime_layers_session *session, double process);
 
 /** Closes the session, once; one closed already is left as it is. */

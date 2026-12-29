@@ -4,6 +4,7 @@
 
 #include "environment_names.h"
 #include "json_members.h"
+#include "node_json_file.h"
 #include "paths.h"
 
 static const cJSON *member(const cJSON *object, const char *name) {
@@ -14,9 +15,26 @@ static const char *value_in(const cJSON *environment, const char *name) {
     return spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
 }
 
-cJSON *runtime_launch_note_in(const cJSON *environment) {
+/** The note environment carries; NULL for none or one that is no JSON, or with *out_of_memory set. */
+static cJSON *read_note(const cJSON *environment, int *out_of_memory) {
     const char *text = value_in(environment, RUNTIME_LAUNCH_NOTE);
-    return text == NULL ? NULL : cJSON_Parse(text);
+    *out_of_memory = 0;
+    return text == NULL ? NULL : runtime_parse_node_json((const uint8_t *)text, strlen(text), out_of_memory);
+}
+
+cJSON *runtime_launch_note_in(const cJSON *environment) {
+    int out_of_memory = 0;
+    return read_note(environment, &out_of_memory);
+}
+
+/** What note says was changed, NULL for one of another shape, as any program may have written it. */
+static const cJSON *changed_in(const cJSON *note) {
+    const cJSON *changed = member(note, "changed");
+    return cJSON_IsObject(changed) ? changed : NULL;
+}
+
+static int is_secret(const cJSON *change) {
+    return cJSON_IsTrue(member(change, "secret"));
 }
 
 static const cJSON *change_of(const cJSON *changed, const char *name) {
@@ -44,7 +62,7 @@ static int add_untouched(cJSON *users, const cJSON *environment, const cJSON *ch
     cJSON_ArrayForEach(variable, environment) {
         const cJSON *change = change_of(changed, variable->string);
         int is_note = spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, variable->string, RUNTIME_LAUNCH_NOTE);
-        if (!is_note && (change == NULL || !is_as_launched(change, variable->valuestring)) &&
+        if (!is_note && (change == NULL || is_secret(change) || !is_as_launched(change, variable->valuestring)) &&
             cJSON_AddStringToObject(users, variable->string, variable->valuestring) == NULL) {
             return 0;
         }
@@ -57,7 +75,7 @@ static int add_replaced(cJSON *users, const cJSON *environment, const cJSON *cha
     const cJSON *change;
     cJSON_ArrayForEach(change, changed) {
         const char *before = cJSON_GetStringValue(member(change, "before"));
-        if (before != NULL && is_as_launched(change, value_in(environment, change->string)) &&
+        if (before != NULL && !is_secret(change) && is_as_launched(change, value_in(environment, change->string)) &&
             cJSON_AddStringToObject(users, change->string, before) == NULL) {
             return 0;
         }
@@ -66,9 +84,10 @@ static int add_replaced(cJSON *users, const cJSON *environment, const cJSON *cha
 }
 
 cJSON *runtime_users_environment(const cJSON *environment) {
-    cJSON *note = runtime_launch_note_in(environment);
-    const cJSON *changed = member(note, "changed");
-    cJSON *users = cJSON_CreateObject();
+    int out_of_memory = 0;
+    cJSON *note = read_note(environment, &out_of_memory);
+    const cJSON *changed = changed_in(note);
+    cJSON *users = out_of_memory ? NULL : cJSON_CreateObject();
     if (users != NULL && !(add_untouched(users, environment, changed) && add_replaced(users, environment, changed))) {
         cJSON_Delete(users);
         users = NULL;
@@ -77,36 +96,67 @@ cJSON *runtime_users_environment(const cJSON *environment) {
     return users;
 }
 
-static int add_change(cJSON *changed, const char *name, const char *set, const char *before) {
+cJSON *runtime_unrestored_names(const cJSON *environment) {
+    int out_of_memory = 0;
+    cJSON *note = read_note(environment, &out_of_memory);
+    cJSON *names = out_of_memory ? NULL : cJSON_CreateArray();
+    const cJSON *change;
+    cJSON_ArrayForEach(change, changed_in(note)) {
+        cJSON *name = is_secret(change) ? cJSON_CreateString(change->string) : NULL;
+        if (is_secret(change) && !cJSON_AddItemToArray(names, name)) {
+            cJSON_Delete(name);
+            cJSON_Delete(names);
+            names = NULL;
+            break;
+        }
+    }
+    cJSON_Delete(note);
+    return names;
+}
+
+static int names_variable(const cJSON *names, const char *variable) {
+    const cJSON *name;
+    cJSON_ArrayForEach(name, names) {
+        if (spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, name->valuestring, variable)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int add_change(cJSON *changed, const cJSON *secrets, const char *name, const char *set, const char *before) {
     cJSON *change = cJSON_AddObjectToObject(changed, name);
+    if (names_variable(secrets, name)) {
+        return cJSON_AddTrueToObject(change, "secret") != NULL;
+    }
     return change != NULL && runtime_json_add_text(change, "set", set) &&
            runtime_json_add_text(change, "before", before);
 }
 
 /** Adds every variable in which environment differs from before; 0 when memory runs out. */
-static int add_changes(cJSON *changed, const cJSON *environment, const cJSON *before) {
+static int add_changes(cJSON *changed, const cJSON *environment, const cJSON *before, const cJSON *secrets) {
     const cJSON *variable;
     cJSON_ArrayForEach(variable, environment) {
         const char *own = value_in(before, variable->string);
         if ((own == NULL || strcmp(own, variable->valuestring) != 0) &&
-            !add_change(changed, variable->string, variable->valuestring, own)) {
+            !add_change(changed, secrets, variable->string, variable->valuestring, own)) {
             return 0;
         }
     }
     cJSON_ArrayForEach(variable, before) {
         if (value_in(environment, variable->string) == NULL &&
-            !add_change(changed, variable->string, NULL, variable->valuestring)) {
+            !add_change(changed, secrets, variable->string, NULL, variable->valuestring)) {
             return 0;
         }
     }
     return 1;
 }
 
-int runtime_add_launch_note(cJSON *environment, const cJSON *before, const char *loader_id) {
+int runtime_add_launch_note(cJSON *environment, const cJSON *before, const cJSON *secrets, const char *loader_id) {
     cJSON_DeleteItemFromObject(environment, RUNTIME_LAUNCH_NOTE);
     cJSON *note = cJSON_CreateObject();
     cJSON *changed = cJSON_AddObjectToObject(note, "changed");
-    int is_whole = changed != NULL && add_changes(changed, environment, before) &&
+    int is_whole = changed != NULL && add_changes(changed, environment, before, secrets) &&
                    cJSON_AddStringToObject(note, "loader", loader_id) != NULL;
     char *text = is_whole ? cJSON_PrintUnformatted(note) : NULL;
     int added = text != NULL && cJSON_AddStringToObject(environment, RUNTIME_LAUNCH_NOTE, text) != NULL;

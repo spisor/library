@@ -2983,18 +2983,22 @@ struct runtime_layers_definition runtime_layers_look_answer sized 6
   member plugins array struct runtime_layers_plugin plugin_count -
   member plugin_count size none - - -
   member storage storage none - - -
-struct runtime_layers_definition runtime_layers_environment_answer sized 4
+struct runtime_layers_definition runtime_layers_environment_answer sized 6
   member size u32 none - - -
   member variables array struct runtime_variable variable_count -
   member variable_count size none - - -
+  member kept texts none - kept_count -
+  member kept_count size none - - -
   member storage storage none - - -
-struct runtime_layers_definition runtime_layers_note_argument sized 6
+struct runtime_layers_definition runtime_layers_note_argument sized 8
   member size u32 none - - -
   member loader text none - - -
   member given array struct runtime_variable given_count -
   member given_count size none - - -
   member users array struct runtime_variable users_count -
   member users_count size none - - -
+  member secrets texts none - secret_count -
+  member secret_count size none - - -
 struct runtime_layers_definition runtime_layers_definition sized 2
   member size u32 none - - -
   member context context none - - -
@@ -3818,4 +3822,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3820
+end 3824

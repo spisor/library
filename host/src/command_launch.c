@@ -77,7 +77,7 @@ static int run_in_session(runtime_layers_session *session, const loader_start *l
                           const cJSON *arguments) {
     cJSON *refusal = NULL;
     launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, NULL, NULL, 1, 0};
-    cJSON *environment = host_launch_environment(&session->launch, loader, &models, &refusal);
+    cJSON *environment = host_session_environment(session, loader, &models, &refusal);
     int code = environment == NULL ? cli_refuse_printably(refusal)
                                    : run_application(session, binary, arguments, environment);
     cli_take_stops();
@@ -94,8 +94,8 @@ static int run_held(const host_context *context, const char *loader_id, const lo
                     const cJSON *arguments) {
     runtime_layers_opening opening = {.caller = &host_command_caller, .environment = context->environment,
                                       .portable = context->portable, .state = context->state, .cache = context->cache,
-                                      .loader_id = loader_id, .is_told_again = cli_error_is_terminal(),
-                                      .is_watched_once_held = 1};
+                                      .loader_id = loader_id, .plugins = loader->plugins,
+                                      .is_told_again = cli_error_is_terminal(), .is_watched_later = 1};
     runtime_layers_session *session = NULL;
     cJSON *refusal = NULL;
     cli_take_stops();

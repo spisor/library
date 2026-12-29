@@ -7,10 +7,16 @@
 
 #include "session/session_world.h"
 
+#include "answer_storage.h"
 #include "cli/own_executable.h"
 #include "json_members.h"
+#include "launch_environment.h"
+#include "layers_session.h"
+#include "process_alive.h"
 #include "runtime/layers.h"
+#include "session_entry.h"
 #include "session_layers.h"
+#include "session_look.h"
 #include "spisor/json_value.h"
 #include "thread.h"
 
@@ -34,6 +40,7 @@ typedef struct listener {
     runtime_condition changed;
     char heard[8192];
     int is_shut;
+    int is_kept;
     volatile int is_inside;
     int ends_opening;
     volatile int asked;
@@ -86,7 +93,7 @@ static spisor_status open_for(const host_world *world, listener *told, const cha
     size_t count = 0;
     runtime_variable *variables = runtime_variables_of_json(environment, &count);
     runtime_layers_open_argument argument = {sizeof argument, LOADER_ID, version, world->base.portable,
-                                             world->base.state, world->base.cache, variables, count, 0};
+                                             world->base.state, world->base.cache, variables, count, (uint32_t)told->is_kept};
     runtime_layers_caller caller = {sizeof caller, told, hear, answer_stop};
     spisor_status status = service()->open(service()->context, &argument, &caller, answer, refusal);
     spisor_memory_release(variables);
@@ -196,8 +203,226 @@ static void expect_nothing_after_close(runtime_layers_session *session) {
     CHECK(service()->look(service()->context, session, &looked, &refusal) == SPISOR_REFUSED);
     service()->release_refusal(service()->context, &refusal);
     CHECK(service()->hold_for(service()->context, session, 1, &refusal) == SPISOR_REFUSED);
+    expect_contains(refusal.detail, "closed", "a hold of a closed session");
     service()->release_refusal(service()->context, &refusal);
     close_session(session);
+}
+
+static int is_held(const host_world *world, double process) {
+    return runtime_is_held_by(world->base.state, PROVIDER_IDENTITY, process) &&
+           runtime_is_held_by(world->base.state, LOADER_ID, process);
+}
+
+static void expect_hold_refused(runtime_layers_session *session, int64_t process, const char *why) {
+    char named[32];
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    snprintf(named, sizeof named, "process %lld ", (long long)process);
+    CHECK(service()->hold_for(service()->context, session, process, &refusal) == SPISOR_REFUSED);
+    expect_contains(refusal.detail, named, "whom a refused hold names");
+    expect_contains(refusal.detail, why, "why a hold is refused");
+    CHECK(refusal.fix != NULL);
+    service()->release_refusal(service()->context, &refusal);
+}
+
+static int64_t ended_process(void) {
+    child_process ended = start_standing();
+    int64_t process = (int64_t)ended.pid;
+    kill_child(&ended);
+    release_child(&ended);
+    CHECK(gone_within((long)process, STOP_ALLOWANCE));
+    return process;
+}
+
+/** Else the session's own hold goes with the next one, or a process that got an ended one's id keeps the layers. */
+static void a_session_is_held_for_one_running_process_at_a_time_beside_this_one(void) {
+    host_world world;
+    install_session_world(&world, "service-holds");
+    listener told = new_listener(&world);
+    runtime_layers_session *session = open_session(&world, &told);
+    double own = session->launch.holder;
+    child_process first = start_standing();
+    child_process second = start_standing();
+    expect_hold_refused(session, (int64_t)own, "is this program");
+    expect_hold_refused(session, ended_process(), "does not run any more");
+    CHECK(service()->hold_for(service()->context, session, (int64_t)first.pid, NULL) == SPISOR_OK);
+    CHECK(is_held(&world, (double)first.pid) && is_held(&world, own));
+    CHECK(service()->hold_for(service()->context, session, (int64_t)second.pid, NULL) == SPISOR_OK);
+    CHECK(is_held(&world, (double)second.pid) && is_held(&world, own));
+    CHECK(!runtime_is_held_by(world.base.state, PROVIDER_IDENTITY, (double)first.pid));
+    CHECK(!runtime_is_held_by(world.base.state, LOADER_ID, (double)first.pid));
+    double since = runtime_process_start((double)first.pid);
+    CHECK(since != 0);
+    runtime_hold_layers_for(session, (double)first.pid, since - 3600000);
+    CHECK(!runtime_is_held_by(world.base.state, PROVIDER_IDENTITY, (double)first.pid));
+    close_session(session);
+    release_session(session);
+    kill_child(&first);
+    release_child(&first);
+    kill_child(&second);
+    release_child(&second);
+    end_world(&world);
+}
+
+/** A caller that calls its session from inside what the session calls, once in each of them. */
+typedef struct inner_caller {
+    runtime_layers_session *session;
+    int refused_in_say;
+    int refused_in_ask;
+    int said;
+    int asked;
+} inner_caller;
+
+/** How many of the calls a session refuses from inside were refused, 4 for all of them. */
+static int refused_inside(runtime_layers_session *session) {
+    runtime_layers_look_answer looked = SPISOR_INIT(runtime_layers_look_answer);
+    runtime_layers_open_answer answer = SPISOR_INIT(runtime_layers_open_answer);
+    runtime_layers_open_argument argument = {sizeof argument, LOADER_ID, VERSION, NULL, NULL, NULL, NULL, 0, 0};
+    runtime_layers_caller caller = {sizeof caller, NULL, hear, answer_stop};
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    int refused = service()->close(service()->context, session, &refusal) == SPISOR_REFUSED;
+    expect_contains(refusal.detail, "from inside", "a call from inside");
+    service()->release_refusal(service()->context, &refusal);
+    refused += service()->look(service()->context, session, &looked, NULL) == SPISOR_REFUSED;
+    refused += service()->hold_for(service()->context, session, 1, NULL) == SPISOR_REFUSED;
+    refused += service()->open(service()->context, &argument, &caller, &answer, NULL) == SPISOR_REFUSED;
+    service()->release_session(service()->context, session);
+    return refused;
+}
+
+static spisor_status call_in_say(void *context, const char *line, const char *fix, uint32_t is_passing) {
+    inner_caller *caller = context;
+    (void)line;
+    (void)fix;
+    (void)is_passing;
+    if (caller->session != NULL && caller->said++ == 0) {
+        caller->refused_in_say = refused_inside(caller->session);
+    }
+    return SPISOR_OK;
+}
+
+static spisor_status call_in_ask(void *context, uint32_t wait) {
+    inner_caller *caller = context;
+    if (caller->session != NULL && wait == RUNTIME_LAYERS_WAIT_LEAVING && caller->asked++ == 0) {
+        caller->refused_in_ask = refused_inside(caller->session);
+    }
+    return SPISOR_OK;
+}
+
+/** Such a call would wait for itself for ever, or close a session that is being closed. */
+static void a_call_from_inside_say_or_a_question_is_refused(void) {
+    host_world world;
+    const char *parts[1] = {"spisor: said while the session is open"};
+    install_session_world(&world, "service-inside");
+    inner_caller inner = {0};
+    size_t count = 0;
+    cJSON *environment = world_environment(&world);
+    runtime_variable *variables = runtime_variables_of_json(environment, &count);
+    runtime_layers_open_argument argument = {sizeof argument, LOADER_ID, VERSION, world.base.portable, world.base.state,
+                                             world.base.cache, variables, count, 0};
+    runtime_layers_caller caller = {sizeof caller, &inner, call_in_say, call_in_ask};
+    runtime_layers_open_answer answer = SPISOR_INIT(runtime_layers_open_answer);
+    CHECK(service()->open(service()->context, &argument, &caller, &answer, NULL) == SPISOR_OK);
+    inner.session = answer.session;
+    runtime_tell(&inner.session->launch, parts, 1);
+    runtime_await_all_said(inner.session);
+    CHECK(inner.refused_in_say == 4);
+    write_in(world.base.root, "activations.txt." PROVIDER ".leave", "500");
+    close_session(inner.session);
+    CHECK(inner.asked > 0 && inner.refused_in_ask == 4);
+    expect_nothing_after_close(inner.session);
+    release_session(inner.session);
+    service()->release_open_answer(service()->context, &answer);
+    spisor_memory_release(variables);
+    cJSON_Delete(environment);
+    end_world(&world);
+}
+
+/** A release never waits, so it cannot close: what is still open stays so, and goes on. */
+static void an_open_session_is_not_released(void) {
+    host_world world;
+    long process = 0;
+    install_session_world(&world, "service-open");
+    listener told = new_listener(&world);
+    runtime_layers_session *session = open_session(&world, &told);
+    release_session(session);
+    CHECK(reaches_the_provider(&process));
+    expect_second_is_refused(&world, &told);
+    close_session(session);
+    release_session(session);
+    end_world(&world);
+}
+
+static void write_slowly(void *context, const char *line, const char *fix, int is_passing) {
+    (void)line;
+    (void)fix;
+    (void)is_passing;
+    runtime_pause_milliseconds(300);
+    ++*(volatile int *)context;
+}
+
+static int go_on(void *context, runtime_wait wait) {
+    (void)context;
+    (void)wait;
+    return 0;
+}
+
+/** Else a warning lands on the screen of the application, or below the refusal it explains. */
+static void everything_is_told_before_the_application_starts_or_is_refused(void) {
+    host_world world;
+    const char *parts[1] = {"spisor: a warning"};
+    volatile int written = 0;
+    install_session_world(&world, "service-told");
+    cJSON *environment = world_environment(&world);
+    runtime_caller caller = {(void *)&written, write_slowly, go_on};
+    runtime_layers_opening opening = {.caller = &caller, .environment = environment, .portable = world.base.portable,
+                                      .state = world.base.state, .cache = world.base.cache, .loader_id = LOADER_ID,
+                                      .is_watched_later = 1};
+    runtime_layers_session *session = NULL;
+    cJSON *refusal = NULL;
+    CHECK(runtime_open_layers(&opening, &session, &refusal) == RUNTIME_LAYERS_OPENED);
+    loader_start loader = {cJSON_CreateObject(), cJSON_CreateArray(),
+                           cJSON_Parse("{\"application\": {\"proxy\": {\"baseUrlVariable\": \"ACME_URL\"}}}"), NULL};
+    launch_models models;
+    int before = written;
+    runtime_tell(&session->launch, parts, 1);
+    runtime_tell(&session->launch, parts, 1);
+    cJSON *handed = host_session_environment(session, &loader, &models, &refusal);
+    CHECK(handed == NULL && refusal != NULL);
+    CHECK(written == before + 2);
+    host_end_launch_models(&models);
+    cJSON_Delete(handed);
+    cJSON_Delete(refusal);
+    cJSON_Delete(loader.standard);
+    cJSON_Delete(loader.plugins);
+    cJSON_Delete(loader.registration);
+    runtime_free_layers_session(session);
+    cJSON_Delete(environment);
+    end_world(&world);
+}
+
+/** Opens a session while the layer of the last one takes its time to leave, and gives what was said of that. */
+static void expect_said_of_leaving(int is_kept, const char *label) {
+    host_world world;
+    window last;
+    install_session_world(&world, label);
+    listener told = new_listener(&world);
+    told.is_kept = is_kept;
+    write_in(world.base.root, "activations.txt." PROVIDER ".leave", "4000");
+    open_window(&world, &last, "last");
+    close_window(&world, &last);
+    CHECK(begins_to_leave(&world, "activations.txt", PROVIDER));
+    write_in(world.base.root, "activations.txt." PROVIDER ".leave", "0");
+    runtime_layers_session *session = open_session(&world, &told);
+    close_session(session);
+    release_session(session);
+    expect_contains(told.heard, "as it may be saving something", label);
+    CHECK((strstr(told.heard, "Ctrl+C") == NULL) == is_kept);
+    end_world(&world);
+}
+
+static void a_kept_session_offers_nobody_to_end_a_wait(void) {
+    expect_said_of_leaving(1, "service-kept");
+    expect_said_of_leaving(0, "service-unkept");
 }
 
 static void a_session_is_opened_looked_at_held_and_closed(void) {
@@ -385,6 +610,94 @@ static void install_front_door(host_world *world, const char *version) {
     CHECK(world_install(world, NULL, world->bin) == 0);
 }
 
+#define DOOR_AUTHORIZATION "Bearer acme-placeholder"
+
+/** Installs the front door as version, which lets in only who has the session's secret at the port it listens on. */
+static void install_guarded_door(host_world *world, const char *version) {
+    char described[1024];
+    snprintf(described, sizeof described,
+             "{\"consumes\": [\"session.numbers\"]}, \"config\": {\"defaults\": {\"port\": %u, \"key\": \"" DOOR_AUTHORIZATION
+             "\"}}, \"access\": [{\"kind\": \"port\", \"target\": \"setting:port\", \"mode\": \"listen\", \"why\": \"to "
+             "serve\"}], \"frontDoor\": {\"placeholderAuthorization\": \"setting:key\", \"entry\": \"path\"}",
+             (unsigned)front_door_port);
+    list_numbers_plugin(world, CONSUMER, version, "c", described);
+    write_catalog(&world->base);
+    CHECK(world_install(world, NULL, world->bin) == 0);
+}
+
+static int is_overwritten(const char *text, size_t length) {
+    for (size_t index = 0; index < length; index++) {
+        if (text[index] != 0) {
+            return 0;
+        }
+    }
+    return length > 0;
+}
+
+/** @implNote The answer released is one of this test's own storage, since what the service freed cannot be read. */
+static void a_released_answer_keeps_no_secret(void) {
+    char asked[] = "http://127.0.0.1:1/secret";
+    char authorization[] = DOOR_AUTHORIZATION;
+    runtime_layers_open_answer answer = SPISOR_INIT(runtime_layers_open_answer);
+    CHECK(runtime_start_storage(&answer.storage) == SPISOR_OK);
+    answer.front_door.asked_address = asked;
+    answer.front_door.authorization = authorization;
+    service()->release_open_answer(service()->context, &answer);
+    CHECK(is_overwritten(asked, sizeof asked - 1) && is_overwritten(authorization, sizeof authorization - 1));
+    CHECK(answer.storage == NULL && answer.front_door.asked_address == NULL);
+}
+
+static void a_guarded_front_door_is_told_with_its_secret_apart(void) {
+    host_world world;
+    char address[64];
+    int out_of_memory = 0;
+    install_session_world(&world, "service-guarded");
+    install_guarded_door(&world, "1.1.0");
+    listener told = new_listener(&world);
+    runtime_layers_open_answer answer = SPISOR_INIT(runtime_layers_open_answer);
+    CHECK(open_for(&world, &told, VERSION, &answer, NULL) == SPISOR_OK && answer.session != NULL);
+    char *entry = runtime_read_entry(world.base.state, LOADER_ID, &out_of_memory);
+    CHECK(entry != NULL && strlen(entry) == RUNTIME_ENTRY_DIGITS);
+    char *asked = entry == NULL ? NULL : runtime_address_with_entry(answer.front_door.address, entry);
+    snprintf(address, sizeof address, "http://127.0.0.1:%u", (unsigned)front_door_port);
+    check_text(answer.front_door.address, address, "the address for people");
+    check_text(answer.front_door.asked_address, asked, "the address for the application");
+    CHECK(entry != NULL && answer.front_door.asked_address != NULL &&
+          strstr(answer.front_door.asked_address, entry) != NULL);
+    check_text(answer.front_door.authorization, DOOR_AUTHORIZATION, "the authorization");
+    CHECK(answer.front_door.why_missing == NULL);
+    runtime_free_entry(asked);
+    runtime_free_entry(entry);
+    runtime_layers_session *session = answer.session;
+    service()->release_open_answer(service()->context, &answer);
+    close_session(session);
+    release_session(session);
+    end_world(&world);
+}
+
+/**
+ * The version a start left can be gone back to, which a second switch of the same start would forget.
+ *
+ * @implNote The second window joins the layers of the first, since a layer that starts switches too.
+ */
+static void a_launch_switches_versions_once(void) {
+    host_world world;
+    window opened;
+    window joining;
+    install_session_world(&world, "service-once");
+    install_front_door(&world, "1.1.0");
+    open_window(&world, &opened, "before");
+    set_portable(&world.base, "plugins." CONSUMER ".pin", cJSON_CreateString("1.0.0"));
+    open_window(&world, &joining, "since");
+    cJSON *recorded = json_in(world.base.state, "bundles/" LOADER_ID ".json");
+    const cJSON *rollback = cJSON_GetObjectItemCaseSensitive(recorded, "rollback");
+    check_text(text_at(rollback, CONSUMER), "1.1.0", "the version before, kept to go back to");
+    cJSON_Delete(recorded);
+    close_window(&world, &joining);
+    close_window(&world, &opened);
+    end_world(&world);
+}
+
 static void check_json(const spisor_value *value, const char *format, const char *version, const char *label) {
     char expected[256];
     snprintf(expected, sizeof expected, format, version);
@@ -470,7 +783,7 @@ static const char *value_of(const runtime_layers_environment_answer *answer, con
 static void the_users_environment_is_told_without_a_session(void) {
     static const runtime_variable USERS[] = {{"HOME", "/me"}, {"ACME_PROXY", "intra"}};
     static const runtime_variable GIVEN[] = {{"HOME", "/me"}, {"ACME_PROXY", "intra,local"}, {"ACME_MODEL", "m"}};
-    runtime_layers_note_argument argument = {sizeof argument, LOADER_ID, GIVEN, 3, USERS, 2};
+    runtime_layers_note_argument argument = {sizeof argument, LOADER_ID, GIVEN, 3, USERS, 2, NULL, 0};
     runtime_layers_environment_answer noted = SPISOR_INIT(runtime_layers_environment_answer);
     runtime_layers_environment_answer users = SPISOR_INIT(runtime_layers_environment_answer);
     CHECK(service()->add_note(service()->context, &argument, &noted, NULL) == SPISOR_OK);
@@ -483,6 +796,35 @@ static void the_users_environment_is_told_without_a_session(void) {
     service()->release_environment_answer(service()->context, &users);
     service()->release_environment_answer(service()->context, &users);
     service()->release_environment_answer(service()->context, &noted);
+}
+
+static void a_secret_named_by_the_program_is_noted_without_its_values(void) {
+    static const runtime_variable USERS[] = {{"HOME", "/me"}, {"ACME_KEY", "users-key"}};
+    static const runtime_variable GIVEN[] = {{"HOME", "/me"}, {"ACME_KEY", ""}, {"ACME_TOKEN", "session-token"}};
+    static const char *const SECRETS[] = {"ACME_KEY", "ACME_TOKEN"};
+    static const char *const NAMELESS[] = {NULL};
+    runtime_layers_note_argument argument = {sizeof argument, LOADER_ID, GIVEN, 3, USERS, 2, SECRETS, 2};
+    runtime_layers_environment_answer noted = SPISOR_INIT(runtime_layers_environment_answer);
+    runtime_layers_environment_answer users = SPISOR_INIT(runtime_layers_environment_answer);
+    CHECK(service()->add_note(service()->context, &argument, &noted, NULL) == SPISOR_OK);
+    const char *note = value_of(&noted, "SPISOR_LAUNCH");
+    CHECK(note != NULL && strstr(note, "ACME_KEY") != NULL && strstr(note, "users-key") == NULL &&
+          strstr(note, "session-token") == NULL);
+    CHECK(noted.kept_count == 0);
+    argument.given = noted.variables;
+    argument.given_count = noted.variable_count;
+    CHECK(service()->users_environment(service()->context, &argument, &users, NULL) == SPISOR_OK);
+    check_text(value_of(&users, "ACME_KEY"), "", "a secret the launch emptied");
+    CHECK(users.kept_count == 2 && strcmp(users.kept[0], "ACME_KEY") == 0 && strcmp(users.kept[1], "ACME_TOKEN") == 0);
+    service()->release_environment_answer(service()->context, &users);
+    service()->release_environment_answer(service()->context, &noted);
+    argument.given = GIVEN;
+    argument.given_count = 3;
+    argument.secrets = NULL;
+    CHECK(service()->add_note(service()->context, &argument, &noted, NULL) == SPISOR_MALFORMED);
+    argument.secrets = NAMELESS;
+    argument.secret_count = 1;
+    CHECK(service()->add_note(service()->context, &argument, &noted, NULL) == SPISOR_MALFORMED);
 }
 
 static void a_call_without_what_it_needs_is_malformed(void) {
@@ -529,6 +871,7 @@ static void a_program_gets_its_own_signals_while_a_session_opens(void) {
     runtime_layers_session *session = open_session(&world, &told);
     runtime_thread_join(&sender);
     CHECK(signals_taken > 0);
+    close_session(session);
     release_session(session);
     sigaction(SIGTERM, &before, NULL);
     end_world(&world);
@@ -540,7 +883,50 @@ static int stand(const char *milliseconds) {
     return 0;
 }
 
+static void the_front_door_beside_another_layer_says_its_settings(void) {
+    the_front_door_says_its_settings_in_the_version_that_runs(TWO_LAYERS, "service-described");
+}
+
+static void a_front_door_alone_says_its_settings(void) {
+    the_front_door_says_its_settings_in_the_version_that_runs(ONE_LAYER, "service-described-alone");
+}
+
+typedef struct layers_case {
+    const char *name;
+    void (*run)(void);
+} layers_case;
+
+#define CASE(name) {#name, name}
+
+static const layers_case cases[] = {
+    CASE(a_call_without_what_it_needs_is_malformed),
+    CASE(the_users_environment_is_told_without_a_session),
+    CASE(a_secret_named_by_the_program_is_noted_without_its_values),
+    CASE(a_released_answer_keeps_no_secret),
+    CASE(a_session_is_held_for_one_running_process_at_a_time_beside_this_one),
+    CASE(a_call_from_inside_say_or_a_question_is_refused),
+    CASE(an_open_session_is_not_released),
+    CASE(everything_is_told_before_the_application_starts_or_is_refused),
+    CASE(a_kept_session_offers_nobody_to_end_a_wait),
+    CASE(a_guarded_front_door_is_told_with_its_secret_apart),
+    CASE(a_launch_switches_versions_once),
+    CASE(a_session_is_opened_looked_at_held_and_closed),
+    CASE(a_stop_ends_an_opening_and_leaves_no_layer),
+    CASE(a_version_that_is_not_in_use_is_refused_and_nothing_switched),
+    CASE(a_layer_that_ended_comes_back_as_another_run),
+    CASE(a_say_that_does_not_return_keeps_no_other_launch_from_forming_the_session),
+    CASE(a_close_during_a_repair_leaves_no_layer),
+    CASE(what_is_enabled_since_is_told_apart),
+    CASE(the_front_door_beside_another_layer_says_its_settings),
+    CASE(a_front_door_alone_says_its_settings),
+#if !defined(_WIN32)
+    CASE(a_program_gets_its_own_signals_while_a_session_opens),
+#endif
+};
+
+/** Every case, or the one the argument names. */
 int main(int count, char **arguments) {
+    int ran = 0;
     if (count == 3 && strcmp(arguments[1], STAND) == 0) {
         return stand(arguments[2]);
     }
@@ -550,20 +936,13 @@ int main(int count, char **arguments) {
     WSAStartup(MAKEWORD(2, 2), &data);
 #endif
     guard_user_path(&guard);
-    a_call_without_what_it_needs_is_malformed();
-    the_users_environment_is_told_without_a_session();
-    a_session_is_opened_looked_at_held_and_closed();
-    a_stop_ends_an_opening_and_leaves_no_layer();
-    a_version_that_is_not_in_use_is_refused_and_nothing_switched();
-    a_layer_that_ended_comes_back_as_another_run();
-    a_say_that_does_not_return_keeps_no_other_launch_from_forming_the_session();
-    a_close_during_a_repair_leaves_no_layer();
-    what_is_enabled_since_is_told_apart();
-    the_front_door_says_its_settings_in_the_version_that_runs(TWO_LAYERS, "service-described");
-    the_front_door_says_its_settings_in_the_version_that_runs(ONE_LAYER, "service-described-alone");
-#if !defined(_WIN32)
-    a_program_gets_its_own_signals_while_a_session_opens();
-#endif
+    for (size_t index = 0; index < sizeof cases / sizeof *cases; index++) {
+        if (count < 2 || strcmp(arguments[1], cases[index].name) == 0) {
+            cases[index].run();
+            ran++;
+        }
+    }
+    CHECK(ran > 0);
     expect_user_path_unchanged(&guard);
     return check_summary("layers_test");
 }
