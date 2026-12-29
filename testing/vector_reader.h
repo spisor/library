@@ -29,7 +29,7 @@ const cJSON *spisor_vector_member(const cJSON *object, const char *key);
 /** A text member, borrowed from `object`: its bytes, and their length without the NUL. */
 int spisor_vector_text(const cJSON *object, const char *key, const char **text, size_t *length);
 
-/** A status spelled by its name without the prefix: "OK", "NONE", "MALFORMED", "REFUSED" or "OUT_OF_MEMORY". */
+/** A status spelled by its name without the prefix, such as "OK" or "OUTCOME_UNKNOWN". */
 int spisor_vector_status(const cJSON *object, const char *key, spisor_status *status);
 
 /**

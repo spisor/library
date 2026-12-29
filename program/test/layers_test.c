@@ -234,6 +234,8 @@ static void expect_not_formed(spisor_program_layers_outcome expected, const char
 static void an_opening_ends_as_the_service_says(void) {
     now = (scene){.has_service = 1, .opens = SPISOR_REFUSED};
     expect_not_formed(SPISOR_PROGRAM_LAYERS_FAILED, "the orchard is shut");
+    now = (scene){.has_service = 1, .opens = SPISOR_OUTCOME_UNKNOWN};
+    expect_not_formed(SPISOR_PROGRAM_LAYERS_FAILED, "it cannot be known whether a service of quill did what it was asked");
     now = (scene){.has_service = 1, .opens = SPISOR_OUT_OF_MEMORY};
     expect_not_formed(SPISOR_PROGRAM_LAYERS_FAILED, NULL);
     now = (scene){.has_service = 1, .is_stopped = 1};

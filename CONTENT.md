@@ -56,7 +56,8 @@ The rest is for people who work on this repository or build on it.
 The C conventions every spisor and forebay library shares, as one static CMake target,
 `spisor_library`. A library written in C links it and gets, without writing any of it again:
 
-- **Status and refusal** (`spisor/status.h`): `spisor_status` (OK, NONE, MALFORMED, REFUSED, OUT_OF_MEMORY)
+- **Status and refusal** (`spisor/status.h`): `spisor_status` (OK, NONE, MALFORMED, REFUSED, OUT_OF_MEMORY,
+  and OUTCOME_UNKNOWN where nobody can tell whether another program did what it was asked)
   and the size-prefixed `spisor_refusal`, which every definition of a library built on this one answers, so no
   public header of a library includes a weivel header. They restate weivel's `weivel_status` and
   `weivel_standard_service_refusal`, and `restatement_test` holds every size, offset and number to weivel's.

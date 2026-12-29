@@ -1,7 +1,8 @@
 {
   "name": "zweit\u00e9",
   "number": 3,
-  "statuses": {"0": "OK", "1": "NONE", "2": "MALFORMED", "3": "REFUSED", "4": "OUT_OF_MEMORY"},
+  "statuses": {"0": "OK", "1": "NONE", "2": "MALFORMED", "3": "REFUSED", "4": "OUT_OF_MEMORY",
+               "5": "OUTCOME_UNKNOWN"},
   "unknown status": "FAILED",
   "refusal": {"detail": "the settings file cannot be read", "fix": "check its permissions"},
   "refusal without fix": {"detail": "no such key"},
