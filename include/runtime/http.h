@@ -19,13 +19,17 @@
  *     request.idle_milliseconds = 60000;
  *     spisor_status status = http->open(http->context, &request, &response, NULL);
  *     runtime_http_body *body = response.body;
+ *     if (status == SPISOR_OK && response.status != 200) {
+ *         status = SPISOR_REFUSED;
+ *     }
  *     http->release_response(http->context, &response);
  *     for (size_t taken = 0; status == SPISOR_OK && taken < enough;) {
  *         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
  *         status = http->read(http->context, body, &chunk, NULL);
- *         if (status == SPISOR_OK) {
- *             taken += fwrite(chunk.bytes, 1, chunk.length, file);
+ *         if (status == SPISOR_OK && fwrite(chunk.bytes, 1, chunk.length, file) != chunk.length) {
+ *             status = SPISOR_REFUSED;
  *         }
+ *         taken += chunk.length;
  *         http->release_chunk(http->context, &chunk);
  *     }
  *     http->release_body(http->context, body);
@@ -33,8 +37,10 @@
  * }
  * @endcode
  *
- * It answers NONE for a body read to its end and OK for one stopped after `enough` bytes. Releasing the body is all it
- * takes to stop. A `read` that waits on another thread is ended first, by `cancel` on the cancel the request named.
+ * It answers NONE for a body read to its end, OK for one stopped once at least `enough` bytes were taken, and REFUSED
+ * for a status other than 200 and once the file takes no more; what the file still buffers shows only at its `fclose`.
+ * Releasing the body is all it takes to stop. A `read` that waits on another thread is ended first, by `cancel` on the
+ * cancel the request named.
  *
  * Access. `open` sends nothing to a url whose origin (scheme, host and port, the scheme's port standing in when the
  * url names none) is not the origin of one of the plugin's `network` access entries of mode `connect`. A target
@@ -96,7 +102,10 @@ extern "C" {
  */
 typedef struct runtime_http_cancel runtime_http_cancel;
 
-/** The body of an open response, which `read` takes chunk after chunk until `release_body` lets go of it. */
+/**
+ * The body of an open response, which `read` takes chunk after chunk until `release_body` lets go of it. It may be
+ * handed on: whoever holds it, another plugin too, reads it through its own `http`, and the last to hold it releases it.
+ */
 typedef struct runtime_http_body runtime_http_body;
 
 /**
@@ -226,8 +235,9 @@ typedef struct runtime_http {
      */
     spisor_status (*open_cancel)(void *context, runtime_http_cancel **cancel, spisor_refusal *refusal);
     /**
-     * Cancels from any thread: an `open` waiting for its head answers REFUSED, a `read` waiting on the transfer and
-     * every later one answer REFUSED, each refusal saying it was cancelled, and a later `open` naming it is refused.
+     * Cancels from any thread: an `open` waiting for its head or for a place answers REFUSED at once, a `read` waiting
+     * on the transfer and every later one answer REFUSED, each refusal saying it was cancelled, and a later `open`
+     * naming it is refused.
      *
      * @return OK, also for a cancel already cancelled or serving no request; MALFORMED for no cancel.
      */
@@ -235,9 +245,9 @@ typedef struct runtime_http {
     /** Frees the response's headers and leaves its body open; also once the scope is gone. */
     void (*release_response)(void *context, runtime_http_response *response);
     /**
-     * Lets go of a body no call runs on, also once the scope is gone; NULL does nothing. It never waits: a transfer
-     * still running is asked to stop, ends by itself soon after, and frees what is left. Only the scope's release waits
-     * for one still ending, and an `open` that needs its place.
+     * Lets go of a body no call runs on, exactly once, also once the scope is gone; NULL does nothing. It never waits:
+     * a transfer still running is asked to stop, ends by itself soon after, and frees what is left. Only the scope's
+     * release waits for one still ending, and an `open` that needs its place, unless it is cancelled.
      */
     void (*release_body)(void *context, runtime_http_body *body);
     void (*release_chunk)(void *context, runtime_http_chunk *chunk);

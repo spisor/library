@@ -1131,45 +1131,112 @@ static void expect_released_without_waiting(double started, size_t count) {
     }
 }
 
-typedef struct held_endings {
+/** Transfers a test holds while it calls what must not wait for them, `let_go` ending the hold. */
+typedef struct held_transfers {
+    void (*let_go)(void);
     spisor_mutex lock;
-    int released;
+    int returned;
     int waited_in_vain;
-} held_endings;
+} held_transfers;
 
-static int are_released(held_endings *endings) {
-    spisor_mutex_lock(&endings->lock);
-    int released = endings->released;
-    spisor_mutex_unlock(&endings->lock);
-    return released;
+static int has_returned(held_transfers *transfers) {
+    spisor_mutex_lock(&transfers->lock);
+    int returned = transfers->returned;
+    spisor_mutex_unlock(&transfers->lock);
+    return returned;
 }
 
-/** Lets the endings go a while after every body was released, or after HOLD_WAIT_MILLISECONDS when a release waits. */
-static void let_endings_go(void *argument) {
-    held_endings *endings = argument;
+static void note_returned(held_transfers *transfers) {
+    spisor_mutex_lock(&transfers->lock);
+    transfers->returned = 1;
+    spisor_mutex_unlock(&transfers->lock);
+}
+
+/** Lets the transfers go a while after the test's calls returned, or after HOLD_WAIT_MILLISECONDS when one waits. */
+static void let_transfers_go(void *argument) {
+    held_transfers *transfers = argument;
     double started = elapsed_clock_milliseconds();
-    while (!are_released(endings) && !endings->waited_in_vain) {
+    while (!has_returned(transfers) && !transfers->waited_in_vain) {
         runtime_pause_milliseconds(1);
-        endings->waited_in_vain = elapsed_clock_milliseconds() - started > HOLD_WAIT_MILLISECONDS;
+        transfers->waited_in_vain = elapsed_clock_milliseconds() - started > HOLD_WAIT_MILLISECONDS;
     }
     runtime_pause_milliseconds(CANCEL_DELAY_MILLISECONDS);
-    runtime_scope_test_let_ending_transfers_go();
+    transfers->let_go();
+}
+
+/** Opens `url` with a cancel another thread cancels meanwhile, which must end the open while the transfers are held. */
+static void expect_a_cancel_to_end_the_open(const runtime_http *http, const char *url, void (*let_go)(void)) {
+    held_transfers transfers = {let_go, SPISOR_MUTEX_INIT, 0, 0};
+    delayed_cancel delayed = {http, opened_cancel(http), SPISOR_MALFORMED};
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    runtime_http_request request = request_of(url);
+    runtime_thread canceller;
+    runtime_thread later;
+    request.cancel = delayed.cancel;
+    CHECK(runtime_thread_start(&later, let_transfers_go, &transfers));
+    CHECK(runtime_thread_start(&canceller, cancel_after_a_while, &delayed));
+    CHECK(http->open(http->context, &request, &response, &refusal) == SPISOR_REFUSED);
+    note_returned(&transfers);
+    CHECK(holds(refusal.detail, "cancelled") && response.storage == NULL);
+    runtime_thread_join(&canceller);
+    runtime_thread_join(&later);
+    CHECK(delayed.status == SPISOR_OK && !transfers.waited_in_vain);
+    release_answer(http, &response);
+    http->release_refusal(http->context, &refusal);
+    http->release_cancel(http->context, delayed.cancel);
+}
+
+static void a_cancel_ends_an_open_whose_transfer_does_not_hear_it(void) {
+    http_route route = {"/moved", 302, "Location: /moved\r\n", NULL, 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char base[96];
+    char url[128];
+    char *manifest = NULL;
+    url_of(base, sizeof base, "http", http_fixture_port(server), "");
+    url_of(url, sizeof url, "http", http_fixture_port(server), "/moved");
+    int64_t before = open_counted_scope("deaf", base, &scope, &manifest);
+    const runtime_http *http = http_of(&scope);
+    CHECK(http != NULL);
+    if (http != NULL) {
+        runtime_scope_test_hold_redirects();
+        expect_a_cancel_to_end_the_open(http, url, runtime_scope_test_let_redirects_go);
+    }
+    release_scope(&scope);
+    CHECK(spisor_memory_live_blocks() == before);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+/** Every place is taken by a body that was released and whose transfer is kept from being over. */
+static void a_cancel_ends_an_open_waiting_for_a_place(void) {
+    static silent_answers held;
+    open_silent_answers(&held, "placeless", OPEN_AT_ONCE);
+    runtime_scope_test_hold_ending_transfers();
+    for (size_t index = 0; index < held.opened; index++) {
+        release_answer(held.http, &held.responses[index]);
+    }
+    if (held.http != NULL) {
+        expect_a_cancel_to_end_the_open(held.http, held.url, runtime_scope_test_let_ending_transfers_go);
+    } else {
+        runtime_scope_test_let_ending_transfers_go();
+    }
+    close_silent_answers(&held);
 }
 
 /** Every transfer is kept from being over while its body is released, and the next open waits for a place of theirs. */
 static void no_release_waits_for_a_transfer_still_ending(void) {
     static silent_answers held;
-    held_endings endings = {SPISOR_MUTEX_INIT, 0, 0};
+    held_transfers endings = {runtime_scope_test_let_ending_transfers_go, SPISOR_MUTEX_INIT, 0, 0};
     runtime_thread later;
     open_silent_answers(&held, "keeper", OPEN_AT_ONCE);
     runtime_scope_test_hold_ending_transfers();
-    CHECK(runtime_thread_start(&later, let_endings_go, &endings));
+    CHECK(runtime_thread_start(&later, let_transfers_go, &endings));
     for (size_t index = 0; index < held.opened; index++) {
         release_answer(held.http, &held.responses[index]);
     }
-    spisor_mutex_lock(&endings.lock);
-    endings.released = 1;
-    spisor_mutex_unlock(&endings.lock);
+    note_returned(&endings);
     if (held.http != NULL) {
         runtime_http_response next = SPISOR_INIT(runtime_http_response);
         runtime_http_request request = request_of(held.url);
@@ -1231,20 +1298,24 @@ static spisor_status copy_until(const runtime_http *http, const char *url, size_
     request.idle_milliseconds = 60000;
     spisor_status status = http->open(http->context, &request, &response, NULL);
     runtime_http_body *body = response.body;
+    if (status == SPISOR_OK && response.status != 200) {
+        status = SPISOR_REFUSED;
+    }
     http->release_response(http->context, &response);
     for (size_t taken = 0; status == SPISOR_OK && taken < enough;) {
         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
         status = http->read(http->context, body, &chunk, NULL);
-        if (status == SPISOR_OK) {
-            taken += fwrite(chunk.bytes, 1, chunk.length, file);
+        if (status == SPISOR_OK && fwrite(chunk.bytes, 1, chunk.length, file) != chunk.length) {
+            status = SPISOR_REFUSED;
         }
+        taken += chunk.length;
         http->release_chunk(http->context, &chunk);
     }
     http->release_body(http->context, body);
     return status;
 }
 
-static void the_headers_example_reads_to_the_end_and_stops_early(void) {
+static void the_headers_example_copies_a_whole_body_and_stops_early(void) {
     static char large[LARGE_BODY_LENGTH];
     memset(large, 'x', sizeof large);
     http_route route = {"/large", 200, NULL, large, sizeof large, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
@@ -1254,15 +1325,25 @@ static void the_headers_example_reads_to_the_end_and_stops_early(void) {
     const runtime_http *http = open_on(server, "copier", &scope, &manifest);
     char *path = joined_path(place.config, "copied");
     FILE *file = fopen(path, "wb");
+    FILE *unwritable;
+    char missing[128];
     char url[128];
     url_of(url, sizeof url, "http", http_fixture_port(server), "/large");
+    url_of(missing, sizeof missing, "http", http_fixture_port(server), "/missing");
     CHECK(http != NULL && file != NULL);
     if (http != NULL && file != NULL) {
         CHECK(copy_until(http, url, sizeof large + 1, file) == SPISOR_NONE);
         CHECK(ftell(file) == (long)sizeof large);
         CHECK(copy_until(http, url, 1, file) == SPISOR_OK);
-        CHECK(ftell(file) < 2 * (long)sizeof large);
+        long written = ftell(file);
+        CHECK(written < 2 * (long)sizeof large);
+        CHECK(copy_until(http, missing, sizeof large, file) == SPISOR_REFUSED && ftell(file) == written);
         fclose(file);
+        unwritable = fopen(path, "rb");
+        CHECK(unwritable != NULL && copy_until(http, url, SIZE_MAX, unwritable) == SPISOR_REFUSED);
+        if (unwritable != NULL) {
+            fclose(unwritable);
+        }
     }
     release_scope(&scope);
     spisor_memory_release(path);
@@ -2422,9 +2503,11 @@ static const named_test TESTS[] = {
     NAMED(a_cancel_serves_one_request_at_a_time),
     NAMED(releasing_a_silent_body_returns_at_once_and_leaves_the_headers),
     NAMED(no_release_waits_for_a_transfer_still_ending),
+    NAMED(a_cancel_ends_an_open_waiting_for_a_place),
+    NAMED(a_cancel_ends_an_open_whose_transfer_does_not_hear_it),
     NAMED(every_silent_body_released_at_once_gives_its_place_back),
     NAMED(a_scope_released_right_after_its_silent_bodies_leaves_nothing_running),
-    NAMED(the_headers_example_reads_to_the_end_and_stops_early),
+    NAMED(the_headers_example_copies_a_whole_body_and_stops_early),
     NAMED(releasing_the_scope_ends_every_open_response),
     NAMED(a_response_outlives_its_scope_and_is_freed_whole),
     NAMED(releasing_the_scope_answers_a_read_waiting_on_another_thread),

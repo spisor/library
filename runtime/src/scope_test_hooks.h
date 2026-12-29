@@ -43,4 +43,12 @@ void runtime_scope_test_hold_ending_transfers(void);
 
 void runtime_scope_test_let_ending_transfers_go(void);
 
+/**
+ * Holds every http transfer from now on where it judges a redirect, before its head and deaf to a cancel as in a name
+ * lookup nobody answers, until they are let go.
+ */
+void runtime_scope_test_hold_redirects(void);
+
+void runtime_scope_test_let_redirects_go(void);
+
 #endif

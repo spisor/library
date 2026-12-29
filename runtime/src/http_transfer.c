@@ -605,11 +605,14 @@ static spisor_status refuse_ended(const runtime_http_transfer *transfer, spisor_
     return refuse_outcome(transfer, refusal);
 }
 
-/** Waits until the head arrived or the transfer ended without one; whether the head arrived. */
+/**
+ * Waits until the head arrived, or the transfer ended without one or was cancelled; whether the head arrived.
+ * @implNote A transfer looking up a name hears its cancel late, so the wait does not count on it to end.
+ */
 static int waited_for_head(runtime_http_transfer *transfer) {
     int arrived;
     spisor_mutex_lock(&transfer->lock);
-    while (!transfer->head_arrived && !transfer->end.ended && !transfer->out_of_memory) {
+    while (!transfer->head_arrived && !transfer->end.ended && !transfer->out_of_memory && !transfer->cancelled) {
         runtime_condition_wait(&transfer->changed, &transfer->lock);
     }
     arrived = transfer->head_arrived;
@@ -718,15 +721,24 @@ static spisor_status start_thread_unless_ended(runtime_http_transfer *transfer, 
     return status;
 }
 
-spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, const runtime_http_listener *listener,
-                                          int *started, spisor_refusal *refusal) {
-    spisor_status status = serve_with(transfer->requested_cancel, transfer, refusal);
-    *started = 0;
-    if (status != SPISOR_OK) {
-        return status;
-    }
+spisor_status runtime_http_transfer_listen(runtime_http_transfer *transfer, const runtime_http_listener *listener,
+                                           spisor_refusal *refusal) {
     transfer->listener = *listener;
-    status = start_thread_unless_ended(transfer, refusal);
+    return serve_with(transfer->requested_cancel, transfer, refusal);
+}
+
+spisor_status runtime_http_transfer_check(runtime_http_transfer *transfer, spisor_refusal *refusal) {
+    spisor_status status = SPISOR_OK;
+    spisor_mutex_lock(&transfer->lock);
+    if (transfer->cancelled) {
+        status = refuse_ended(transfer, refusal);
+    }
+    spisor_mutex_unlock(&transfer->lock);
+    return status;
+}
+
+spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, int *started, spisor_refusal *refusal) {
+    spisor_status status = start_thread_unless_ended(transfer, refusal);
     *started = status == SPISOR_OK;
     if (status != SPISOR_OK) {
         return status;
@@ -822,6 +834,7 @@ void runtime_http_cancel_stop(runtime_http_cancel *cancel) {
     cancel->cancelled = 1;
     if (cancel->serving != NULL) {
         cancel_transfer(cancel->serving);
+        cancel->serving->listener.cancelled(cancel->serving->listener.context);
     }
     spisor_mutex_unlock(&cancel->lock);
 }
