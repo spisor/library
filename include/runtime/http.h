@@ -67,7 +67,11 @@
  * nor one to this machine, whatever its scheme, or in clear to the private network, which no proxy could carry there.
  * A redirect of such a request to anywhere a route would be asked for is refused while one is registered.
  *
- * Refusals name a url's origin alone, never its path or query, where a key may sit.
+ * Refusals name a url's origin alone, never its path or query, where a key may sit. One for a certificate says what the
+ * system found in it, which is judged by the system's own store alone. One for a proxy says that a proxy was used, its
+ * address without the login, where it is named (the request, an environment variable by its name, or the system's
+ * settings), and whether it cannot be used, was not reached, wants a login or refused the request; of a proxy a route
+ * chose it says that alone and no address, which is the route plugin's to tell.
  *
  * A size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for
  * the call; what an answer or a refusal points at is the provider's until the release for its kind. Every operation
@@ -217,10 +221,11 @@ typedef struct runtime_http {
      * for a url or a proxy whose origin the plugin's access does not name, for a cancel already cancelled, and for a
      * scope already released itself or holding RUNTIME_HTTP_OPEN_RESPONSES (256) bodies nobody released, or as many
      * whose places were not free before the request's deadline; REFUSED once its cancel was cancelled while it waited,
-     * its refusal saying so; REFUSED for a redirect to an origin the access does not name,
-     * which is never contacted, and for a transfer that ended before its head or whose head HTTP does not allow or is
-     * past 64 KiB; REFUSED, sending nothing, naming the route plugin, for a route that refused, failed, ended while it
-     * was asked, or chose an unusable way or a proxy its plugin's access does not name; OUT_OF_MEMORY.
+     * its refusal saying so; REFUSED for a redirect to an origin the access does not name, which is never contacted,
+     * and for a transfer that ended before its head or whose head HTTP does not allow or is past 64 KiB, saying so
+     * when a certificate or the proxy was at fault; REFUSED, sending nothing, naming the route plugin, for a route that
+     * refused, failed, ended while it was asked, or chose an unusable way or a proxy its plugin's access does not
+     * name; OUT_OF_MEMORY.
      */
     spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
                           spisor_refusal *refusal);

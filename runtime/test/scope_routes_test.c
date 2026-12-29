@@ -721,6 +721,8 @@ static void a_request_leaves_through_the_proxy_the_route_chose(void) {
         request.route_key = ROUTE_KEY;
         CHECK(open_and_release(world.http, &request, detail) == SPISOR_REFUSED);
         CHECK(!holds(detail, "route of") && !holds(detail, "access"));
+        CHECK(holds(detail, "the proxy named by the plugin that routes requests refused to carry the request there"));
+        CHECK(!holds(detail, "127.0.0.1"));
         CHECK(asked(&route) == 1 && strcmp(route.plugin, "proxyasker") == 0);
         check_text(route.origin, TUNNEL_ORIGIN, "the destination's origin the route was asked with");
         check_text(route.route_key, ROUTE_KEY, "the route key the route was asked with");

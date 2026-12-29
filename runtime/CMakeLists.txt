@@ -300,7 +300,7 @@ set_target_properties(runtime_install_test_hooks PROPERTIES SPISOR_TEST_ONLY TRU
 set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c src/open_scopes.c src/own_contracts.c
     src/scope_config.c src/scope_secrets.c src/scope_paths.c src/scope_log.c src/log_queue.c src/log_writer.c
     src/standard_scope.c src/scope_http.c src/scope_routes.c src/scope_session.c src/session_teller.c src/http_access.c
-    src/access_setting.c src/http_transfer.c)
+    src/access_setting.c src/http_transfer.c src/http_fault.c)
 function(runtime_standard_objects target)
     add_library(${target} OBJECT ${runtime_standard_sources})
     target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
