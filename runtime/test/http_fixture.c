@@ -20,6 +20,7 @@ typedef SOCKET fixture_socket;
 #define SEND_FLAGS 0
 #else
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
@@ -340,11 +341,30 @@ static void close_connection(fixture_socket connection) {
     close_socket(connection);
 }
 
+#if !defined(_WIN32)
+/**
+ * The connection under a number of FD_SETSIZE or more, or as it was where this process may not have so many. A server
+ * is another process: here it leaves the lower numbers, the only ones macOS's libcurl can wait on, to the client.
+ */
+static fixture_socket out_of_the_clients_way(fixture_socket connection) {
+    int moved = fcntl(connection, F_DUPFD_CLOEXEC, FD_SETSIZE);
+    if (moved < 0) {
+        return connection;
+    }
+    close_socket(connection);
+    return moved;
+}
+#else
+static fixture_socket out_of_the_clients_way(fixture_socket connection) {
+    return connection;
+}
+#endif
+
 static int keep_silent(http_fixture *fixture, fixture_socket connection) {
     if (fixture->hold != HOLD_BODY_AND_SERVE_ON || fixture->silent_count == HTTP_FIXTURE_SILENT_CONNECTIONS) {
         return 0;
     }
-    fixture->silent[fixture->silent_count++] = connection;
+    fixture->silent[fixture->silent_count++] = out_of_the_clients_way(connection);
     return 1;
 }
 

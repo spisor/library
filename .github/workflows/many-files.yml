@@ -3,16 +3,6 @@ on: [push]
 permissions:
   contents: read
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: cc -o probe/many_files probe/many_files.c -lcurl -lpthread && ./probe/many_files
   test:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
