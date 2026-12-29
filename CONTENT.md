@@ -770,7 +770,9 @@ scope's release, so none outlives its scope and the library can be unloaded afte
 `RUNTIME_HTTP_OPEN_RESPONSES` (256) bodies; one released counts until its transfer is over, and an `open` that finds
 every place taken waits for those, at most until its request's deadline, which that wait counts into, and is refused
 then or when none is ending. A process that may open no more files, which
-macOS sets at 256 unless told otherwise, is told so with its limit, and an answer whose headers pass 64 KiB is refused
+macOS sets at 256 unless told otherwise, is told so with its limit; past about 340 open answers over all its scopes a
+process on macOS is refused without that reason, since the libcurl it ships waits on no file numbered 1024 or higher.
+An answer whose headers pass 64 KiB is refused
 naming that. A certificate the system refuses is told with what is wrong with it, and never counts as a route's failure;
 a proxy that failed is told with its address, never its login, and where it is named, but for one a route chose, whose
 address stays with the route plugin (`http_fault.c`). A chunk left untaken holds its transfer no

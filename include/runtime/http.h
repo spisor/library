@@ -98,6 +98,9 @@ extern "C" {
  * The most bodies one plugin's scope holds open at once: each holds a thread and a connection until its transfer is
  * over and it is released, so an `open` past them is refused until the plugin releases one. A system that lets the
  * process open fewer files, as macOS does unless told otherwise, refuses sooner, and the refusal names its limit.
+ * However many it may open, a process on macOS has about 340 answers open at once over all its scopes: each takes three
+ * files, and the libcurl macOS ships waits on none numbered 1024 or higher, so an `open` past them is refused without
+ * that reason.
  */
 #define RUNTIME_HTTP_OPEN_RESPONSES 256
 
