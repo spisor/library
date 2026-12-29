@@ -201,6 +201,7 @@ static void a_change_ends_beside_a_page_that_is_left(void) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, &bell, ring};
     spisor_program_asker *asker = open_running(&place, &CHANGE, SAY_LATE);
     spisor_program_leave_asker(asker);
+    CHECK(!ask(asker, SAY("plum", "", "0")));
     CHECK(!spisor_program_wait_for_asker(asker, 0));
     spisor_program_answer answer = settled(asker);
     expect_said(&answer, "aaa", "a change beside a page that is left");
@@ -299,15 +300,33 @@ static void a_change_that_goes_on_says_to_look_again(void) {
     wait_for_mark(OUTLIVED);
 }
 
+static void what_was_answered_stays_after_a_stop(const spisor_program_question *question) {
+    bell bell = {SPISOR_MUTEX_INIT, 0};
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, &bell, ring};
+    spisor_program_asker *asker = spisor_program_open_asker(&place, question);
+    CHECK(ask(asker, SAY("plum", "", "0")));
+    spisor_program_answer answer = settled(asker);
+    spisor_program_free_answer(&answer);
+    spisor_program_stop_asker(asker);
+    answer = look(asker);
+    expect_said(&answer, "plum", "stopped after its end");
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+    CHECK(times_rung(&bell) == 1);
+}
+
 static void a_change_cut_short_says_to_look_again(void) {
-    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    bell bell = {SPISOR_MUTEX_INIT, 0};
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, &bell, ring};
     spisor_program_asker *asker = open_running(&place, &CHANGE, STAY);
     spisor_program_stop_asker(asker);
     CHECK(spisor_program_wait_for_asker(asker, 0));
     spisor_program_answer answer = look(asker);
     expect_failed(&answer, "stopped", SPISOR_PROGRAM_LOOK_AGAIN);
     spisor_program_free_answer(&answer);
+    CHECK(times_rung(&bell) == 1);
     spisor_program_close_asker(asker);
+    CHECK(times_rung(&bell) == 1);
 }
 
 static void what_takes_too_long_has_failed(void) {
@@ -380,6 +399,8 @@ int main(int count, char **arguments) {
     what_goes_on_can_still_say_something();
     one_that_may_go_on_is_answered_as_any_other();
     a_change_that_goes_on_says_to_look_again();
+    what_was_answered_stays_after_a_stop(&QUESTION);
+    what_was_answered_stays_after_a_stop(&CHANGE);
     a_change_cut_short_says_to_look_again();
     what_takes_too_long_has_failed();
     a_program_that_is_not_there_has_failed();
