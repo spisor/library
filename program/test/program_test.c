@@ -180,9 +180,13 @@ static void an_install_has_it_register_itself_and_its_command_starts_it(void) {
     host_world world;
     program run;
     const char *arguments[] = {QUILL_ID, "open", NULL};
+    const char *status[] = {"status", NULL};
     start_program_world(&world, "registers", QUILL_LOADER_PATH);
     expect_install(&world, 0, "Quill\\x1b[2J was looked for", "what it said is in the report");
     expect_registered(&world, "1.0.0", "after the install");
+    CHECK(world_run(&world, &run, status, NULL) == 0);
+    expect_contains(run.out, "\"label\": \"" QUILL_LABEL "\"", "status names what the host says it is called");
+    program_free(&run);
     CHECK(count_live_runs(&world) == 0);
     put_old_starter(&world);
     expect_install(&world, 0, "say where Quill is", "what to do about it, over a starter that starts spisor-host alone");
