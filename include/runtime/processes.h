@@ -94,16 +94,17 @@ typedef struct runtime_processes_prune_answer {
 } runtime_processes_prune_answer;
 
 /**
- * The session host `host_id`, running as `pid`, ready with the environment the application is started with, NULL for
- * none, or, with `refused` and its `fix`, unable to serve, which excludes an environment. First shape ends at `fix`.
+ * The session host `host_id`, running as `pid`, ready with the `address` its front door answers at and the whole
+ * `authorization` that one accepts, NULL for a front door that asks for none, both NULL for a host without an address,
+ * or, with `refused` and its `fix`, unable to serve, which excludes both. First shape ends at `fix`.
  */
 typedef struct runtime_processes_ready_argument {
     uint32_t size;
     const char *state;
     const char *host_id;
     int64_t pid;
-    const runtime_variable *environment;
-    size_t environment_count;
+    const char *address;
+    const char *authorization;
     const char *refused;
     const char *fix;
 } runtime_processes_ready_argument;
@@ -120,11 +121,11 @@ typedef struct runtime_processes_await_argument {
     int64_t timeout_milliseconds;
 } runtime_processes_await_argument;
 
-/** The environment the ready host published. First shape ends at `storage`. */
+/** How the ready host published that its front door is reached, NULL as in the argument. First shape ends at `storage`. */
 typedef struct runtime_processes_await_answer {
     uint32_t size;
-    const runtime_variable *environment;
-    size_t environment_count;
+    const char *address;
+    const char *authorization;
     void *storage;
 } runtime_processes_await_answer;
 
@@ -292,7 +293,8 @@ typedef struct runtime_processes_definition {
      * Publishes that the session host is ready, or cannot serve, by writing state/processes/<host id>.ready.json
      * whole, naming its pid so a reader ignores a record an earlier run left.
      *
-     * @return OK; MALFORMED, also for a refusal without its fix or beside an environment; REFUSED when the record
+     * @return OK; MALFORMED, also for a refusal without its fix or beside an address and an authorization
+     * without an address; REFUSED when the record
      * cannot be written; OUT_OF_MEMORY, having written nothing.
      */
     spisor_status (*ready)(void *context, const runtime_processes_ready_argument *argument, spisor_refusal *refusal);

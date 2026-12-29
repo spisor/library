@@ -81,7 +81,9 @@ int host_start_loader(const host_context *context, const host_caller *caller, co
         return 0;
     }
     register_again(context, caller, id, start->version);
-    start->standard = installed_standard(context, id, start->version, refusal);
+    cJSON_Delete(start->registration);
+    start->registration = host_registration(context, id, refusal);
+    start->standard = start->registration == NULL ? NULL : installed_standard(context, id, start->version, refusal);
     return start->standard != NULL;
 }
 

@@ -1015,15 +1015,14 @@ static spisor_status run_prune(void) {
 }
 
 static spisor_status run_ready(void) {
-    static const runtime_variable environment[1] = {{"PORT", "2"}};
     const runtime_processes_definition *processes = processes_service();
     runtime_processes_ready_argument argument = SPISOR_INIT(runtime_processes_ready_argument);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     argument.state = base.state;
     argument.host_id = BACKGROUND_HOST;
     argument.pid = (int64_t)fixture_process_id();
-    argument.environment = environment;
-    argument.environment_count = 1;
+    argument.address = "http://127.0.0.1:2";
+    argument.authorization = "Acme 1";
     last_status = processes->ready(processes->context, &argument, &refusal);
     keep_refusal(&refusal);
     return last_status;
@@ -1040,7 +1039,7 @@ static spisor_status run_await_ready(void) {
     argument.pid = (int64_t)fixture_process_id();
     argument.timeout_milliseconds = 200;
     last_status = processes->await_ready(processes->context, &argument, &answer, &refusal);
-    if (last_status == SPISOR_OK && answer.environment_count != 1) {
+    if (last_status == SPISOR_OK && (answer.address == NULL || answer.authorization == NULL)) {
         last_status = WRONG_RUN;
     }
     last_status = empty_unless_answered(last_status, &answer, sizeof answer);
