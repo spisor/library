@@ -25,9 +25,10 @@ set(spisor_library_sources src/javascript.c src/path.c src/file.c src/wide_path.
     src/executable_path.c src/directory_listing.c src/environment_names.c src/followed_entry.c src/on_path.c
     src/process_environment.c src/utf8_text.c src/argument_vector.c src/process_stop.c src/quiet_text.c)
 if(WIN32)
-    list(APPEND spisor_library_sources src/command_line_windows.c src/windows_job.c src/windows_process.c src/quiet_process_windows.c)
+    list(APPEND spisor_library_sources src/command_line_windows.c src/windows_job.c src/windows_process.c src/nameless_file_windows.c
+        src/quiet_process_windows.c)
 else()
-    list(APPEND spisor_library_sources src/group_end.c src/group_watcher.c src/late_reap.c src/quiet_process_posix.c
+    list(APPEND spisor_library_sources src/group_end.c src/group_watcher.c src/late_reap.c src/nameless_file_posix.c src/quiet_process_posix.c
          src/spawn_posix.c)
 endif()
 add_library(spisor_library STATIC ${spisor_library_sources})

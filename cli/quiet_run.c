@@ -152,7 +152,7 @@ static int run_program(const cli_quiet_run *run, const char *executable, const c
                               .environment = run->environment,
                               .directory = run->directory,
                               .most_milliseconds = run->timeout_milliseconds,
-                              .is_left = run->stop == NULL ? NULL : is_left,
+                              .is_left = run->stop == NULL || !run->may_be_left ? NULL : is_left,
                               .left_by = run->stop,
                               .stop = run->stop == NULL ? NULL : &run->stop->stop,
                               .is_grouped = 1,

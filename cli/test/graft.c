@@ -27,6 +27,7 @@
 /** @file The invented program the command line library's tests start: its first argument says what it does. */
 
 #define OUTLIVES_AFTER_SECONDS 6
+#define SAYS_MORE_AFTER_SECONDS 2
 
 static void sleep_seconds(int seconds) {
 #if defined(_WIN32)
@@ -45,16 +46,16 @@ static int write_mark(const char *folder, const char *name) {
     return mark == NULL || fclose(mark) != 0;
 }
 
-/** Starts this program again, which outlives in folder, and goes on. */
-static int start_outliving(const char *program, char *folder) {
+/** Starts this program again with word and folder, and goes on. */
+static int start_beside(const char *program, const char *word, char *folder) {
 #if defined(_WIN32)
     char quoted[4096];
     snprintf(quoted, sizeof quoted, "\"%s\"", folder);
-    return _spawnl(_P_NOWAIT, program, program, "outlive", quoted, (char *)NULL) == -1;
+    return _spawnl(_P_NOWAIT, program, program, word, quoted, (char *)NULL) == -1;
 #else
     pid_t child = fork();
     if (child == 0) {
-        execl(program, program, "outlive", folder, (char *)NULL);
+        execl(program, program, word, folder, (char *)NULL);
         _exit(127);
     }
     return child < 0;
@@ -67,6 +68,19 @@ static int outlive(const char *folder) {
     }
     sleep_seconds(OUTLIVES_AFTER_SECONDS);
     return write_mark(folder, "outlived");
+}
+
+static int say_line(void) {
+    return fputs("a line\n", stdout) == EOF || fputs("a line\n", stderr) == EOF || fflush(stdout) != 0 || fflush(stderr) != 0;
+}
+
+/** Says a line on both streams, marks in folder that it runs, says another later, and marks name if each was taken. */
+static int say_on(const char *folder, const char *name) {
+    if (say_line() != 0 || write_mark(folder, "started") != 0) {
+        return 1;
+    }
+    sleep_seconds(SAYS_MORE_AFTER_SECONDS);
+    return say_line() != 0 || write_mark(folder, name) != 0;
 }
 
 /** Marks in folder that it runs, and a second later says bytes letters. */
@@ -174,14 +188,20 @@ static int run(int count, char **arguments) {
     if (strcmp(word, "outlive") == 0 && count == 3) {
         return outlive(arguments[2]);
     }
+    if (strcmp(word, "say-on") == 0 && count == 3) {
+        return start_beside(arguments[0], "say-on-beside", arguments[2]) || say_on(arguments[2], "said-on");
+    }
+    if (strcmp(word, "say-on-beside") == 0 && count == 3) {
+        return say_on(arguments[2], "said-on-beside");
+    }
     if (strcmp(word, "say-late") == 0 && count == 4) {
         return say_late(arguments[2], atoi(arguments[3]));
     }
     if (strcmp(word, "leave") == 0 && count == 3) {
-        return start_outliving(arguments[0], arguments[2]);
+        return start_beside(arguments[0], "outlive", arguments[2]);
     }
     if (strcmp(word, "stay") == 0 && count == 3) {
-        int failed = start_outliving(arguments[0], arguments[2]);
+        int failed = start_beside(arguments[0], "outlive", arguments[2]);
         sleep_seconds(60);
         return failed;
     }
