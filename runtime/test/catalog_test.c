@@ -139,8 +139,8 @@ static void expect_same_json(const cJSON *actual, const char *expected_json, con
 static void it_reads_an_application_on_a_host_item(void) {
     catalog_answer answer = read_fixture("reads-an-application-on-a-host-item.json", ORIGIN);
     expect_same_json(value_at(catalog_of(answer, "application"), "items/thing/application"),
-                     "{\"id\":\"claude-code\",\"label\":\"Claude Code\",\"binary\":\"claude\",\"home\":{\"candidates\":"
-                     "[\"~/.claude\"]},\"packages\":{\"npm\":\"@anthropic-ai/claude-code\"}}",
+                     "{\"id\":\"quill\",\"label\":\"Quill\",\"binary\":\"quill\",\"home\":{\"candidates\":"
+                     "[\"~/.quill\"]},\"packages\":{\"npm\":\"@quill-makers/quill\"}}",
                      "application");
     cJSON_Delete(answer.tree);
 }
@@ -148,7 +148,7 @@ static void it_reads_an_application_on_a_host_item(void) {
 static void it_reads_a_home_with_an_xdg_subdir(void) {
     catalog_answer answer = read_fixture("reads-a-home-with-an-xdgSubdir.json", ORIGIN);
     expect_same_json(value_at(catalog_of(answer, "xdgSubdir"), "items/thing/application/home"),
-                     "{\"candidates\":[\"~/.config/opencode\"],\"xdgSubdir\":\"opencode\"}", "xdgSubdir");
+                     "{\"candidates\":[\"~/.config/plum\"],\"xdgSubdir\":\"plum\"}", "xdgSubdir");
     cJSON_Delete(answer.tree);
 }
 

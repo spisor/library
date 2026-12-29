@@ -1157,7 +1157,7 @@ static void it_keeps_every_version_a_reference_file_names_and_the_newest_install
     for (size_t index = 0; index < 4; index++) {
         installed_bundle("a", versions[index], 1);
     }
-    record_references("claude-code", "{\"run\":{\"a\":\"1.1.0\"},\"next\":{}}");
+    record_references("quill", "{\"run\":{\"a\":\"1.1.0\"},\"next\":{}}");
     expect_removed("[\"a@1.0.0\",\"a@1.2.0\"]", "referenced");
     CHECK(!bundle_present("a", "1.0.0") && bundle_present("a", "1.1.0") && !bundle_present("a", "1.2.0") &&
           bundle_present("a", "2.0.0"));
@@ -1212,8 +1212,8 @@ static void it_keeps_the_versions_two_hosts_reference_files_name(void) {
     installed_bundle("a", "1.0.0", 1);
     installed_bundle("a", "2.0.0", 1);
     installed_bundle("a", "3.0.0", 1);
-    record_references("claude-code", "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
-    record_references("opencode", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{}}");
+    record_references("quill", "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
+    record_references("plum", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{}}");
     expect_removed("[]", "two hosts");
     finish_cache();
 }
@@ -1223,7 +1223,7 @@ static void it_keeps_a_version_a_host_scheduled_for_its_next_start(void) {
     installed_bundle("a", "1.0.0", 1);
     installed_bundle("a", "2.0.0", 1);
     installed_bundle("a", "3.0.0", 1);
-    record_references("claude-code", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{\"a\":\"1.0.0\"}}");
+    record_references("quill", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{\"a\":\"1.0.0\"}}");
     expect_removed("[]", "next");
     finish_cache();
 }
@@ -1253,7 +1253,7 @@ static void it_does_not_follow_a_reference_file_s_names_out_of_the_bundles_folde
     installed_bundle("a", "2.0.0", 1);
     char *outside = runtime_joined(scratch, "outside");
     CHECK(spisor_make_directories(outside) == SPISOR_OK);
-    record_references("claude-code", "{\"run\":{\"..\":\"..\",\"a\":\"../../../outside\"},\"next\":{\"a\":\"../..\"}}");
+    record_references("quill", "{\"run\":{\"..\":\"..\",\"a\":\"../../../outside\"},\"next\":{\"a\":\"../..\"}}");
     expect_removed("[\"a@1.0.0\"]", "escape");
     CHECK(spisor_probe_file(outside) == SPISOR_FILE_PRESENT);
     spisor_memory_release(outside);
@@ -1385,7 +1385,7 @@ static void it_keeps_an_old_unmarked_bundle_version_a_host_references(void) {
     start_cache("sweep-referenced-abandoned");
     installed_bundle("a", "2.0.0", 0);
     age_in_cache("bundles/a/2.0.0", 25);
-    record_references("claude-code", "{\"run\":{},\"next\":{\"a\":\"2.0.0\"}}");
+    record_references("quill", "{\"run\":{},\"next\":{\"a\":\"2.0.0\"}}");
     expect_removed("[]", "referenced abandoned");
     finish_cache();
 }
@@ -1394,9 +1394,9 @@ static void it_keys_an_abandoned_id_folder_by_its_id_when_it_checks_references_a
     start_cache("sweep-id-abandoned");
     installed_bundle("git+0000000000000000000000000000000000000005", "2.0.0", 0);
     age_in_cache("bundles/git+0000000000000000000000000000000000000005/2.0.0", 25);
-    record_references("claude-code", "{\"run\":{},\"next\":{\"git:0000000000000000000000000000000000000005\":\"2.0.0\"}}");
+    record_references("quill", "{\"run\":{},\"next\":{\"git:0000000000000000000000000000000000000005\":\"2.0.0\"}}");
     expect_removed("[]", "referenced id key");
-    record_references("claude-code", "{\"run\":{},\"next\":{}}");
+    record_references("quill", "{\"run\":{},\"next\":{}}");
     expect_removed("[\"git:0000000000000000000000000000000000000005@2.0.0\"]", "unreferenced id key");
     finish_cache();
 }
@@ -1419,8 +1419,8 @@ static void it_skips_a_reference_file_that_is_not_two_maps_of_versions(void) {
     for (size_t index = 0; index < 5; index++) {
         installed_bundle("a", versions[index], 1);
     }
-    record_references("claude-code", "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
-    record_references("opencode", "{\"run\":{},\"next\":{\"a\":\"2.0.0\"}}");
+    record_references("quill", "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
+    record_references("plum", "{\"run\":{},\"next\":{\"a\":\"2.0.0\"}}");
     record_references("broken", "{");
     record_references("flat", "{\"a\":\"3.0.0\"}");
     record_references("wrong", "{\"run\":{\"a\":1,\"b\":\"3.0.0\"},\"next\":{\"a\":\"4.0.0\"}}");
@@ -1436,7 +1436,7 @@ static void it_keeps_what_a_reference_file_keeps_for_rollback(void) {
     installed_bundle("a", "1.0.0", 1);
     installed_bundle("a", "2.0.0", 1);
     installed_bundle("a", "3.0.0", 1);
-    record_references("claude-code", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{},\"rollback\":{\"a\":\"1.0.0\"}}");
+    record_references("quill", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{},\"rollback\":{\"a\":\"1.0.0\"}}");
     expect_removed("[]", "kept rollback");
     finish_cache();
 }

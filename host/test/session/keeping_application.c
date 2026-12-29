@@ -1,6 +1,6 @@
 /**
  * @file
- * An application whose front door runs inside it, as OpenCode's server is: its entry has spisor-host keep the session
+ * An application whose front door runs inside it, as Plum's server is: its entry has spisor-host keep the session
  * for this process, then runs the host program of the loader's front door on threads of its own, and starts it again
  * each time it ends, and once no answer runs after the keeper said that the session changed. `<control>.end` ends the
  * application, and `<control>.stop` the host once more, removed as it is read. With `<control>.unread` it stops reading

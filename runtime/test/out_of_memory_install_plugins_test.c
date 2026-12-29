@@ -15,7 +15,7 @@
 #include "spisor/json_allocation.h"
 #include "timestamp_text.h"
 
-#define CLAUDE "claude-loader"
+#define QUILL "quill-loader"
 
 /**
  * @implNote A repeat is a second install, so only every REPEAT_EVERY-th OUT_OF_MEMORY answer is repeated, while an OK
@@ -33,9 +33,9 @@ static kept_tree world = {NULL, 0};
 
 static void place_binary(const install_base *base) {
 #if defined(_WIN32)
-    write_in(base->path, "claude-binary.cmd", "@echo off\r\n");
+    write_in(base->path, "quill-binary.cmd", "@echo off\r\n");
 #else
-    char *path = runtime_joined(base->path, "claude-binary");
+    char *path = runtime_joined(base->path, "quill-binary");
     write_file(path, "#!/bin/sh\n");
     CHECK(chmod(path, 0755) == 0);
     spisor_memory_release(path);
@@ -60,10 +60,10 @@ static void prepare_world(install_base *base) {
     list_plugin(base, "wanted", "1.0.0", "fixture-one");
     list_plugin(base, "other", "2.0.0", "fixture-two");
     list_language_host(base, "fixture-two", "native", "1.0.0", "{\"entry\": \"program\", \"runtime\": \"native\"}");
-    list_loader(base, CLAUDE, "1.0.0", application_json("claude", "claude-binary", "{}"), "[]", 0, "[]");
+    list_loader(base, QUILL, "1.0.0", application_json("quill", "quill-binary", "{}"), "[]", 0, "[]");
     write_catalog(base);
     place_binary(base);
-    char *home = runtime_joined(base->user, "homes/claude");
+    char *home = runtime_joined(base->user, "homes/quill");
     CHECK(spisor_make_directories(home) == SPISOR_OK);
     spisor_memory_release(home);
     cJSON *report = expect_report(install_with(base, "{\"defaults\": [\"announcer\"]}", NULL), "the ecosystem");
@@ -83,7 +83,7 @@ static spisor_status install_plugins(const install_base *base, const char *const
     argument.cache = base->cache;
     argument.environment = environment;
     argument.environment_count = 2;
-    argument.host = CLAUDE;
+    argument.host = QUILL;
     argument.plugins = plugins;
     argument.plugin_count = 2;
     spisor_status status = install->plugins(install->context, &argument, &answer, &refusal);

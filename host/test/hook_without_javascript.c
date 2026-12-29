@@ -18,7 +18,7 @@
 
 static const char *const ONE_LOADER[] = {"1.0.0", NULL};
 
-/** The command and arguments Claude Code runs at SessionStart, as the entry wrote them. */
+/** The command and arguments Quill runs at SessionStart, as the entry wrote them. */
 typedef struct session_hook {
     char *command;
     const char *arguments[8];
@@ -50,7 +50,7 @@ static void free_session_hook(session_hook *hook) {
     cJSON_Delete(hook->written);
 }
 
-static void install_claude_code_loader(host_world *world) {
+static void install_quill_loader(host_world *world) {
     start_world_at(world, "hook-without-javascript", "session-start");
     install_fake_application(world);
     prepare_user(world);
@@ -87,7 +87,7 @@ static void expect_registered_and_recorded(const host_world *world, const progra
     check_text(text_at(cJSON_GetObjectItemCaseSensitive(references, "run"), LOADER_ID), "1.0.0", label);
     cJSON *registration = registration_in(world, LOADER_ID);
     check_text(text_at(registration, "version"), "1.0.0", label);
-    check_text(text_at(cJSON_GetObjectItemCaseSensitive(registration, "application"), "label"), "Claude Code", label);
+    check_text(text_at(cJSON_GetObjectItemCaseSensitive(registration, "application"), "label"), "Quill", label);
     cJSON_Delete(registration);
     cJSON_Delete(references);
 }
@@ -121,7 +121,7 @@ static int compare_milliseconds(const void *left, const void *right) {
  */
 static void a_session_start_with_no_javascript_on_path_registers_records_and_finishes_within_its_budget(void) {
     host_world world;
-    install_claude_code_loader(&world);
+    install_quill_loader(&world);
     session_hook hook;
     read_session_hook(&world, &hook);
     char *boot = runtime_boot_stub_path(world.base.cache);
@@ -191,7 +191,7 @@ static void run_with_trap(host_world *world, const session_hook *hook, const cha
 /** With node and bun put back first on the PATH, the hook starts neither. */
 static void a_session_start_starts_no_node_or_bun_even_when_one_is_on_path(void) {
     host_world world;
-    install_claude_code_loader(&world);
+    install_quill_loader(&world);
     session_hook hook;
     read_session_hook(&world, &hook);
     char *trap = javascript_trap_folder(&world);

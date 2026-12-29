@@ -55,9 +55,9 @@ static void it_writes_what_a_host_runs_and_what_it_scheduled_for_its_next_start_
     cJSON *next = parsed("{\"a\":\"2.0.0\"}");
     runtime_host_references references = {run, next, NULL, NULL};
     char *problem = NULL;
-    CHECK(runtime_record_host_references(state, "claude-code", &references, &problem) == 1);
+    CHECK(runtime_record_host_references(state, "quill", &references, &problem) == 1);
     spisor_memory_release(problem);
-    expect_text_in(state, "bundles/claude-code.json",
+    expect_text_in(state, "bundles/quill.json",
                    "{\n  \"run\": {\n    \"a\": \"1.0.0\"\n  },\n  \"next\": {\n    \"a\": \"2.0.0\"\n  }\n}\n", "own file");
     cJSON_Delete(run);
     cJSON_Delete(next);
@@ -66,17 +66,17 @@ static void it_writes_what_a_host_runs_and_what_it_scheduled_for_its_next_start_
 
 static void it_replaces_what_the_same_host_recorded_before(void) {
     start_base("references-replace");
-    record_references("claude-code", "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
+    record_references("quill", "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
     cJSON *run = parsed("{\"a\":\"2.0.0\"}");
     cJSON *next = cJSON_CreateObject();
     cJSON *rollback = cJSON_CreateObject();
     runtime_host_references references = {run, next, rollback, NULL};
     char *problem = NULL;
-    CHECK(runtime_record_host_references(state, "claude-code", &references, &problem) == 1);
+    CHECK(runtime_record_host_references(state, "quill", &references, &problem) == 1);
     spisor_memory_release(problem);
-    expect_references("claude-code", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{}}", "replaced, an empty rollback left out");
+    expect_references("quill", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{}}", "replaced, an empty rollback left out");
     cJSON *refusal = NULL;
-    runtime_host_references read = runtime_read_host_references(state, "claude-code", &refusal);
+    runtime_host_references read = runtime_read_host_references(state, "quill", &refusal);
     expect_json(read.run, "{\"a\":\"2.0.0\"}", "read back run");
     runtime_free_host_references(&read);
     cJSON_Delete(run);
