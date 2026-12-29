@@ -137,7 +137,7 @@ static void a_fault_names_the_place_inside_the_value(void) {
     expect_fault("{\"fields\": {\"a\": \"text\"}}", "\"a\"", "", "a record", "text", "text for fields");
     expect_fault("{\"fields\": {\"a\": {\"list\": \"text\"}}, \"required\": [\"a\"]}", "{}", "a", "a list",
                  "nothing", "a required field absent");
-    expect_fault(SPISOR_MODEL_MAP_SHAPE, "{\"opus\": [{\"provider\": \"p\", \"model\": 7}]}", "opus[0].model",
+    expect_fault(SPISOR_MODEL_MAP_SHAPE, "{\"prime\": [{\"provider\": \"p\", \"model\": 7}]}", "prime[0].model",
                  "non-empty text", "a number", "the model map's model");
 }
 
