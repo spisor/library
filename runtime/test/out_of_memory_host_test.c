@@ -290,7 +290,7 @@ static void put_status(const char *call, weivel_status status) {
 }
 
 /**
- * Prints the loader's ready record, so an allocation failure that `started` turned into another environment or a
+ * Prints the loader's ready record, so an allocation failure that `started` turned into another front door or a
  * refusal of its own, rather than answering OUT_OF_MEMORY, differs from the clean run.
  */
 static void put_ready_record(void) {
@@ -300,10 +300,10 @@ static void put_ready_record(void) {
                               : (char *)spisor_read_file_reporting(path, &length,
                                                                    &(spisor_read_outcome){SPISOR_READ_FAILED});
     cJSON *record = text == NULL ? NULL : json_of((const uint8_t *)text, length);
-    char *environment = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(record, "environment"));
-    put(environment == NULL ? "no environment" : environment);
+    char *front_door = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(record, "frontDoor"));
+    put(front_door == NULL ? "no front door" : front_door);
     put(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "refused")));
-    cJSON_free(environment);
+    cJSON_free(front_door);
     cJSON_Delete(record);
     spisor_memory_release(text);
     spisor_memory_release(path);
@@ -662,10 +662,10 @@ static void every_failure_of_one_layer(failure_part part) {
         {"a serve run's tick no holder keeps", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 0, 0, NULL, NULL, NULL},
         {"a serve run's refused plugin", serve, 2, WEIVEL_STANDARD_HOST_REFUSED, 0, 0, NULL, NULL, NULL},
         {"an action run's started and finished", with_result, 7, WEIVEL_STANDARD_HOST_ACTIVATED, 0, 0, NULL, NULL, NULL},
-        {"a front door's environment", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, LISTENING_MANIFEST,
+        {"a front door on the port of its setting", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, LISTENING_MANIFEST,
          SERVED_BY_A, address},
-        {"a front door on a port the system picks", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, ANY_PORT_MANIFEST,
-         SERVED_BY_A, NULL}};
+        {"a refused front door on a port the system picks", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0,
+         ANY_PORT_MANIFEST, SERVED_BY_A, "declares no fixed port it listens on"}};
     start_host_world("out-of-memory-host");
     snprintf(result_path, sizeof result_path, "%s/results/7-1.json", state);
     snprintf(port_setting, sizeof port_setting, "{\"proxy\": {\"port\": %d}}", port);
