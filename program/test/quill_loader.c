@@ -14,6 +14,7 @@
 #include "cli/refusal.h"
 #include "program/cache_files.h"
 #include "program/environment.h"
+#include "program/layers.h"
 #include "program/page_table.h"
 #include "program/pages.h"
 #include "program/program.h"
@@ -33,7 +34,8 @@
  * @file
  * quill-loader <word>: `register` as an install starts it; `open` registers what is left, says so in the signals folder
  * and stays until it is released there; `show` shows its pages and prints what came of them; `pages` prints whether something draws; `plugins` prints the page of its
- * plugins; `action` runs one of a plugin's; `layers` asks how its layers start; `files` prints where the files lie an entry
+ * plugins; `action` runs one of a plugin's; `layers` asks how its layers start; `session` opens them, prints how they stand and what a launch
+ * inside it has of the user's, and stays until it is released; `files` prints where the files lie an entry
  * may name; `signals` prints who takes a signal its own thread holds back. Files in the signals folder tell it what has
  * become of Quill, and where to wait or end.
  */
@@ -230,6 +232,72 @@ static int show_layers(spisor_program *program) {
     spisor_memory_release(variables);
     spisor_program_close(program);
     return status == SPISOR_OK ? 0 : 1;
+}
+
+static spisor_status hear(void *context, const char *line, const char *fix, uint32_t is_passing) {
+    (is_passing ? spisor_program_say_passing : spisor_program_say)(context, line, fix);
+    return SPISOR_OK;
+}
+
+static spisor_status end_when_signalled(void *context, uint32_t wait) {
+    (void)context;
+    (void)wait;
+    return is_signalled("session.stop") ? SPISOR_REFUSED : SPISOR_OK;
+}
+
+static void print_plugins(spisor_program_layers *layers) {
+    runtime_layers_look_answer looked;
+    if (spisor_program_layers_look(layers, &looked)) {
+        for (size_t index = 0; index < looked.plugin_count; index++) {
+            const char *stands = looked.plugins[index].standing == RUNTIME_LAYERS_SERVES ? "serves" : "is away";
+            printf("%s %s\n", looked.plugins[index].id, stands);
+        }
+    }
+    spisor_program_layers_release_look(layers, &looked);
+}
+
+/** Changes QUILL_INK for its application and prints what a launch inside that finds the user had; 0 with *refusal set. */
+static int print_users(spisor_program *program, const spisor_program_layers_launch *launch, cJSON **refusal) {
+    cJSON *given = cJSON_Duplicate(launch->environment, 1);
+    spisor_program_layers_launch inner = {launch->loader, launch->command, given, 0};
+    spisor_program_users_environment users = {NULL, NULL, 0};
+    int is_found = given != NULL && spisor_program_set_variable(given, "QUILL_INK", "of the session") &&
+                   spisor_program_add_launch_note(program, launch, given, launch->environment, NULL, refusal) &&
+                   spisor_program_find_users_environment(program, &inner, &users, refusal);
+    if (is_found) {
+        printf("inside %s, the user's %s\n", spisor_program_variable(given, "QUILL_INK"),
+               spisor_program_variable(users.variables, "QUILL_INK"));
+    }
+    spisor_program_free_users_environment(&users);
+    cJSON_Delete(given);
+    return is_found;
+}
+
+static int hold_session(spisor_program *program) {
+    runtime_layers_caller caller = {sizeof caller, program, hear, end_when_signalled};
+    spisor_program_layers_launch launch = {own_id, "quill", spisor_program_environment(program), 0};
+    spisor_program_layers *layers = NULL;
+    cJSON *refusal = NULL;
+    spisor_program_layers_outcome outcome = spisor_program_layers_open(program, &launch, &caller, &layers, &refusal);
+    if (outcome == SPISOR_PROGRAM_LAYERS_FAILED) {
+        return refuse(program, refusal);
+    }
+    if (outcome == SPISOR_PROGRAM_LAYERS_STOPPED) {
+        puts("stopped");
+    } else {
+        const char *address = spisor_program_layers_door(layers)->address;
+        printf("front door %s\n", address == NULL ? "without an address" : address);
+        print_plugins(layers);
+        if (!print_users(program, &launch, &refusal)) {
+            cli_refuse(refusal);
+        }
+        fflush(stdout);
+        give_signal("session.opened");
+        wait_for("session.release");
+        spisor_program_layers_close(layers);
+    }
+    spisor_program_close(program);
+    return OPENED_CODE;
 }
 
 static void print_freed(char *text) {
@@ -446,6 +514,9 @@ static int run(int count, char **arguments) {
     }
     if (count > 1 && strcmp(arguments[1], "layers") == 0) {
         return show_layers(program);
+    }
+    if (count > 1 && strcmp(arguments[1], "session") == 0) {
+        return hold_session(program);
     }
     if (count > 1 && strcmp(arguments[1], "files") == 0) {
         return show_files(program);
