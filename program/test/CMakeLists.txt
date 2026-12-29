@@ -33,9 +33,8 @@ set_target_properties(whole_frame_test PROPERTIES SPISOR_TEST_ONLY TRUE)
 spisor_strict_warnings(whole_frame_test)
 add_test(NAME whole_frame_test COMMAND whole_frame_test)
 
-foreach(name environment_test answer_test asker_test running_process_test said_lines_test page_table_test
-        service_refusal_test
-        shown_pages_test)
+foreach(name environment_test answer_test asker_test command_answer_test running_process_test said_lines_test
+        page_table_test service_refusal_test shown_pages_test)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE spisor_program spisor_allocator_counting)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/src
