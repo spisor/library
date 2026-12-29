@@ -35,7 +35,7 @@ extern char **environ;
 #endif
 
 static char *problem_of(const char *executable, const char *reason) {
-    const char *parts[4] = {"the background host could not be started from ", executable, ": ", reason};
+    const char *parts[4] = {"the host could not be started from ", executable, ": ", reason};
     return spisor_joined_text(parts, 4);
 }
 
