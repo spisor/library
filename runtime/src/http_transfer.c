@@ -97,14 +97,12 @@ struct runtime_http_transfer {
     runtime_condition changed;
     runtime_thread thread;
     int thread_started;
-    int thread_joined;
     download_cancel *token;
     runtime_http_cancel *requested_cancel;
     runtime_http_cancel *cancel;
     owned_request owned;
     download_request request;
-    runtime_http_reachable reachable;
-    void *reachable_context;
+    runtime_http_listener listener;
     double started_at;
     int head_arrived;
     int64_t status;
@@ -118,8 +116,6 @@ struct runtime_http_transfer {
     int out_of_memory;
     int cancelled;
     int ended_by_scope;
-    int abandoned;
-    unsigned readers;
 };
 
 static char *copy_text(const char *text) {
@@ -163,20 +159,28 @@ static void free_secret_text(char *text) {
     spisor_memory_release(text);
 }
 
-static void free_owned(owned_request *owned) {
-    spisor_memory_release(owned->url);
-    spisor_memory_release(owned->method);
+/** Frees what may hold a secret: the body, the secret lines and the proxy's password. */
+static void free_owned_secrets(owned_request *owned) {
     if (owned->body != NULL) {
         spisor_overwrite(owned->body, owned->body_length);
     }
     spisor_memory_release(owned->body);
+    free_texts(owned->secret_header_lines, owned->secret_header_line_count, 1);
+    free_secret_text(owned->proxy_password);
+    owned->body = NULL;
+    owned->secret_header_lines = NULL;
+    owned->proxy_password = NULL;
+}
+
+static void free_owned(owned_request *owned) {
+    free_owned_secrets(owned);
+    spisor_memory_release(owned->url);
+    spisor_memory_release(owned->method);
     spisor_memory_release(owned->content_type);
     free_texts(owned->header_lines, owned->header_line_count, 0);
-    free_texts(owned->secret_header_lines, owned->secret_header_line_count, 1);
     free_texts(owned->response_header_names, owned->response_header_name_count, 0);
     spisor_memory_release(owned->proxy);
     spisor_memory_release(owned->proxy_user);
-    free_secret_text(owned->proxy_password);
     memset(owned, 0, sizeof *owned);
 }
 
@@ -220,8 +224,7 @@ static int copy_request(const runtime_http_request *request, owned_request *owne
 /** intisy/download's hop check: a redirect is followed only where the transfer's reachable check allows. */
 static int check_hop(void *context, const char *url) {
     runtime_http_transfer *transfer = context;
-    runtime_http_hop said = transfer->reachable == NULL ? RUNTIME_HTTP_HOP_FOLLOWED
-                                                        : transfer->reachable(transfer->reachable_context, url);
+    runtime_http_hop said = transfer->listener.reachable(transfer->listener.context, url);
     if (said == RUNTIME_HTTP_HOP_FOLLOWED) {
         return 1;
     }
@@ -380,7 +383,7 @@ static download_verdict hear_head(void *context, long status, const char *const 
 }
 
 static int is_stopping(const runtime_http_transfer *transfer) {
-    return transfer->cancelled || transfer->abandoned || transfer->expired != LIMIT_NONE;
+    return transfer->cancelled || transfer->expired != LIMIT_NONE;
 }
 
 /**
@@ -489,10 +492,12 @@ static void run_transfer(void *argument) {
     answer.size = (uint32_t)sizeof answer;
     download_fetch_streamed(&transfer->request, &stream, &answer);
     download_answer_release(&answer);
+    free_owned_secrets(&transfer->owned);
     spisor_mutex_lock(&transfer->lock);
     transfer->end.ended = 1;
     runtime_condition_wake_all(&transfer->changed);
     spisor_mutex_unlock(&transfer->lock);
+    transfer->listener.finished(transfer->listener.context);
 }
 
 /** Refuses with `format`, whose one `%s` is the url's origin. */
@@ -682,15 +687,16 @@ static spisor_status start_thread_unless_ended(runtime_http_transfer *transfer, 
     return status;
 }
 
-spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, runtime_http_reachable reachable,
-                                          void *context, spisor_refusal *refusal) {
+spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, const runtime_http_listener *listener,
+                                          int *started, spisor_refusal *refusal) {
     spisor_status status = serve_with(transfer->requested_cancel, transfer, refusal);
+    *started = 0;
     if (status != SPISOR_OK) {
         return status;
     }
-    transfer->reachable = reachable;
-    transfer->reachable_context = context;
+    transfer->listener = *listener;
     status = start_thread_unless_ended(transfer, refusal);
+    *started = status == SPISOR_OK;
     if (status != SPISOR_OK) {
         return status;
     }
@@ -744,7 +750,6 @@ spisor_status runtime_http_transfer_read(runtime_http_transfer *transfer, uint8_
     *bytes = NULL;
     *length = 0;
     spisor_mutex_lock(&transfer->lock);
-    transfer->readers++;
     for (;;) {
         if (transfer->cancelled || transfer->expired != LIMIT_NONE) {
             status = refuse_ended(transfer, refusal);
@@ -760,8 +765,6 @@ spisor_status runtime_http_transfer_read(runtime_http_transfer *transfer, uint8_
         }
         runtime_condition_wait(&transfer->changed, &transfer->lock);
     }
-    transfer->readers--;
-    runtime_condition_wake_all(&transfer->changed);
     spisor_mutex_unlock(&transfer->lock);
     return status;
 }
@@ -804,33 +807,6 @@ void runtime_http_cancel_free(runtime_http_cancel *cancel) {
     spisor_memory_release(cancel);
 }
 
-static void stop_and_wait(runtime_http_transfer *transfer) {
-    spisor_mutex_lock(&transfer->lock);
-    transfer->abandoned = 1;
-    runtime_condition_wake_all(&transfer->changed);
-    spisor_mutex_unlock(&transfer->lock);
-    if (transfer->token != NULL) {
-        download_cancel_stop(transfer->token);
-    }
-    spisor_mutex_lock(&transfer->lock);
-    while (transfer->readers > 0) {
-        runtime_condition_wait(&transfer->changed, &transfer->lock);
-    }
-    spisor_mutex_unlock(&transfer->lock);
-}
-
-/** Joins the transfer's thread once, whichever caller comes first claiming the join under the lock. */
-static void join_once(runtime_http_transfer *transfer) {
-    int joins;
-    spisor_mutex_lock(&transfer->lock);
-    joins = transfer->thread_started && !transfer->thread_joined;
-    transfer->thread_joined = 1;
-    spisor_mutex_unlock(&transfer->lock);
-    if (joins) {
-        runtime_thread_join(&transfer->thread);
-    }
-}
-
 void runtime_http_transfer_end(runtime_http_transfer *transfer) {
     spisor_mutex_lock(&transfer->lock);
     transfer->ended_by_scope = 1;
@@ -840,17 +816,19 @@ void runtime_http_transfer_end(runtime_http_transfer *transfer) {
     download_cancel_stop(transfer->token);
 }
 
-void runtime_http_transfer_wait(runtime_http_transfer *transfer) {
-    join_once(transfer);
+void runtime_http_transfer_let_go(runtime_http_transfer *transfer) {
+    stop_serving(transfer);
+    cancel_transfer(transfer);
+}
+
+void runtime_http_transfer_join(runtime_http_transfer *transfer) {
+    runtime_thread_join(&transfer->thread);
 }
 
 void runtime_http_transfer_free(runtime_http_transfer *transfer) {
     if (transfer == NULL) {
         return;
     }
-    stop_serving(transfer);
-    stop_and_wait(transfer);
-    join_once(transfer);
     free_values(transfer);
     spisor_memory_release(transfer->headers);
     free_sent(&transfer->sent);

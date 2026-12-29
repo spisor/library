@@ -35,4 +35,12 @@ void runtime_scope_test_route_every_url(int routed);
 /** Whether the held call has left its scope. */
 int runtime_scope_test_held_call_left(void);
 
+/**
+ * Holds every http transfer from now on where it is over and its thread about to say so, until they are let go, so a
+ * test sees what does not wait for one.
+ */
+void runtime_scope_test_hold_ending_transfers(void);
+
+void runtime_scope_test_let_ending_transfers_go(void);
+
 #endif

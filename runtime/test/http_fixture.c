@@ -46,7 +46,8 @@ typedef int fixture_socket;
 typedef enum fixture_hold {
     HOLD_NOTHING,
     HOLD_HEAD,
-    HOLD_BODY
+    HOLD_BODY,
+    HOLD_BODY_AND_SERVE_ON
 } fixture_hold;
 
 struct http_fixture {
@@ -62,6 +63,8 @@ struct http_fixture {
     int stopping;
     char log[LOG_LIMIT];
     size_t log_length;
+    fixture_socket silent[HTTP_FIXTURE_SILENT_CONNECTIONS];
+    size_t silent_count;
 #if defined(_WIN32)
     HANDLE thread;
 #else
@@ -216,6 +219,9 @@ static void answer_route(http_fixture *fixture, fixture_socket connection, const
         hold_until_stopped(fixture);
         return;
     }
+    if (fixture->hold == HOLD_BODY_AND_SERVE_ON) {
+        return;
+    }
     send_all(connection, route->body == NULL ? "" : route->body, route->body_length);
 }
 
@@ -321,6 +327,23 @@ static void serve_connection(http_fixture *fixture, fixture_socket connection) {
     }
 }
 
+static void close_connection(fixture_socket connection) {
+#if defined(_WIN32)
+    shutdown(connection, SD_SEND);
+#else
+    shutdown(connection, SHUT_WR);
+#endif
+    close_socket(connection);
+}
+
+static int keep_silent(http_fixture *fixture, fixture_socket connection) {
+    if (fixture->hold != HOLD_BODY_AND_SERVE_ON || fixture->silent_count == HTTP_FIXTURE_SILENT_CONNECTIONS) {
+        return 0;
+    }
+    fixture->silent[fixture->silent_count++] = connection;
+    return 1;
+}
+
 static void serve(http_fixture *fixture) {
     while (!is_stopping(fixture)) {
         fixture_socket connection = accept(fixture->listener, NULL, NULL);
@@ -330,12 +353,12 @@ static void serve(http_fixture *fixture) {
         if (!is_stopping(fixture)) {
             serve_connection(fixture, connection);
         }
-#if defined(_WIN32)
-        shutdown(connection, SD_SEND);
-#else
-        shutdown(connection, SHUT_WR);
-#endif
-        close_socket(connection);
+        if (!keep_silent(fixture, connection)) {
+            close_connection(connection);
+        }
+    }
+    for (size_t index = 0; index < fixture->silent_count; index++) {
+        close_connection(fixture->silent[index]);
     }
 }
 
@@ -422,6 +445,10 @@ http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t c
 
 http_fixture *http_fixture_start_holding_body(const http_route *routes, size_t count) {
     return start(routes, count, 0, HOLD_BODY, 0);
+}
+
+http_fixture *http_fixture_start_silent(const http_route *routes, size_t count) {
+    return start(routes, count, 0, HOLD_BODY_AND_SERVE_ON, 0);
 }
 
 http_fixture *http_fixture_start_proxy(void) {
