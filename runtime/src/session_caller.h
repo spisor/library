@@ -17,8 +17,9 @@ typedef enum runtime_wait { RUNTIME_WAIT_OPENING, RUNTIME_WAIT_LEAVING } runtime
 /**
  * say gets each entry the user is to read, a line and what they can do about it, NULL for nothing, neither with a line
  * end or anything a terminal acts on, and whether it is over once it was read, as that a wait goes on; asks_to_stop is
- * whether such a wait is to be given up now, asked by each at least every 100 ms, and only reads. Both are called on
- * the thread that opens or closes the session and on that of its watch.
+ * whether such a wait is to be given up now, asked by each at least every 100 ms, but while runtime_end_looked_at waits
+ * for a killed layer to be gone, and only reads. Both are called on the thread that opens or closes the session and on
+ * that of its watch.
  */
 typedef struct runtime_caller {
     void *context;
