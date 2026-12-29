@@ -116,8 +116,9 @@ static cJSON *refuse_leftover(const removal *request, const char *what) {
  */
 static cJSON *forget_into(const removal *request, cJSON *answer, cJSON **refusal) {
     cJSON *flag = cJSON_CreateFalse();
-    int forgotten = flag == NULL ? -1 : runtime_registry_forget_locked(request->state, request->cache, request->id,
-                                                                       refusal);
+    int forgotten = flag == NULL ? -1
+                                 : runtime_registry_forget_reversed_locked(request->state, request->cache, request->id,
+                                                                           refusal);
     if (flag == NULL) {
         *refusal = NULL;
     }

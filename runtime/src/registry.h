@@ -83,8 +83,11 @@ cJSON *runtime_registry_list(const char *state, cJSON **refusal);
  */
 int runtime_registry_forget(const char *state, const char *cache, const char *id, cJSON **refusal);
 
-/** runtime_registry_forget for a caller that already holds runtime_hosts_lock, which is not taken again. */
-int runtime_registry_forget_locked(const char *state, const char *cache, const char *id, cJSON **refusal);
+/**
+ * runtime_registry_forget for a caller that holds runtime_hosts_lock, which is not taken again, and has reversed the
+ * host's changes before: one still there came in since, and the refusal says to remove the host again.
+ */
+int runtime_registry_forget_reversed_locked(const char *state, const char *cache, const char *id, cJSON **refusal);
 
 /**
  * Copies from source, a host.json or a registration, to target what a registration says of its host.json, so that who
