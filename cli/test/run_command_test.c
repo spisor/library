@@ -11,6 +11,9 @@
 #include "spisor/file.h"
 #include "spisor/path.h"
 
+#define WIDE_TEXT(text) L##text
+#define WIDE(text) WIDE_TEXT(text)
+
 /** @file A command in the terminal, also where npm wrote a batch file for it. */
 
 static const char *message_of(const cJSON *refusal) {
@@ -70,6 +73,20 @@ static void what_the_shell_would_not_find_is_refused_as_any_program(void) {
     CHECK(code_or_refusal(SCRATCH_PATH "/script", "plum", "0", "could not be started: Windows error 193") == -1);
 }
 
+/** The shell would say this in its own words, or read a name that ends in a dot as another one. */
+static void a_link_to_nothing_and_a_name_that_ends_in_a_dot_are_refused(void) {
+    static const wchar_t LINK[] = WIDE(SCRATCH_PATH) L"/broken.cmd";
+    CHECK(code_or_refusal(SCRATCH_PATH "/other.cmd.", "plum", "0", "could not be started: Windows error 193") == -1);
+    CHECK(code_or_refusal(SCRATCH_PATH "/other.cmd ", "plum", "0", "could not be started: Windows error 193") == -1);
+    DeleteFileW(LINK);
+    if (!CreateSymbolicLinkW(LINK, L"nowhere.cmd", SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
+        fprintf(stderr, "a broken link is not tried, since Windows makes none here: error %lu\n", GetLastError());
+        return;
+    }
+    CHECK(code_or_refusal(SCRATCH_PATH "/broken.cmd", "plum", "0", "could not be started: Windows error 2") == -1);
+    CHECK(DeleteFileW(LINK));
+}
+
 static void an_argument_that_is_no_utf8_is_refused_by_name(void) {
     CHECK(code_or_refusal(GRAFT_PATH, "\xFF", "0", "one of its arguments is no valid UTF-8") == -1);
     CHECK(code_or_refusal(SCRATCH_PATH "/graft.cmd", "\xFF", "0", "one of its arguments is no valid UTF-8") == -1);
@@ -82,6 +99,7 @@ int main(void) {
 #if defined(_WIN32)
     what_npm_wrote_is_started_without_the_shell();
     what_the_shell_would_not_find_is_refused_as_any_program();
+    a_link_to_nothing_and_a_name_that_ends_in_a_dot_are_refused();
     an_argument_that_is_no_utf8_is_refused_by_name();
 #endif
     return check_summary("cli_run_command_test");
