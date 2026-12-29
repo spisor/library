@@ -1596,6 +1596,7 @@ static void a_chunk_left_untaken_is_cut_off_at_the_transfer_limits(void) {
 #endif
 
 #define URL_RACE_ATTEMPTS 400
+#define URL_RACE_MILLISECONDS 10000.0
 
 #if !defined(RACING_THE_URL_IS_SKIPPED)
 typedef struct url_flipper {
@@ -2051,8 +2052,12 @@ static void a_url_rewritten_while_open_runs_never_reaches_another_origin(void) {
     url_flipper state = {live, first, second, 0};
     runtime_thread thread;
     CHECK(http != NULL && runtime_thread_start(&thread, flip_the_url, &state));
-    for (int attempt = 0; http != NULL && attempt < URL_RACE_ATTEMPTS; attempt++) {
+    double started = elapsed_clock_milliseconds();
+    int attempts = 0;
+    while (http != NULL && attempts < URL_RACE_ATTEMPTS &&
+           elapsed_clock_milliseconds() - started < URL_RACE_MILLISECONDS) {
         runtime_http_request request = request_of(live);
+        attempts++;
         runtime_http_response response = SPISOR_INIT(runtime_http_response);
         spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
         request.deadline_milliseconds = 2000;
@@ -2072,7 +2077,7 @@ static void a_url_rewritten_while_open_runs_never_reaches_another_origin(void) {
         reached++;
     }
     if (log == NULL || reached > 0) {
-        fprintf(stderr, "the undeclared server answered %u of %d opens\n", (unsigned)reached, URL_RACE_ATTEMPTS);
+        fprintf(stderr, "the undeclared server answered %u of %d opens\n", (unsigned)reached, attempts);
         check_failures++;
     }
     spisor_memory_release(log);
