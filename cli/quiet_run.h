@@ -52,7 +52,7 @@ typedef struct cli_quiet_answer {
 /**
  * Runs run and waits for it: 1 with answer filled, whatever its exit code, 128 plus the signal's number when a signal
  * ended it. 0 with nothing to free and *refusal set when it could not be started, took too long or was stopped, or with
- * *refusal NULL when memory ran out.
+ * *refusal NULL when memory ran out. On Windows an argument that is no valid UTF-8 is refused and not repeated.
  *
  * It has no window, and its standard input is at its end from the start. The timeout and the stop end every program it
  * started too, and so does the end of this process. What it leaves behind when it ends by itself goes on, as a service
