@@ -20,8 +20,8 @@ cli_quiet_stop *cli_open_quiet_stop(void);
 void cli_request_quiet_stop(cli_quiet_stop *stop);
 
 /**
- * Has the run it was given to answer at once that nobody waits for it, while the program goes on with every one it
- * started, also after this process: for one that may just be starting what others use. What it still writes is lost.
+ * Has the run it was given to, one that `may_be_left`, answer at once that nobody waits for it, while the program goes on
+ * with every one it started, also after this process: for one that may just be starting what others use.
  */
 void cli_leave_quiet_run(cli_quiet_stop *stop);
 
@@ -32,6 +32,10 @@ void cli_free_quiet_stop(cli_quiet_stop *stop);
  * The program at the absolute path `executable` with `arguments`, an array of strings or NULL, under `environment`, an
  * object of strings, and in `directory`, each NULL for this process's own. It is stopped after `timeout_milliseconds`, 0
  * for never. At most `most_bytes` of its standard output are kept. `stop` may be NULL.
+ *
+ * One that `may_be_left` writes to files without a name in the system's temporary folder, so that it can go on writing
+ * once nobody reads it. They are gone once no process holds them, and grow until then with all that is written: it is not
+ * for a program that leaves a service which writes to the streams it was given.
  */
 typedef struct cli_quiet_run {
     const char *executable;
@@ -41,6 +45,7 @@ typedef struct cli_quiet_run {
     unsigned timeout_milliseconds;
     size_t most_bytes;
     cli_quiet_stop *stop;
+    int may_be_left;
 } cli_quiet_run;
 
 /**

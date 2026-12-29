@@ -1848,7 +1848,7 @@ name, is linked from its every object without `runtime`, so what needs more does
 
 On quiet runs stands the asker of a page (`program/asker.h`), which needs `runtime`'s threads: a command of an application
 is asked while the page stands, its answer comes with its time, the one before is kept as what it is, and a page that is
-left ends the question but never a change. What the command said is read by `program/command_answer.h`: its JSON, or why
+left ends the question, but never a change nor a command that may be starting what others use, which goes on by itself. What the command said is read by `program/command_answer.h`: its JSON, or why
 there is none.
 
 Below both is one silent run, `src/quiet_process.h`, which `runtime` uses for `tar`, a runtime's `--version`, an action's

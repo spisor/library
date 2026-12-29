@@ -104,25 +104,33 @@ static void has_a_standard_input_that_is_at_its_end(void) {
     finish(&run, &answer);
 }
 
-static void cuts_what_is_too_long_and_says_so(void) {
+static void cuts_what_is_too_long_of(int may_be_left) {
     cli_quiet_run run = run_of((const char *const[]){"flood", "200000", NULL});
+    run.may_be_left = may_be_left;
     cli_quiet_answer answer = answer_of(&run);
     CHECK(answer.output != NULL && strlen(answer.output) == MOST_BYTES && answer.is_output_cut);
     CHECK(answer.errors != NULL && strlen(answer.errors) == CLI_QUIET_ERRORS_BYTES && answer.is_errors_cut);
     finish(&run, &answer);
 
     run = run_of((const char *const[]){"flood", "4096", NULL});
+    run.may_be_left = may_be_left;
     run.most_bytes = 4096;
     answer = answer_of(&run);
     CHECK(answer.output != NULL && strlen(answer.output) == 4096 && !answer.is_output_cut && !answer.is_errors_cut);
     finish(&run, &answer);
 
     run = run_of((const char *const[]){"say", "\xC3\xA9\xC3\xA9", "", "0", NULL});
+    run.may_be_left = may_be_left;
     run.most_bytes = 3;
     answer = answer_of(&run);
     check_text(answer.output, "\xC3\xA9", "whole characters");
     CHECK(answer.is_output_cut);
     finish(&run, &answer);
+}
+
+static void cuts_what_is_too_long_and_says_so(void) {
+    cuts_what_is_too_long_of(0);
+    cuts_what_is_too_long_of(1);
 }
 
 static void runs_in_the_folder_it_is_given(void) {
