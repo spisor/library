@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "abandoned_writes.h"
 #include "change_kinds.h"
 #include "directory_listing.h"
 #include "directory_tree.h"
