@@ -10,7 +10,6 @@
 #include "program/service_refusal.h"
 #include "spisor/allocation.h"
 
-#define SERVICE "layers.0"
 #define SERVICE_REVISION 1
 #define NOTE_VARIABLE "SPISOR_LAUNCH"
 
@@ -22,7 +21,7 @@ struct spisor_program_layers {
 
 static const runtime_layers_definition *find_service(spisor_program *program, cJSON **refusal) {
     *refusal = NULL;
-    return spisor_program_service(program, SERVICE, SERVICE_REVISION, refusal);
+    return spisor_program_service(program, "layers.0", SERVICE_REVISION, refusal);
 }
 
 /** Why service declined with status, NULL for OK; it releases why. */
