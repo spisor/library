@@ -8,6 +8,7 @@
 #include "active_versions.h"
 #include "refusal_json.h"
 #include "config.h"
+#include "registered_host.h"
 #include "registry.h"
 #include "runtime/cache.h"
 
@@ -83,7 +84,7 @@ static cJSON *not_enabled(const cJSON *doubt, const char *portable, const char *
 }
 
 int runtime_check_required_plugins(const char *cache, const char *portable, const char *loader_id,
-                                   const char *loader_home, const cJSON *standard, cJSON **refusal) {
+                                   const char *loader_home, const cJSON *registration, cJSON **refusal) {
     runtime_settings_doubt doubt;
     cJSON *settings = runtime_ecosystem_settings_or_doubt(loader_home, portable, &doubt);
     if (settings == NULL) {
@@ -91,27 +92,28 @@ int runtime_check_required_plugins(const char *cache, const char *portable, cons
         return 0;
     }
     int fine = runtime_check_required_plugins_by(settings, doubt.refusal, cache, portable, loader_id, loader_home,
-                                                 standard, refusal);
+                                                 registration, refusal);
     cJSON_Delete(settings);
     cJSON_Delete(doubt.refusal);
     return fine;
 }
 
 int runtime_check_required_plugins_by(const cJSON *settings, const cJSON *doubt, const char *cache, const char *portable,
-                                      const char *loader_id, const char *loader_home, const cJSON *standard,
+                                      const char *loader_id, const char *loader_home, const cJSON *registration,
                                       cJSON **refusal) {
-    const cJSON *required = cJSON_GetObjectItemCaseSensitive(standard, "plugins");
     cJSON *bundles = runtime_active_versions(cache, settings, NULL);
     int fine = bundles != NULL;
-    for (const cJSON *id = fine && required != NULL ? required->child : NULL; fine && id != NULL; id = id->next) {
-        plugin_presence presence = presence_of(cache, bundles, id->valuestring);
+    const char *id = runtime_required_plugin(registration, 0);
+    for (int index = 1; fine && id != NULL; index++) {
+        plugin_presence presence = presence_of(cache, bundles, id);
         if (presence != PLUGIN_PRESENT) {
-            *refusal = presence == PLUGIN_ABSENT ? not_installed(id->valuestring, loader_id) : NULL;
+            *refusal = presence == PLUGIN_ABSENT ? not_installed(id, loader_id) : NULL;
             fine = 0;
-        } else if (!runtime_plugin_enabled(settings, id->valuestring)) {
-            *refusal = not_enabled(doubt, portable, id->valuestring, loader_id, loader_home);
+        } else if (!runtime_plugin_enabled(settings, id)) {
+            *refusal = not_enabled(doubt, portable, id, loader_id, loader_home);
             fine = 0;
         }
+        id = runtime_required_plugin(registration, index);
     }
     cJSON_Delete(bundles);
     return fine;
@@ -128,13 +130,14 @@ static cJSON *not_planned(const char *id, const char *loader_id) {
     return refusal;
 }
 
-int runtime_check_planned_plugins(const cJSON *plugins, const char *loader_id, const cJSON *standard, cJSON **refusal) {
-    const cJSON *id;
-    cJSON_ArrayForEach(id, cJSON_GetObjectItemCaseSensitive(standard, "plugins")) {
-        if (cJSON_IsString(id) && cJSON_GetObjectItemCaseSensitive(plugins, id->valuestring) == NULL) {
-            *refusal = not_planned(id->valuestring, loader_id);
+int runtime_check_planned_plugins(const cJSON *plugins, const char *loader_id, const cJSON *registration, cJSON **refusal) {
+    const char *id = runtime_required_plugin(registration, 0);
+    for (int index = 1; id != NULL; index++) {
+        if (cJSON_GetObjectItemCaseSensitive(plugins, id) == NULL) {
+            *refusal = not_planned(id, loader_id);
             return 0;
         }
+        id = runtime_required_plugin(registration, index);
     }
     return 1;
 }

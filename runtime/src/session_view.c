@@ -142,8 +142,8 @@ static int read_settings(const cJSON *run, settings_now *now) {
     if (is_read) {
         cJSON *settings = sure_settings(run, &unread);
         cJSON *own = settings == NULL ? NULL
-                                      : runtime_settings_of_standard(settings, now->layers.standard,
-                                                                     runtime_json_text(member(run, "places"), "cache"));
+                                      : runtime_settings_of_host(settings, now->layers.registration,
+                                                                 runtime_json_text(member(run, "places"), "cache"));
         now->chosen = own == NULL ? NULL : runtime_chosen_plugins(own);
         cJSON_Delete(own);
         cJSON_Delete(settings);

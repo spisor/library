@@ -8,6 +8,7 @@
 #include "catalog_call.h"
 #include "check.h"
 #include "config.h"
+#include "host_facts.h"
 #include "runtime/config.h"
 #include "runtime/places.h"
 #include "runtime/ui.h"
@@ -585,11 +586,27 @@ static void a_loader_whose_first_required_plugin_no_catalog_lists_answers_its_pl
     finish_session_home(&home);
 }
 
+/** Registers LOADER with the label and the required plugins of standard. */
+static void register_facts_of(const session_home *home, const char *standard) {
+    cJSON *read = cJSON_Parse(standard);
+    cJSON *facts = cJSON_CreateObject();
+    cJSON *application = cJSON_GetObjectItemCaseSensitive(read, "application");
+    CHECK(cJSON_AddItemToObject(facts, "label", cJSON_DetachItemFromObjectCaseSensitive(application, "label")) &&
+          cJSON_AddItemToObject(facts, "requires", cJSON_DetachItemFromObjectCaseSensitive(read, "plugins")));
+    char *text = cJSON_PrintUnformatted(facts);
+    register_facts_in(home->places.state, LOADER, text);
+    cJSON_free(text);
+    cJSON_Delete(facts);
+    cJSON_Delete(read);
+}
+
+/** Has LOADER say standard of itself, in the file of its version and in its registration. */
 static void write_standard(const session_home *home, const char *standard) {
     char *path = runtime_joined(home->places.cache, "bundles/" LOADER "/1.0.0/host.json");
     char *directory = runtime_joined(home->places.cache, "bundles/" LOADER "/1.0.0");
     CHECK(spisor_make_directories(directory) == SPISOR_OK);
     write_text(path, standard);
+    register_facts_of(home, standard);
     spisor_memory_release(directory);
     spisor_memory_release(path);
 }

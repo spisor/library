@@ -97,7 +97,7 @@ static int run_held(const host_context *context, const char *loader_id, const lo
     if (!opened) {
         return cli_refuse_printably(refusal);
     }
-    launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, NULL, 1, 0};
+    launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, NULL, NULL, 1, 0};
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
     int code = environment == NULL ? cli_refuse_printably(refusal) : run_application(&session, binary, arguments,
                                                                                       environment);
@@ -119,7 +119,7 @@ static int launch_recorded(const host_context *context, const char *loader_id, i
                                                                              : NULL;
     int required = binary != NULL && runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                                     host_text(loader.registration, "home"),
-                                                                    loader.standard, &refusal);
+                                                                    loader.registration, &refusal);
     cJSON *layers = required ? host_loader_layers(context, &host_command_caller, loader_id, &loader, &refusal) : NULL;
     cJSON *passed = layers == NULL ? NULL : application_arguments(count, arguments);
     int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(context, loader_id, &loader, layers, binary,

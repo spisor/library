@@ -540,7 +540,7 @@ static void staged_items_are_installed_listed_and_hinted_beside_the_layers(void)
     finish_parent();
 }
 
-/** A staged item of kind host is the registered host: its standard is installed, and it is registered at its version. */
+/** A staged item of kind host is the registered host: installed, and registered at its version as what it says it is. */
 static void a_staged_host_item_is_the_registered_host_at_its_version(void) {
     runtime_boot_library libraries[2];
     start_parent("staged-host");
@@ -558,11 +558,7 @@ static void a_staged_host_item_is_the_registered_host_at_its_version(void) {
     cJSON *refusal = NULL;
     cJSON *registration = runtime_usable_registration(variable(&result.answer, "SPISOR_STATE"), HOST, &refusal);
     check_text(text_at(registration, "version"), "4.0.0", "the host registered at the staged item's version");
-    int out_of_memory = 0;
-    cJSON *standard = runtime_loader_standard(cache, HOST, "4.0.0", &out_of_memory);
-    check_text(cJSON_GetStringValue(cJSON_GetArrayItem(value_at(standard, "plugins"), 0)), "a",
-               "the staged standard read at the registered version");
-    cJSON_Delete(standard);
+    check_text(text_at(registration, "frontDoor"), "a", "the front door its host.json names");
     cJSON_Delete(registration);
     cJSON_Delete(refusal);
     cJSON_Delete(catalog);
