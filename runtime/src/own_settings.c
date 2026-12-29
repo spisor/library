@@ -14,6 +14,27 @@
 #include "registry.h"
 #include "spisor/lock.h"
 
+#ifdef SPISOR_INSTALL_TEST_HOOKS
+#include "own_settings_hooks.h"
+
+static void (*before_enabling)(void);
+
+void runtime_own_settings_before_enabling(void (*meanwhile)(void)) {
+    before_enabling = meanwhile;
+}
+
+static void let_a_test_look(void) {
+    void (*meanwhile)(void) = before_enabling;
+    before_enabling = NULL;
+    if (meanwhile != NULL) {
+        meanwhile();
+    }
+}
+#else
+static void let_a_test_look(void) {
+}
+#endif
+
 static int find_places(const char *home, runtime_own_places *places) {
     places->folder = runtime_joined(home, "config");
     places->lock = places->folder == NULL ? NULL : runtime_joined(places->folder, ".settings.lock");
@@ -216,6 +237,7 @@ int runtime_enable_in_held_settings(runtime_held_settings *held, const cJSON *id
     runtime_changes_settling settling = {
         .state = held->settings.state, .host = held->settings.host, .changes = changes, .is_asked_for = 1};
     *refusal = NULL;
+    let_a_test_look();
     int is_enabled = changes != NULL && let_go_of_every_changed(&held->settings, changes) &&
                      runtime_changes_settle_start(&settling, refusal);
     held->is_used = held->is_used || is_enabled || settling.is_left;

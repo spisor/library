@@ -2,7 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#include "config_hooks.h"
+#include "own_settings_hooks.h"
 #include "directory_tree.h"
 #include "fetch_file.h"
 #include "file_times.h"
@@ -1013,13 +1013,23 @@ static void let_the_switch_over_go_on(void) {
     spisor_memory_release(release);
 }
 
+/** Says that the install came this far, then holds it until let_the_switch_over_go_on. */
+static void wait_to_go_on(void) {
+    char *paused = signal_path("paused");
+    char *release = signal_path("release");
+    CHECK(spisor_replace_file(paused, (const uint8_t *)"", 0) == SPISOR_OK);
+    CHECK(wait_until(is_present, release, PATIENCE_MILLISECONDS));
+    spisor_memory_release(release);
+    spisor_memory_release(paused);
+}
+
 /** Says yes to the offered plugin and leaves its page once the install switches over, which waits to be told to go on. */
 static void leave_while_it_switches_over(pages_world *world, const char *label) {
     ask_about_the_offered(world, label);
     char *signals = runtime_joined(scratch, "signals");
     char *paused = signal_path("paused");
     CHECK(spisor_make_directories(signals) == SPISOR_OK);
-    runtime_config_pause_after_read(signals);
+    runtime_own_settings_before_enabling(wait_to_go_on);
     book_choose(&world->book, "yes");
     CHECK(wait_until(is_present, paused, PATIENCE_MILLISECONDS));
     CHECK(is_switching_over(NULL));
