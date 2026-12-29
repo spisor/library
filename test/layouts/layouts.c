@@ -570,6 +570,12 @@ static void print_registry_layouts(void) {
     FIELD(runtime_registration, provenance);
     FIELD(runtime_registration, requires_command);
     FIELD(runtime_registration, start);
+    FIELD(runtime_registration, label);
+    FIELD(runtime_registration, closing);
+    FIELD(runtime_registration, front_door);
+    FIELD(runtime_registration, requires);
+    FIELD(runtime_registration, requires_count);
+    FIELD(runtime_registration, serves_inside);
     SIZE(runtime_registration);
     FIELD(runtime_registry_register_argument, size);
     FIELD(runtime_registry_register_argument, state);

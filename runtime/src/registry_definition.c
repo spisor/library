@@ -8,6 +8,7 @@
 #include "json_service.h"
 #include "spisor/json_value.h"
 #include "paths.h"
+#include "registered_host.h"
 #include "registry.h"
 #include "json_members.h"
 
@@ -100,6 +101,9 @@ static spisor_status registration_json(const runtime_registration *registration,
     if (status == SPISOR_OK) {
         status = add_start(*json, registration->start);
     }
+    if (status == SPISOR_OK && !runtime_add_host_facts(*json, registration)) {
+        status = SPISOR_OUT_OF_MEMORY;
+    }
     if (status != SPISOR_OK) {
         cJSON_Delete(*json);
         *json = NULL;
@@ -151,6 +155,9 @@ static spisor_status fill_registration(void **storage, const cJSON *json, const 
     }
     if (status == SPISOR_OK) {
         status = fill_start(storage, cJSON_GetObjectItemCaseSensitive(json, "start"), &registration->start);
+    }
+    if (status == SPISOR_OK && !runtime_fill_host_facts(storage, json, registration)) {
+        status = SPISOR_OUT_OF_MEMORY;
     }
     *out = status == SPISOR_OK ? registration : NULL;
     return status;

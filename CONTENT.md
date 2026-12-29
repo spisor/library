@@ -1068,11 +1068,16 @@ host's own files live in `<state>/hosts/<id>/` and `<cache>/hosts/<id>/`. A host
 segment, trimmed as it is, else the call is refused.
 
 A registration is `{ id, kind: "host", version, home, application?, provenance, requiresCommand,
-start?, commands, changes }`, `home` being an absolute path, without which `register_host` and
-`hosts.register_host` refuse it, and `start` being `{ runtime, entry }`: the language runtime the host needs
+start?, label?, closing?, frontDoor?, requires?, servesInside?, commands, changes }`, `home` being an absolute path,
+without which `register_host` and `hosts.register_host` refuse it, and `start` being `{ runtime, entry }`: the language runtime the host needs
 (`javascript`, `jvm` or `native`) and its entry, a relative path inside its installed bundle, which is
-what an action of a host that runs its plugins itself is started through. `register_host` replaces `version`, `home`,
-`application`, `provenance`, `requiresCommand` and `start` and keeps the stored `commands` and
+what an action of a host that runs its plugins itself is started through. The five after it are what the host's own
+`host.json` says for others to read: `label`, what its application is called; `closing`, the sentence that asks the user
+to close what keeps an install waiting; `frontDoor`, the plugin its application talks to; `requires`, the plugins it cannot
+run without beside that; and `servesInside`, true when the front door runs in a process of the application. A host with a
+`frontDoor` or a `requires`, even an empty one, runs a session of plugins. For a loader that is only a `host.json` with a
+standard, install fills them from its `application` and its `plugins`, the first being the front door. `register_host`
+replaces `version`, `home`, `application`, `provenance`, `requiresCommand`, `start` and these five and keeps the stored `commands` and
 `changes`, which the services that record them own, so a host may call it on every start.
 `hosts.register_host` is what a host calls on every start: it keeps the provenance its first start
 recorded, decided under the registry lock, then requests its commands. `get` answers the registration, or NONE for an unknown

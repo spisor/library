@@ -13,6 +13,7 @@
 #include "install_ecosystem.h"
 #include "install_methods.h"
 #include "install_support.h"
+#include "registered_host.h"
 #include "registry.h"
 #include "registry_call.h"
 
@@ -276,12 +277,27 @@ static void installs_and_enables_each_plugin_a_loader_requires_in_the_loader_s_h
                 "the loader references its plugin and itself");
     cJSON_Delete(references);
     cJSON *registration = registration_of(&base, LOADER_ID);
-    CHECK(registration != NULL);
+    check_text(runtime_json_text(registration, "label"), "claude", "the registered label");
+    check_text(runtime_json_text(registration, "frontDoor"), "plugin-stub", "the registered front door");
+    expect_json(cJSON_GetObjectItemCaseSensitive(registration, "requires"), "[]", "what it requires beside the front door");
     cJSON_Delete(registration);
     cJSON_Delete(settings);
     cJSON_Delete(report);
     spisor_memory_release(bin);
     finish_install_base(&base);
+}
+
+/** Its layers read the same members of either kind of loader, so nothing after the registration tells the two apart. */
+static void a_loader_with_a_standard_is_registered_as_a_native_host_says_it(void) {
+    cJSON *identity = cJSON_CreateObject();
+    cJSON *standard = parsed("{\"plugins\": [\"quill\", \"nib\"], \"application\": {\"label\": \"Acme\", "
+                             "\"entry\": {\"runsInProcess\": true}}}");
+    CHECK(runtime_add_standard_facts(identity, standard));
+    expect_json(identity,
+                "{\"label\": \"Acme\", \"frontDoor\": \"quill\", \"requires\": [\"nib\"], \"servesInside\": true}",
+                "what a standard says of its loader");
+    cJSON_Delete(standard);
+    cJSON_Delete(identity);
 }
 
 static void set_loader_setting(const install_base *base, const char *content) {
@@ -794,6 +810,7 @@ int main(void) {
     registers_one_loader_per_installed_or_detected_application_with_its_own_home();
     records_the_registered_version_of_each_loader_keeping_what_it_scheduled();
     installs_and_enables_each_plugin_a_loader_requires_in_the_loader_s_home();
+    a_loader_with_a_standard_is_registered_as_a_native_host_says_it();
     refuses_a_loader_whose_required_plugin_no_catalog_lists_without_a_row_for_the_plugin();
     leaves_a_required_plugin_the_user_disabled_disabled_and_reports_it();
     names_the_portable_settings_file_when_the_portable_layer_disables_a_required_plugin();
