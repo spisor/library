@@ -15,6 +15,7 @@
 #include "fake_forge.h"
 #include "install_call.h"
 #include "paths.h"
+#include "proxy_environment.h"
 #include "service_scratch.h"
 #include "sha256_file.h"
 #include "hooks.h"
@@ -867,20 +868,8 @@ static void run_against_the_forge(void) {
     refuses_a_local_id_and_a_missing_argument();
 }
 
-#if !defined(_WIN32)
-static void clear_proxy_environment(void) {
-    const char *names[] = {"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy",
-                           "ALL_PROXY",  "no_proxy",   "NO_PROXY"};
-    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
-        unsetenv(names[index]);
-    }
-}
-#endif
-
 int main(void) {
-#if !defined(_WIN32)
     clear_proxy_environment();
-#endif
     download_allow_plain_http(1);
     fake_forge_install();
     prepare_releases();
