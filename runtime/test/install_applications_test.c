@@ -276,7 +276,7 @@ static void installs_and_enables_each_plugin_a_loader_requires_in_the_loader_s_h
     expect_json(cJSON_GetObjectItemCaseSensitive(references, "run"), "{\"plugin-stub\":\"1.0.0\",\"" LOADER_ID "\":\"1.0.0\"}",
                 "the loader references its plugin and itself");
     cJSON_Delete(references);
-    cJSON *registration = registration_of(&base, LOADER_ID);
+    cJSON *registration = json_in(base.state, "hosts/" LOADER_ID ".json");
     check_text(runtime_json_text(registration, "label"), "claude", "the registered label");
     check_text(runtime_json_text(registration, "frontDoor"), "plugin-stub", "the registered front door");
     expect_json(cJSON_GetObjectItemCaseSensitive(registration, "requires"), "[]", "what it requires beside the front door");
