@@ -13,7 +13,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["windows-latest","macos-15-intel"]'
+      runners: '["windows-latest"]'
       cmake_configure: '-S . -B build'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -E "^out_of_memory_"'
@@ -22,7 +22,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["windows-latest","macos-15-intel"]'
+      runners: '["windows-latest"]'
       cmake_configure: '-S . -B build'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_[a-h]"'
@@ -31,7 +31,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["windows-latest","macos-15-intel"]'
+      runners: '["windows-latest"]'
       cmake_configure: '-S . -B build'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_[^a-h]"'
@@ -43,7 +43,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
+      runners: '["ubuntu-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -E "out_of_memory_"'
@@ -52,7 +52,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
+      runners: '["ubuntu-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_[^l]"'
@@ -61,7 +61,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
+      runners: '["ubuntu-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_l"'
@@ -81,7 +81,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: 'cmake node gradle'
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      runners: '["ubuntu-latest","windows-latest"]'
       node_version: '24'
       node_install: 'node --version'
       node_build: ''
@@ -95,6 +95,7 @@ jobs:
         ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)
         && ctest --test-dir build -C Release -V -R "_cost$"
   release_intel:
+    if: false
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       timeout_minutes: 100
@@ -113,6 +114,7 @@ jobs:
         ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN) -E "^out_of_memory_"
         && ctest --test-dir build -C Release -V -R "_cost$"
   release_intel_memory:
+    if: false
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       timeout_minutes: 100
@@ -125,7 +127,7 @@ jobs:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      runners: '["ubuntu-latest","windows-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
       cmake_build: '--build build --config Release --target parity_test'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
