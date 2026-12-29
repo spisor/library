@@ -57,7 +57,10 @@ static void a_secret_is_noted_by_its_name_alone_and_stays_as_the_launch_left_it(
                "\"ACME_OLD\":{\"secret\":true}},"
                "\"loader\":\"acme-loader\"}",
                "the note");
-    expect_users(inside, "{\"HOME\": \"/me\", \"ACME_KEY\": \"\", \"ACME_TOKEN\": \"session-token\"}", "secrets inside a launch");
+    expect_users(inside, "{\"HOME\": \"/me\", \"ACME_KEY\": \"\", \"ACME_TOKEN\": \"session-token\", \"SPISOR_LAUNCH\": "
+                         "\"{\\\"changed\\\":{\\\"ACME_KEY\\\":{\\\"secret\\\":true},\\\"ACME_TOKEN\\\":{\\\"secret\\\":true},"
+                         "\\\"ACME_OLD\\\":{\\\"secret\\\":true}}}\"}",
+                 "secrets inside a launch, whose names go along");
     cJSON *unrestored = runtime_unrestored_names(inside);
     cJSON *expected = cJSON_Parse("[\"ACME_KEY\", \"ACME_TOKEN\", \"ACME_OLD\"]");
     CHECK(cJSON_Compare(unrestored, expected, 1));
@@ -65,6 +68,29 @@ static void a_secret_is_noted_by_its_name_alone_and_stays_as_the_launch_left_it(
     cJSON_Delete(unrestored);
     cJSON_Delete(secrets);
     cJSON_Delete(inside);
+    cJSON_Delete(before);
+}
+
+/** @implNote The second launch changes nothing of it, and the third would note what it replaces in clear. */
+static void a_secret_of_a_launch_around_is_noted_by_its_name_however_deep(void) {
+    cJSON *before = cJSON_Parse("{}");
+    cJSON *secrets = cJSON_Parse("[\"ACME_KEY\"]");
+    cJSON *environment = cJSON_Parse("{\"ACME_KEY\": \"outer-secret\"}");
+    CHECK(runtime_add_launch_note(environment, before, secrets, "acme-loader"));
+    for (int depth = 0; depth < 2; depth++) {
+        cJSON *users = runtime_users_environment(environment);
+        cJSON_Delete(environment);
+        environment = cJSON_Duplicate(users, 1);
+        if (depth == 1) {
+            cJSON_ReplaceItemInObject(environment, "ACME_KEY", cJSON_CreateString("inner"));
+        }
+        CHECK(runtime_add_launch_note(environment, users, NULL, "acme-loader"));
+        cJSON_Delete(users);
+        check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, RUNTIME_LAUNCH_NOTE)),
+                   "{\"changed\":{\"ACME_KEY\":{\"secret\":true}},\"loader\":\"acme-loader\"}", "a launch further in");
+    }
+    cJSON_Delete(environment);
+    cJSON_Delete(secrets);
     cJSON_Delete(before);
 }
 
@@ -145,6 +171,7 @@ int main(void) {
     what_a_launch_set_is_not_the_users_own_inside_it();
     what_a_launch_replaced_is_the_users_own_again_inside_it();
     a_secret_is_noted_by_its_name_alone_and_stays_as_the_launch_left_it();
+    a_secret_of_a_launch_around_is_noted_by_its_name_however_deep();
     an_environment_without_a_note_or_with_a_broken_one_is_the_users();
     what_a_launch_told_is_read_by_its_own_loader_alone();
     return check_summary("launch_note_test");

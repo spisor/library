@@ -572,7 +572,8 @@ launch inside the application gives each variable that still holds the value not
 where they had none; one changed since counts as the user's. The note is readable for everything the application starts, so
 of a variable that may hold a secret it has the name alone: the front door's address and the one it replaced, the
 token beside it and those of the application's own login, or what a program names as `secrets` of `layers.0`'s `add_note`.
-Such a one stays inside the application as the launch left it, which a launch in there tells the user of. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
+Such a one stays inside the application as the launch left it, which a launch in there tells the user of, and is noted by its name alone by that launch too, whatever it knows of it.
+`spisor-host hook <loader id> told-at-launch <member>` prints what was told as
 `{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its
 user shows the lines its own screen drew over.
 
