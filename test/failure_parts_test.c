@@ -19,9 +19,16 @@ static void a_loop_ends_only_past_what_a_clean_run_makes(void) {
     int ended_past = ends_failure_loop("invented", 6, 5, 0);
     int failures = wanted_failures(before);
     CHECK(!ended && ended_past && failures == 0);
-    int ended_early = ends_failure_loop("invented", 5, 5, 0);
+    int ended_early = ends_failure_loop("invented", 5, 5 + ALLOCATION_DRIFT, 0);
     failures = wanted_failures(before);
     CHECK(ended_early && failures == 1);
+}
+
+static void a_run_may_make_a_few_allocations_less_than_the_clean_one(void) {
+    int before = check_failures;
+    int ended = ends_failure_loop("invented", 5, 5, 0) && ends_failure_loop("invented", 5, 4 + ALLOCATION_DRIFT, 0);
+    int failures = wanted_failures(before);
+    CHECK(ended && failures == 0);
 }
 
 static void the_last_arguments_name_a_part(void) {
@@ -102,6 +109,7 @@ static void a_count_too_far_from_the_source_is_a_failed_check(void) {
 
 int main(void) {
     a_loop_ends_only_past_what_a_clean_run_makes();
+    a_run_may_make_a_few_allocations_less_than_the_clean_one();
     the_last_arguments_name_a_part();
     a_loop_in_no_part_is_a_failed_check();
     ranges_meet_however_far_two_processes_may_count_apart();

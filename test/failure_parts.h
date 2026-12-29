@@ -9,15 +9,24 @@
 #include "check.h"
 
 /**
+ * How many allocations fewer than the clean run another run of the same case may make: a time it writes has a digit more
+ * or fewer, and a buffer then grows once more or once less.
+ */
+#define ALLOCATION_DRIFT 3
+
+/**
  * Whether a failure loop ends after the run that was to fail allocation `attempt`, which it does when none failed in it.
- * That is right only past the `allocations` of a clean run: a run that ends before left the rest to be failed by nobody,
- * which is a failed check.
+ * That is right only past the `allocations` of a clean run, less ALLOCATION_DRIFT: a run that ends before left the rest
+ * to be failed by nobody, which is a failed check. One that makes a few fewer is said.
  */
 static inline int ends_failure_loop(const char *label, uint64_t attempt, uint64_t allocations, int failed) {
-    if (!failed && attempt <= allocations) {
+    if (!failed && attempt + ALLOCATION_DRIFT <= allocations) {
         fprintf(stderr, "%s: nothing failed at allocation %llu, though a clean run makes %llu\n", label,
                 (unsigned long long)attempt, (unsigned long long)allocations);
         check_failures++;
+    } else if (!failed && attempt <= allocations) {
+        printf("%s: the last run makes at least %llu allocations fewer than the clean run's %llu\n", label,
+               (unsigned long long)(allocations - attempt + 1), (unsigned long long)allocations);
     }
     return !failed;
 }
