@@ -59,8 +59,7 @@ static void list_set(install_base *base, const char *version) {
     list_plugin(base, DOOR, version, "fixture-one");
     list_plugin(base, "announcer", version, "fixture-one");
     list_spisor_host(base, version);
-    list_library(base, "runtime", version);
-    list_library(base, "forebay-library", version);
+    list_own_libraries(base, version);
     list_language_host(base, "fixture-one", "native", version, "{\"entry\": \"program\", \"runtime\": \"native\"}");
     write_catalog(base);
 }
