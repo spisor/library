@@ -525,6 +525,34 @@ static void a_layer_that_ended_comes_back_as_another_run(void) {
     end_world(&world);
 }
 
+/** Looks without a pause until the plugin id stands so; 0 when it does not. */
+static int comes_to_stand_unpaused(runtime_layers_session *session, const char *id, uint32_t standing) {
+    double since = runtime_now_milliseconds();
+    int is_so = 0;
+    while (!is_so && check_failures == 0 && runtime_now_milliseconds() - since < 2 * REPAIR_MILLISECONDS) {
+        runtime_layers_look_answer looked = look_at(session);
+        is_so = stands(&looked, id, standing);
+        release_look(&looked);
+    }
+    return is_so;
+}
+
+/** @implNote Each start of the front door replaces the list of layers, from the second on one that is freed by it. */
+static void a_look_goes_on_while_the_front_door_is_started_again(void) {
+    host_world world;
+    install_session_world(&world, "service-front");
+    listener told = new_listener(&world);
+    runtime_layers_session *session = open_session(&world, &told);
+    for (int round = 0; round < 3; round++) {
+        kill_pid(layer_pid(&world, LOADER_ID));
+        CHECK(comes_to_stand_unpaused(session, CONSUMER, RUNTIME_LAYERS_AWAITED));
+        CHECK(comes_to_stand_unpaused(session, CONSUMER, RUNTIME_LAYERS_SERVES));
+    }
+    close_session(session);
+    release_session(session);
+    end_world(&world);
+}
+
 static void open_and_close(void *context) {
     listener *told = context;
     runtime_layers_session *session = open_session(told->world, told);
@@ -935,6 +963,7 @@ static const layers_case cases[] = {
     CASE(a_stop_ends_an_opening_and_leaves_no_layer),
     CASE(a_version_that_is_not_in_use_is_refused_and_nothing_switched),
     CASE(a_layer_that_ended_comes_back_as_another_run),
+    CASE(a_look_goes_on_while_the_front_door_is_started_again),
     CASE(a_say_that_does_not_return_keeps_no_other_launch_from_forming_the_session),
     CASE(a_close_during_a_repair_leaves_no_layer),
     CASE(what_is_enabled_since_is_told_apart),
