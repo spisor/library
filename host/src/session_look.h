@@ -49,6 +49,9 @@ char *host_absence_text(const launch_session *session, layer_absence absence, co
  */
 void host_tell(const launch_session *session, const char *const *parts, size_t count);
 
+/** Says and keeps parts as host_tell does, with fix, what the user can do about it, as one entry. */
+void host_tell_with_fix(const launch_session *session, const char *const *parts, size_t count, const char *fix);
+
 /** Says parts as host_tell does, but keeps them for no later: what is over once it was read. */
 void host_tell_for_now(const launch_session *session, const char *const *parts, size_t count);
 

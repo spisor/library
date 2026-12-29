@@ -31,9 +31,9 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * published, and `asks_entry`, whether it lets in only who has the session's secret (session_entry.h); `said`,
  * {language: text} of what the user was told; `refusal`, why the last repair failed; `outdated`, the process of a front
  * door that a layer started since has to be connected to, 0 for none; `lateness`, whether a layer came too late for a
- * front door nobody else holds; `told_before`, what the user was told before the application runs, and `told`, what
- * since, NULL before; whether there is anything to watch; and how its watch stands. `connected`, {peer: when it was
- * first seen} of who is connected to the front door, as host_has_young_requests keeps it, NULL before.
+ * front door nobody else holds; `told_before`, [text] of what the user was told before the application runs, and `told`,
+ * [{line, fix?}] of what since, NULL before; whether there is anything to watch; and how its watch stands. `connected`,
+ * {peer: when it was first seen} of who is connected to the front door, as host_has_young_requests keeps it, NULL before.
  */
 typedef struct launch_session {
     const host_context *context;
