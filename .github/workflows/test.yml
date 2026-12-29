@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   # All tests take longer than a job may, and those that fail each allocation in turn slow down the ones beside them that
-  # judge a time, so they are jobs of their own here and on an Intel Mac below; memory_split_check holds the parts together.
+  # judge a time, so they are jobs of their own here and in release below; memory_split_check holds the parts together.
   test:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
@@ -70,25 +70,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: 'cmake node gradle'
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
-      node_version: '24'
-      node_install: 'node --version'
-      node_build: ''
-      node_test: 'node --version'
-      java_version: '25'
-      gradle_root: 'siblings/java'
-      gradle_test: ''
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
-      cmake_build: '--build build --config Release'
-      cmake_test: >-
-        ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)
-        && ctest --test-dir build -C Release -V -R "_cost$"
-  release_intel:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      timeout_minutes: 100
-      toolchains: 'cmake node gradle'
-      runners: '["macos-15-intel"]'
+      runners: '["ubuntu-latest","windows-latest","macos-15-intel"]'
       node_version: '24'
       node_install: 'node --version'
       node_build: ''
@@ -101,15 +83,51 @@ jobs:
       cmake_test: >-
         ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN) -E "^out_of_memory_"
         && ctest --test-dir build -C Release -V -R "_cost$"
-  release_intel_memory:
+  release_memory:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["macos-15-intel"]'
+      runners: '["ubuntu-latest","windows-latest","macos-15-intel"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
       cmake_build: '--build build --config Release'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_"'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_[a-g]"'
+  release_memory_host:
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      timeout_minutes: 100
+      toolchains: cmake
+      runners: '["ubuntu-latest","windows-latest","macos-15-intel"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
+      cmake_build: '--build build --config Release'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_h"'
+  release_memory_more:
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      timeout_minutes: 100
+      toolchains: cmake
+      runners: '["ubuntu-latest","windows-latest","macos-15-intel"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
+      cmake_build: '--build build --config Release'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_[^a-h]"'
+  release_arm:
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      timeout_minutes: 100
+      toolchains: 'cmake node gradle'
+      runners: '["macos-latest"]'
+      node_version: '24'
+      node_install: 'node --version'
+      node_build: ''
+      node_test: 'node --version'
+      java_version: '25'
+      gradle_root: 'siblings/java'
+      gradle_test: ''
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
+      cmake_build: '--build build --config Release'
+      cmake_test: >-
+        ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)
+        && ctest --test-dir build -C Release -V -R "_cost$"
   parity:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
@@ -130,8 +148,8 @@ jobs:
       commit: adcfce49ecca43a8039a7d87fb26f846e1704752
 
   promote:
-    needs: [test, test_memory, test_memory_more, sanitized, sanitized_memory, sanitized_launches, release, release_intel,
-            release_intel_memory, parity, neutral, numbers]
+    needs: [test, test_memory, test_memory_more, sanitized, sanitized_memory, sanitized_launches, release, release_memory,
+            release_memory_host, release_memory_more, release_arm, parity, neutral, numbers]
     uses: intisy/workflows/.github/workflows/promote.yml@main
     with:
       neutral: true
