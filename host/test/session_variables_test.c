@@ -464,7 +464,24 @@ static void a_launch_inside_another_notes_no_secret_of_that_one(void) {
     cJSON_Delete(said);
 }
 
+static void a_launch_inside_one_whose_note_cannot_be_read_says_so_and_notes_no_value(void) {
+    cJSON *said = cJSON_CreateArray();
+    cJSON *environment = handed_from("{\"ACME_URL\": \"http://127.0.0.1:1/outer-secret\", \"SPISOR_LAUNCH\": \"{\"}", said);
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISOR_LAUNCH"));
+    CHECK(note != NULL && strstr(note, "\"set\"") == NULL && strstr(note, "\"before\"") == NULL);
+    CHECK(says(said, "the note in SPISOR_LAUNCH of the application around this one cannot be read"));
+    char *inside = cJSON_PrintUnformatted(environment);
+    cJSON *said_inside = cJSON_CreateArray();
+    cJSON_Delete(handed_from(inside, said_inside));
+    CHECK(!says(said_inside, "cannot be read"));
+    cJSON_free(inside);
+    cJSON_Delete(said_inside);
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
+}
+
 int main(void) {
+    a_launch_inside_one_whose_note_cannot_be_read_says_so_and_notes_no_value();
     a_launch_inside_another_notes_no_secret_of_that_one();
     a_launch_notes_no_token();
     a_launch_notes_no_login_of_the_address_it_replaced();

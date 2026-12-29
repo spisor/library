@@ -5,6 +5,7 @@
 
 #include "active_set.h"
 #include "allocation.h"
+#include "environment_names.h"
 #include "host_path.h"
 #include "host_plugins.h"
 #include "install_report.h"
@@ -13,6 +14,7 @@
 #include "json_service.h"
 #include "native_answer.h"
 #include "native_host.h"
+#include "paths.h"
 #include "places.h"
 #include "process_run.h"
 #include "refusal_json.h"
@@ -93,13 +95,6 @@ static cJSON *arguments_for(const runtime_install_run *run, const char *result) 
     return arguments;
 }
 
-/** Takes every spelling of the variable name out of environment, since Windows knows no case in it. */
-static void drop_variable(cJSON *environment, const char *name) {
-    while (cJSON_GetObjectItem(environment, name) != NULL) {
-        cJSON_DeleteItemFromObject(environment, name);
-    }
-}
-
 /**
  * The environment of the install with its own folders in it, so that what the program loads finds no other
  * installation either; NULL when memory runs out.
@@ -110,7 +105,7 @@ static cJSON *environment_for(const runtime_install_run *run) {
     int built = environment != NULL;
     folders_of(run, folders);
     for (size_t index = 0; index < HANDED_FOLDERS; index++) {
-        drop_variable(environment, folders[index].variable);
+        spisor_drop_environment_variable(environment, folders[index].variable, RUNTIME_HOST_IS_WINDOWS);
         built = built && cJSON_AddStringToObject(environment, folders[index].variable, folders[index].path) != NULL;
     }
     if (!built) {

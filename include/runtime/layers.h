@@ -164,8 +164,9 @@ typedef struct runtime_layers_look_answer {
 /**
  * An environment. `kept` are the names of the variables `users_environment` left as the launch around this one did, since
  * that noted them as secrets and not what they were: the user is to be told of those the program does not set itself.
- * `variables` then has SPISOR_LAUNCH with these names, by which `add_note` notes them as secrets again, unnamed by the
- * program: it stays in what is handed there.
+ * SPISOR_LAUNCH among them says that the note of the launch around cannot be read, so that every variable stays as it is,
+ * which the user is to be told once. `variables` then has SPISOR_LAUNCH, by which `add_note` notes these as secrets
+ * again, unnamed by the program, or all where nothing could be read: it stays in what is handed there.
  * `add_note` answers none. First shape ends at `storage`.
  */
 typedef struct runtime_layers_environment_answer {
@@ -249,9 +250,10 @@ typedef struct runtime_layers_definition {
     /**
      * `given` with a note of what differs in it from `users`, which `users_environment` goes by: the loader and each such
      * variable with BOTH ITS VALUES IN CLEAR, so also what the program emptied or took out of it, readable for every
-     * program started inside the application. Of a variable `secrets` names, or that was in
-     * `kept`, the name alone is noted, neither value. Nothing tells another secret by itself: one that is not named is
-     * noted in clear.
+     * program started inside the application. Of a variable `secrets` names the name alone is noted, neither value, and
+     * so of one that was in `kept`, but only while the SPISOR_LAUNCH that `users_environment` answered is in `users` or
+     * `given`: a program that takes it out of both names those itself. Nothing tells another secret by itself: one that
+     * is not named is noted in clear.
      */
     spisor_status (*add_note)(void *context, const runtime_layers_note_argument *argument,
                               runtime_layers_environment_answer *answer, spisor_refusal *refusal);

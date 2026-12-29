@@ -122,3 +122,14 @@ const char *spisor_environment_variable(const cJSON *environment, const char *na
     }
     return NULL;
 }
+
+void spisor_drop_environment_variable(cJSON *environment, const char *name, int windows) {
+    cJSON *entry = environment == NULL ? NULL : environment->child;
+    while (entry != NULL) {
+        cJSON *next = entry->next;
+        if (spisor_environment_names_match(windows, entry->string, name)) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(environment, entry));
+        }
+        entry = next;
+    }
+}
