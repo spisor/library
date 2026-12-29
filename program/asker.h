@@ -37,6 +37,11 @@ typedef struct spisor_program_question {
     cJSON *(*read)(const spisor_program_asked_place *place, const cli_quiet_answer *said, cJSON **refusal);
     /** Whether it changes something, so that one cut short may be done, not done or done in part. */
     int is_change;
+    /**
+     * Whether its command goes on by itself where it would be ended for being left, stopped or closed, since it may be
+     * starting something other programs use by then. Its answer is dropped, and one that takes too long is ended still.
+     */
+    int goes_on;
 } spisor_program_question;
 
 /** The way out where nobody knows what came of a change. */
@@ -84,8 +89,8 @@ int spisor_program_look_at_answer(spisor_program_asker *asker, spisor_program_an
 void spisor_program_free_answer(spisor_program_answer *answer);
 
 /**
- * For a page that is left: ends the command of a question, with all it started, before this returns; then it is as if it
- * had not been asked. A change goes on beside it.
+ * For a page that is left: ends the command of a question, with all it started, before this returns, or lets one go that
+ * goes on; then it is as if it had not been asked. A change is still waited for beside it.
  */
 void spisor_program_leave_asker(spisor_program_asker *asker);
 
