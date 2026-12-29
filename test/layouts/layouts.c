@@ -1610,6 +1610,8 @@ static void print_layers_layouts(void) {
     FIELD(runtime_layers_environment_answer, size);
     FIELD(runtime_layers_environment_answer, variables);
     FIELD(runtime_layers_environment_answer, variable_count);
+    FIELD(runtime_layers_environment_answer, kept);
+    FIELD(runtime_layers_environment_answer, kept_count);
     FIELD(runtime_layers_environment_answer, storage);
     SIZE(runtime_layers_environment_answer);
     FIELD(runtime_layers_note_argument, size);
@@ -1618,6 +1620,8 @@ static void print_layers_layouts(void) {
     FIELD(runtime_layers_note_argument, given_count);
     FIELD(runtime_layers_note_argument, users);
     FIELD(runtime_layers_note_argument, users_count);
+    FIELD(runtime_layers_note_argument, secrets);
+    FIELD(runtime_layers_note_argument, secret_count);
     SIZE(runtime_layers_note_argument);
     FIELD(runtime_layers_definition, size);
     FIELD(runtime_layers_definition, context);

@@ -5,6 +5,7 @@
 #include "launch_session.h"
 
 #include "json_members.h"
+#include "process_alive.h"
 #include "processes.h"
 #include "session_forming.h"
 #include "session_hanging.h"
@@ -94,13 +95,18 @@ int runtime_open_session(launch_session *session, cJSON **refusal) {
     return 1;
 }
 
+int runtime_is_application_running(const launch_session *session) {
+    return session->application != 0 && runtime_may_be_process(session->application, session->application_started);
+}
+
 /** @implNote A layer that ended since is not started by the hold, which would start it outside the session. */
-void runtime_hold_for_application(launch_session *session, double application) {
+void runtime_hold_for_application(launch_session *session, double application, double started) {
     cJSON *refusal = NULL;
     cJSON_Delete(session->told);
     session->told = cJSON_CreateArray();
     session->application = application;
-    if (!runtime_join_layers(session, application, &refusal)) {
+    session->application_started = started;
+    if (runtime_is_application_running(session) && !runtime_join_layers(session, application, &refusal)) {
         const char *parts[2] = {"spisor could not hold the layers of the loader for the application: ",
                                 refusal == NULL ? "out of memory" : runtime_json_text(refusal, "message")};
         runtime_tell_with_fix(session, parts, 2, HOLD_FIX);
@@ -142,14 +148,14 @@ static void end_watching(launch_session *session) {
     }
 }
 
-void runtime_hold_beside_watch(launch_session *session, double application) {
+void runtime_hold_beside_watch(launch_session *session, double application, double started) {
     int was_watching = session->watching;
     end_watching(session);
     session->stopping = 0;
     if (session->application != 0 && session->application != application) {
         release_for(session, session->application);
     }
-    runtime_hold_for_application(session, application);
+    runtime_hold_for_application(session, application, started);
     if (was_watching) {
         runtime_start_watching(session);
     }

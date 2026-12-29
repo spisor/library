@@ -318,11 +318,24 @@ static socket_handle listen_at(unsigned short port) {
     return listener;
 }
 
+/** Asks for the secret of the session, as a front door that lets in only who has it does; refused for any other. */
+static void ask_for_entry(weivel_c_context *context) {
+    void *service = NULL;
+    runtime_session_entry entry = WEIVEL_INIT(runtime_session_entry);
+    if (weivel_c_context_get_service(context, RUNTIME_SESSION_SERVICE, &service, NULL) == WEIVEL_C_STATUS_OK) {
+        const runtime_session *session = service;
+        if (session->entry(session->context, &entry, NULL) == SPISOR_OK) {
+            session->release_entry(session->context, &entry);
+        }
+    }
+}
+
 static int opens_front_door(weivel_c_context *context) {
 #if defined(_WIN32)
     WSADATA data;
     WSAStartup(MAKEWORD(2, 2), &data);
 #endif
+    ask_for_entry(context);
     door.context = context;
     door.stopping = 0;
     door.listener = listen_at((unsigned short)number_in("port"));
