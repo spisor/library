@@ -423,12 +423,13 @@ static int add_copy(cJSON *target, const cJSON *source, const char *member) {
     return copy != NULL;
 }
 
+static const char *const HOST_FACTS[] = {"label", "closing", "frontDoor", "requires", "servesInside"};
+
 int runtime_registry_copy_host_facts(cJSON *target, const cJSON *source) {
-    static const char *const FACTS[] = {"label", "closing", "frontDoor", "requires", "servesInside"};
     int copied = 1;
-    for (size_t index = 0; index < sizeof FACTS / sizeof FACTS[0]; index++) {
-        cJSON_DeleteItemFromObjectCaseSensitive(target, FACTS[index]);
-        copied = copied && add_copy(target, source, FACTS[index]);
+    for (size_t index = 0; index < sizeof HOST_FACTS / sizeof HOST_FACTS[0]; index++) {
+        cJSON_DeleteItemFromObjectCaseSensitive(target, HOST_FACTS[index]);
+        copied = copied && add_copy(target, source, HOST_FACTS[index]);
     }
     return copied;
 }
@@ -444,9 +445,14 @@ static int add_stored_list(cJSON *target, const cJSON *stored, const char *membe
     return list != NULL;
 }
 
-/** Whether registration has what a host.json says, of which each names the application. */
+/** Whether registration has anything of what a host.json says. */
 static int says_host_facts(const cJSON *registration) {
-    return cJSON_GetObjectItemCaseSensitive(registration, "label") != NULL;
+    for (size_t index = 0; index < sizeof HOST_FACTS / sizeof HOST_FACTS[0]; index++) {
+        if (cJSON_GetObjectItemCaseSensitive(registration, HOST_FACTS[index]) != NULL) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static const cJSON *provenance_source(const cJSON *given, const cJSON *stored, int keep_stored_provenance) {
