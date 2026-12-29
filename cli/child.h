@@ -45,9 +45,10 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
                    const cli_stream *input, const cli_child_watch *watch, int *exit_code, cJSON **refusal);
 
 /**
- * Runs executable with arguments in this process's place under this process's environment and never
- * returns, but with the refusal when it cannot start: execv on POSIX, so the pid stays; on Windows, where a process cannot be replaced, as cli_run_child, exiting with its code,
- * except that a process with no console at all starts it with a console that has no window.
+ * Runs executable with arguments in this process's place under this process's environment and never returns, but with
+ * the refusal when it cannot start: execv on POSIX, so the pid stays; on Windows, where a process cannot be replaced, as
+ * cli_run_child, exiting with its code, except that a process with no console at all starts it with a console that has
+ * no window.
  */
 cJSON *cli_replace_process(const char *executable, const cJSON *arguments);
 
