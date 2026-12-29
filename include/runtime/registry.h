@@ -63,8 +63,9 @@ typedef struct runtime_registry_start {
  * of it: `label`, what the user knows it by; `closing`, what they do before an install may replace it while it runs;
  * `front_door`, the plugin its application is reached through, and `requires`, the further plugins it cannot run
  * without, each a plugin id, where a list of none says that it runs plugins and needs none, and NULL says nothing;
- * `serves_inside`, 1 when the front door runs inside the application itself. Each text is NULL for none. An answered registration holds what the record stores, so a field a record written by hand lacks is
- * NULL. First shape ends at `start`.
+ * `serves_inside`, 1 when the front door runs inside the application itself. Each text is NULL for none. An answered
+ * registration holds what the record stores, so a field a record written by hand lacks is NULL. First shape ends at
+ * `start`.
  */
 typedef struct runtime_registration {
     uint32_t size;
@@ -154,7 +155,7 @@ typedef struct runtime_registry_forget_answer {
  *
  * @implNote `register_host` and not `register`, which is a C keyword.
  *
- * @revision 1
+ * @revision 2
  */
 typedef struct runtime_registry_definition {
     uint32_t size;

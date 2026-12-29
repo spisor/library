@@ -3,7 +3,7 @@
 
 /**
  * @file
- * runtime's `hosts` service: what every start of a host does to register it and request its commands, the hosts
+ * runtime's `hosts.2` service: what every start of a host does to register it and request its commands, the hosts
  * registered, a host's removal, the provenance an application's registration records, the whole start of a host
  * that runs its plugins in a language layer, and how to start each layer a loader's plugins run in. A size-prefixed
  * struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for the call; what an

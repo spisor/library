@@ -251,7 +251,7 @@ const char *spisor_program_cache(const spisor_program *program) {
 
 static int run_action(spisor_program *program, const program_action *action) {
     cJSON *refusal = NULL;
-    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts", HOSTS_REVISION, &refusal);
+    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts.2", HOSTS_REVISION, &refusal);
     if (hosts == NULL) {
         return cli_refuse(refusal);
     }

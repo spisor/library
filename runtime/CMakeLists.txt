@@ -343,9 +343,10 @@ list(SORT runtime_described_headers)
 list(FILTER runtime_described_headers EXCLUDE REGEX "/pages[.]h$")
 set(spisor_contract_roles STATUS spisor_status REFUSAL spisor_refusal VALUE spisor_value TREE spisor_value_tree)
 foreach(service IN ITEMS paths identity marketplace places config settings log secrets registry changes commands install
-        fetch catalog cache updates boot processes hosts loader detect lists ui)
-    weivel_contract(runtime_text ${service} DEFINITION runtime_${service}_definition
-        ANSWERED_BY runtime_${service}_definition_of
+        fetch catalog cache updates boot processes.2 hosts.2 loader detect lists ui layers.0)
+    string(REGEX REPLACE "[.][0-9]+$" "" service_name ${service})
+    weivel_contract(runtime_text ${service} DEFINITION runtime_${service_name}_definition
+        ANSWERED_BY runtime_${service_name}_definition_of
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers} ${spisor_contract_roles})
 endforeach()
 weivel_contract(runtime_text pages.0 DEFINITION runtime_pages_definition
@@ -354,9 +355,6 @@ weivel_contract(runtime_text pages.0 DEFINITION runtime_pages_definition
     ${PROJECT_SOURCE_DIR}/include/runtime/environment.h ${PROJECT_SOURCE_DIR}/include/runtime/pages.h
     TEXT_OF ${PROJECT_SOURCE_DIR}/include/terminal/pages.contracts
     ${spisor_contract_roles})
-weivel_contract(runtime_text layers.0 DEFINITION runtime_layers_definition
-    ANSWERED_BY runtime_layers_definition_of
-    HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers} ${spisor_contract_roles})
 foreach(service IN ITEMS http.2 routes session)
     string(REGEX REPLACE "[.][0-9]+$" "" service_name ${service})
     weivel_contract(runtime_text spisor.${service} DEFINITION runtime_${service_name} MADE_AT_RUN_TIME
