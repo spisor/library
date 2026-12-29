@@ -10,9 +10,9 @@
 #include "front_door_choices.h"
 #include "hosts_layers.h"
 #include "json_members.h"
+#include "json_service.h"
 #include "layer_look.h"
 #include "session_list.h"
-#include "session_look.h"
 #include "session_repairs.h"
 #include "session_wire.h"
 
@@ -82,10 +82,21 @@ static int add_layer(cJSON *layers, const char *language, int run) {
     return 1;
 }
 
+/**
+ * The place of the session, read from what it was opened with.
+ *
+ * @implNote Never from `launch`, whose layers the watch replaces while a look reads.
+ */
+static runtime_session_place place_of(const runtime_layers_session *session) {
+    return (runtime_session_place){session->place.state, session->loader_id,
+                                   runtime_json_text(cJSON_GetArrayItem(session->starts, 0), "language"),
+                                   session->place.environment};
+}
+
 /** Looks at language's layer: its standing into standings, and into layers when it serves; 0 when memory runs out. */
 static int look_at_one(runtime_layers_session *session, const char *language, const cJSON *wire, cJSON *layers,
                        cJSON *standings) {
-    runtime_session_place place = runtime_place_of_session(&session->launch);
+    runtime_session_place place = place_of(session);
     char *identity = runtime_run_identity(session->loader_id, language, place.front_door);
     runtime_layer_look look;
     if (identity == NULL || !runtime_look_at_layer(session->place.state, identity, &look)) {
@@ -106,7 +117,7 @@ static int add_plugin(cJSON *plugins, const char *id, int standing, const cJSON 
     cJSON *plugin = cJSON_CreateObject();
     int is_built = runtime_json_add_text(plugin, "id", id) &&
                    cJSON_AddNumberToObject(plugin, "standing", standing) != NULL &&
-                   (offers == NULL || cJSON_AddItemToObject(plugin, "offers", cJSON_Duplicate(offers, 1)));
+                   (offers == NULL || runtime_add_owned(plugin, "offers", cJSON_Duplicate(offers, 1)));
     if (!is_built || !cJSON_AddItemToArray(plugins, plugin)) {
         cJSON_Delete(plugin);
         return 0;
@@ -184,7 +195,7 @@ static int add_enabled_since(const runtime_layers_session *session, const cJSON 
 
 /** The wire record of the session, NULL for none, as where no layer runs; 0 when memory runs out. */
 static int read_wire(const runtime_layers_session *session, cJSON **wire) {
-    runtime_session_place place = runtime_place_of_session(&session->launch);
+    runtime_session_place place = place_of(session);
     int out_of_memory = 0;
     *wire = place.front_door == NULL ? NULL : runtime_session_wire(&place, &out_of_memory);
     return !out_of_memory;
