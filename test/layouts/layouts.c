@@ -1588,6 +1588,8 @@ static void print_layers_layouts(void) {
     FIELD(runtime_layers_front_door, address);
     FIELD(runtime_layers_front_door, asked_address);
     FIELD(runtime_layers_front_door, authorization);
+    FIELD(runtime_layers_front_door, config);
+    FIELD(runtime_layers_front_door, access);
     SIZE(runtime_layers_front_door);
     FIELD(runtime_layers_open_answer, size);
     FIELD(runtime_layers_open_answer, is_stopped);

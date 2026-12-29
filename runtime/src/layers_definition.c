@@ -65,6 +65,11 @@ static void release_open_answer(void *context, runtime_layers_open_answer *answe
     }
 }
 
+/** The value tree of what the front door's plugin declares, none for what no tree carries; 0 when memory runs out. */
+static int fill_declared(void **storage, const cJSON *declared, const spisor_value **value) {
+    return runtime_storage_value(storage, declared, value) != SPISOR_OUT_OF_MEMORY;
+}
+
 /** Fills the front door, nothing of it for a session that was stopped; 0 when memory runs out. */
 static int fill_front_door(const cJSON *found, runtime_layers_open_answer *answer) {
     runtime_layers_front_door *front_door = &answer->front_door;
@@ -73,7 +78,9 @@ static int fill_front_door(const cJSON *found, runtime_layers_open_answer *answe
     return copy_member(storage, found, "why", &front_door->why_missing) &&
            copy_member(storage, found, "address", &front_door->address) &&
            copy_member(storage, found, "askedAddress", &front_door->asked_address) &&
-           copy_member(storage, found, "authorization", &front_door->authorization);
+           copy_member(storage, found, "authorization", &front_door->authorization) &&
+           fill_declared(storage, member(found, "config"), &front_door->config) &&
+           fill_declared(storage, member(found, "access"), &front_door->access);
 }
 
 /** Answers session, NULL for one that was stopped, which is closed again when memory runs out. */
