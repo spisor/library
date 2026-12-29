@@ -324,9 +324,16 @@ static cJSON *clean_install(const install_base *base, uint64_t *allocations) {
     return snapshot_of(base);
 }
 
-/** Runs the install with allocation attempt failing; 1 when it left nothing live and answered OK or OUT_OF_MEMORY. */
 static allocation_failure_mode failure_mode = FAIL_ONE_ALLOCATION;
 
+/** The part of the test this process runs, one for each failure mode. */
+static failure_part asked_part = {0, ALLOCATION_FAILURE_MODES};
+
+static int is_asked_mode(void) {
+    return runs_in_part(asked_part, (uint64_t)failure_mode + 1);
+}
+
+/** Runs the install with allocation attempt failing; 1 when it left nothing live and answered OK or OUT_OF_MEMORY. */
 static int fail_once(const install_base *base, uint64_t attempt, uint64_t allocations, spisor_status *status,
                      int *ran_whole) {
     int64_t baseline = spisor_memory_live_blocks();
@@ -397,6 +404,9 @@ static void every_ecosystem_failure_in_mode(uint64_t first, uint64_t last) {
 
 static void every_ecosystem_failure(uint64_t first, uint64_t last) {
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        if (!is_asked_mode()) {
+            continue;
+        }
         every_ecosystem_failure_in_mode(first, last);
     }
 }
@@ -434,6 +444,9 @@ static int refuses_as_promised(const install_base *base, const cJSON *clean, con
 /** Fails, allocation by allocation, an install whose one source yields no catalog. */
 static void every_refused_ecosystem_failure(void) {
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        if (!is_asked_mode()) {
+            continue;
+        }
         install_base base;
         prepare_ecosystem(&base);
         fresh_places(&base);
@@ -623,6 +636,9 @@ static void every_failure_of(const finish_request *request, finisher run, const 
     keep_folder(&before, request->base.user);
     keep_folder(&before, request->base.entries);
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        if (!is_asked_mode()) {
+            continue;
+        }
         return_to(request, &before);
         stop_after_the_switch(request);
         spisor_memory_fail_at(0);
@@ -667,6 +683,7 @@ static void every_finish_failure(void) {
 
 int main(int argc, char **argv) {
     spisor_json_use_library_allocator();
+    asked_part = failure_part_named(&argc, argv, ALLOCATION_FAILURE_MODES);
     if (argc > 1 && strcmp(argv[1], "native") == 0) {
         asked = &NATIVE_CASE;
         argc--;
