@@ -3,6 +3,7 @@
 
 #include "check.h"
 #include "launch_environment.h"
+#include "launch_note.h"
 #include "session_compaction.h"
 #include "session_variables.h"
 
@@ -375,9 +376,10 @@ static void hear(void *context, const char *line, const char *fix, int is_passin
     CHECK(fix != NULL && fix[0] != 0);
 }
 
-/** The environment a launch hands on from environment_json, freed; what it said is added to said. */
+/** The environment a launch hands on from environment_json, as a session keeps it, freed; what it said is added to said. */
 static cJSON *handed_from(const char *environment_json, cJSON *said) {
-    runtime_launch_place place = {cJSON_Parse(environment_json), "no-portable", "no-state", "no-cache"};
+    cJSON *found = cJSON_Parse(environment_json);
+    runtime_launch_place place = {runtime_users_environment(found), "no-portable", "no-state", "no-cache"};
     loader_start loader = {cJSON_CreateObject(), cJSON_CreateObject(), cJSON_Parse(GUARDED_STANDARD), NULL};
     runtime_caller caller = {said, hear, NULL};
     launch_session session = {.place = &place, .loader_id = "acme-loader", .caller = &caller,
@@ -395,6 +397,7 @@ static cJSON *handed_from(const char *environment_json, cJSON *said) {
     cJSON_Delete(loader.plugins);
     cJSON_Delete(loader.registration);
     cJSON_Delete(place.environment);
+    cJSON_Delete(found);
     return environment;
 }
 
@@ -447,7 +450,22 @@ static void a_launch_inside_another_says_which_secrets_stay_as_that_one_left_the
     cJSON_Delete(said);
 }
 
+/** The other loader's secret is in a variable this one knows nothing of, and its own application's environment. */
+static void a_launch_inside_another_notes_no_secret_of_that_one(void) {
+    cJSON *said = cJSON_CreateArray();
+    cJSON *environment = handed_from(
+        "{\"ACME_TOKEN\": \"outer\", \"OTHER_URL\": \"http://127.0.0.1:1/outer-secret\", \"SPISOR_LAUNCH\": \"{\\\"loader\\\":"
+        "\\\"other-loader\\\",\\\"changed\\\":{\\\"OTHER_URL\\\":{\\\"secret\\\":true}}}\"}", said);
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISOR_LAUNCH"));
+    CHECK(note != NULL && strstr(note, "\"OTHER_URL\":{\"secret\":true}") != NULL);
+    CHECK(note != NULL && strstr(note, "outer-secret") == NULL && strstr(note, "acme-loader") != NULL);
+    CHECK(says(said, "OTHER_URL stays"));
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
+}
+
 int main(void) {
+    a_launch_inside_another_notes_no_secret_of_that_one();
     a_launch_notes_no_token();
     a_launch_notes_no_login_of_the_address_it_replaced();
     a_launch_inside_another_says_which_secrets_stay_as_that_one_left_them();

@@ -805,6 +805,19 @@ static void the_users_environment_is_told_without_a_session(void) {
     service()->release_environment_answer(service()->context, &noted);
 }
 
+/** A launch that replaces a kept variable and names no secret of its own. */
+static void expect_kept_secret_unnamed(const runtime_layers_environment_answer *users) {
+    static const runtime_variable GIVEN[] = {{"HOME", "/me"}, {"ACME_TOKEN", "inner"}};
+    runtime_layers_note_argument argument = {sizeof argument, LOADER_ID, GIVEN, 2, users->variables, users->variable_count,
+                                             NULL, 0};
+    runtime_layers_environment_answer noted = SPISOR_INIT(runtime_layers_environment_answer);
+    CHECK(service()->add_note(service()->context, &argument, &noted, NULL) == SPISOR_OK);
+    const char *note = value_of(&noted, "SPISOR_LAUNCH");
+    CHECK(note != NULL && strstr(note, "ACME_TOKEN") != NULL && strstr(note, "session-token") == NULL &&
+          strstr(note, "inner") == NULL);
+    service()->release_environment_answer(service()->context, &noted);
+}
+
 static void a_secret_named_by_the_program_is_noted_without_its_values(void) {
     static const runtime_variable USERS[] = {{"HOME", "/me"}, {"ACME_KEY", "users-key"}};
     static const runtime_variable GIVEN[] = {{"HOME", "/me"}, {"ACME_KEY", ""}, {"ACME_TOKEN", "session-token"}};
@@ -823,6 +836,7 @@ static void a_secret_named_by_the_program_is_noted_without_its_values(void) {
     CHECK(service()->users_environment(service()->context, &argument, &users, NULL) == SPISOR_OK);
     check_text(value_of(&users, "ACME_KEY"), "", "a secret the launch emptied");
     CHECK(users.kept_count == 2 && strcmp(users.kept[0], "ACME_KEY") == 0 && strcmp(users.kept[1], "ACME_TOKEN") == 0);
+    expect_kept_secret_unnamed(&users);
     service()->release_environment_answer(service()->context, &users);
     service()->release_environment_answer(service()->context, &noted);
     argument.given = GIVEN;
