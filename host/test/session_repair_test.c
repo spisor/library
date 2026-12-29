@@ -1520,8 +1520,8 @@ static int is_front_door_unheld(const host_world *world) {
     return layer_pid(world, LOADER_ID) == 0;
 }
 
-/** The last window closed while the check waits for a server, and one opened before the front door that ends is gone. */
-static void a_front_door_that_waits_for_a_server_is_in_nobodys_way(void) {
+/** The last window closed while the check waits for a server, which says nothing until the front door is gone. */
+static void a_front_door_that_waits_for_a_server_ends_without_it(void) {
     host_world world;
     window windows[2];
     char url[64];
@@ -1534,18 +1534,16 @@ static void a_front_door_that_waits_for_a_server_is_in_nobodys_way(void) {
     CHECK(asked != NO_SOCKET);
     close_window(&world, &windows[0]);
     CHECK(awaits(is_front_door_unheld, &world, REPAIR_MILLISECONDS));
-    CHECK(is_met_running(front));
     double since = runtime_now_milliseconds();
     open_reachable(&world, &windows[1], "two");
     double took = runtime_now_milliseconds() - since;
     printf("hangs-checking: the next window opened after %.0f ms\n", took);
     CHECK(took < ORDINARY_CLOSE_MILLISECONDS);
-    CHECK(is_met_running(front));
+    CHECK(gone_within(front, ENDS_CHECKING_MILLISECONDS));
     if (asked != NO_SOCKET) {
         close_socket(asked);
     }
     close_socket(server);
-    CHECK(gone_within(front, START_TIMEOUT));
     CHECK(is_reachable());
     close_window(&world, &windows[1]);
     end_world(&world);
@@ -3653,7 +3651,7 @@ int main(int count, char **arguments) {
         a_front_door_that_checks_for_updates_goes_on_serving();
     }
     if (is_in_part(only, "hung", "checking-late")) {
-        a_front_door_that_waits_for_a_server_is_in_nobodys_way();
+        a_front_door_that_waits_for_a_server_ends_without_it();
     }
     if (only != NULL && strcmp(only, "unwatched") == 0) {
         a_provider_nobody_waits_for_ends_itself_when_it_hangs("unwatched-leaves", LEAVES_LAST, 1);
