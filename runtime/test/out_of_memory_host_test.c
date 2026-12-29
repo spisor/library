@@ -4,6 +4,7 @@
 
 #include "allocation.h"
 #include "allocation_failure.h"
+#include "failure_parts.h"
 #include "host_fixture.h"
 #include "host_run_hooks.h"
 #include "loopback_port.h"

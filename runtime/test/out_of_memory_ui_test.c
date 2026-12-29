@@ -7,6 +7,7 @@
 #include "allocation_failure.h"
 #include "check.h"
 #include "definition_fixture.h"
+#include "failure_parts.h"
 #include "spisor/json_allocation.h"
 #include "runtime/ui.h"
 

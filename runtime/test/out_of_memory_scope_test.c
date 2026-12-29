@@ -10,6 +10,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "check.h"
+#include "failure_parts.h"
 #include "hooks.h"
 #include "http_fixture.h"
 #include "runtime/http.h"

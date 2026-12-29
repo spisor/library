@@ -1,7 +1,7 @@
-# spisor_add_failure_parts(<name> <program> <count> [<word>...]) registers `program <word>... part <k> <count>` for each k as
-# the test <name>_<k>_of_<count>, for a program that fails every allocation in turn and takes too long as one test. The
-# parts run side by side, so what a part writes lies under its process id. The program's source says what each part runs
-# and refuses another count; test/allocation_failure.h reads the arguments.
+# spisor_add_failure_parts(<name> <program> <count> [<word>...]) registers `program <word>... part <k> <count>` for each
+# k as the test <name>_<k>_of_<count>, for a program that takes too long as one test, as one that fails every allocation
+# in turn does. The parts run side by side, so what a part writes lies under its process id or a name no other part
+# uses. The program's source says what each part runs and refuses another count; test/failure_parts.h reads the arguments.
 
 include_guard(GLOBAL)
 

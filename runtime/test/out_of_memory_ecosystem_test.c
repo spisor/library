@@ -9,6 +9,7 @@
 
 #include "allocation.h"
 #include "allocation_failure.h"
+#include "failure_parts.h"
 #include "spisor/json_allocation.h"
 #include "hosts_native.h"
 #include "install_definition.h"

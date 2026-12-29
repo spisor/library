@@ -1,7 +1,7 @@
 #include <stdint.h>
 
-#include "allocation_failure.h"
 #include "check.h"
+#include "failure_parts.h"
 
 #define LOOP_ALLOCATIONS 1000
 #define RANGES 4
@@ -43,11 +43,11 @@ static void the_last_arguments_name_a_part(void) {
 static void a_loop_in_no_part_is_a_failed_check(void) {
     int taken[2] = {0};
     int before = check_failures;
-    take_failure_part("invented", FAIL_ONE_ALLOCATION, 0, taken, 2);
-    take_failure_part("invented", FAIL_EVERY_LATER_ALLOCATION, 3, taken, 2);
+    take_failure_part("invented", "", 0, taken, 2);
+    take_failure_part("invented", " sticky", 3, taken, 2);
     int failures = wanted_failures(before);
     CHECK(failures == 2 && !taken[0] && !taken[1]);
-    take_failure_part("invented", FAIL_ONE_ALLOCATION, 2, taken, 2);
+    take_failure_part("invented", "", 2, taken, 2);
     CHECK(!taken[0] && taken[1]);
 }
 
@@ -107,5 +107,5 @@ int main(void) {
     ranges_meet_however_far_two_processes_may_count_apart();
     the_last_range_and_the_whole_test_are_open_ended();
     a_count_too_far_from_the_source_is_a_failed_check();
-    return check_summary("allocation_failure_test");
+    return check_summary("failure_parts_test");
 }

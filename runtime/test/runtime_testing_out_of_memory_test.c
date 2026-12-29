@@ -7,6 +7,7 @@
 
 #include "allocation_failure.h"
 #include "catalog_call.h"
+#include "failure_parts.h"
 #include "runtime_testing_fixture.h"
 #include "spisor/json_allocation.h"
 

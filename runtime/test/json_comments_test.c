@@ -4,6 +4,7 @@
 
 #include "allocation_failure.h"
 #include "check.h"
+#include "failure_parts.h"
 #include "json_edit.h"
 #include "json_reread.h"
 #include "naula/json.h"

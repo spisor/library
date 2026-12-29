@@ -9,6 +9,7 @@
 
 #include "allocation.h"
 #include "allocation_failure.h"
+#include "failure_parts.h"
 #include "kept_tree.h"
 #include "runtime/install.h"
 #include "spisor/json_allocation.h"

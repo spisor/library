@@ -5,6 +5,7 @@
 #include "check.h"
 #include "cli/answer.h"
 #include "cli/text_width.h"
+#include "failure_parts.h"
 
 static const char *const HEADS[] = {"Tree", "Fruit", "State"};
 

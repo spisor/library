@@ -17,6 +17,7 @@
 #include "allocation_failure.h"
 #include "check.h"
 #include "definition_fixture.h"
+#include "failure_parts.h"
 #include "file_age.h"
 #include "file_times.h"
 #include "spisor/json_allocation.h"

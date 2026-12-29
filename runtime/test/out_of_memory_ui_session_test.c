@@ -12,6 +12,7 @@
 #include "catalog_call.h"
 #include "check.h"
 #include "config.h"
+#include "failure_parts.h"
 #include "runtime/places.h"
 #include "runtime/ui.h"
 #include "runtime_testing_fixture.h"

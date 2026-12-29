@@ -9,6 +9,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "check.h"
+#include "failure_parts.h"
 #include "file_times.h"
 #include "holders.h"
 #include "json_of.h"

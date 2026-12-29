@@ -5,6 +5,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "check.h"
+#include "failure_parts.h"
 #include "spisor/file.h"
 
 #if defined(_WIN32)

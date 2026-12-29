@@ -4,6 +4,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "check.h"
+#include "failure_parts.h"
 #include "json_of.h"
 #include "spisor/json_value.h"
 

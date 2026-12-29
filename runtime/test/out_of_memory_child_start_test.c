@@ -1,6 +1,7 @@
 #include "action_stays.h"
 #include "allocation_failure.h"
 #include "child_start_fixture.h"
+#include "failure_parts.h"
 #include "json_members.h"
 #include "kept_tree.h"
 #include "spisor/json_allocation.h"
@@ -180,7 +181,8 @@ static void every_case_is_in_a_part_and_every_part_has_one(void) {
     int taken[PARTS] = {0};
     for (size_t index = 0; index < sizeof TRIED / sizeof *TRIED; index++) {
         for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
-            take_failure_part(TRIED[index].action, (allocation_failure_mode)mode, TRIED[index].parts[mode], taken, PARTS);
+            take_failure_part(TRIED[index].action, allocation_failure_mode_name((allocation_failure_mode)mode),
+                              TRIED[index].parts[mode], taken, PARTS);
         }
     }
     for (size_t part = 0; part < PARTS; part++) {

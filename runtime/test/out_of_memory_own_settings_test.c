@@ -15,6 +15,7 @@
 #include "changes.h"
 #include "check.h"
 #include "directory_tree.h"
+#include "failure_parts.h"
 #include "host_path.h"
 #include "own_settings.h"
 #include "registry.h"

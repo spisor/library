@@ -13,6 +13,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "cache_marker.h"
+#include "failure_parts.h"
 #include "text_builder.h"
 #include "child_process.h"
 #include "known_process.h"
@@ -1863,7 +1864,8 @@ static void every_case_is_in_a_part_and_every_part_has_one(void) {
     int taken[PARTS] = {0};
     for (size_t index = 0; index < sizeof CASES / sizeof *CASES; index++) {
         for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
-            take_failure_part(CASES[index].label, (allocation_failure_mode)mode, CASES[index].parts[mode], taken, PARTS);
+            take_failure_part(CASES[index].label, allocation_failure_mode_name((allocation_failure_mode)mode),
+                              CASES[index].parts[mode], taken, PARTS);
         }
     }
     for (size_t part = 0; part < PARTS; part++) {
