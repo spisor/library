@@ -123,7 +123,7 @@ static void environment_of_base(const install_base *base, runtime_variable envir
 }
 
 /** Whether an install is told that its source is a recorded one, whose refusal names the settings file. */
-static uint32_t are_sources_recorded;
+static int are_sources_recorded;
 
 /** The detail and the fix of the last refusal an install answered, printed without allocating; empty for none. */
 static char refused_detail[4096];
@@ -145,7 +145,6 @@ static spisor_status install_from(const install_base *base, const char *index_na
     environment_of_base(base, environment);
     argument.sources = &source;
     argument.source_count = 1;
-    argument.are_sources_recorded = are_sources_recorded;
     argument.portable = base->portable;
     argument.state = base->state;
     argument.cache = base->cache;
@@ -158,7 +157,7 @@ static spisor_status install_from(const install_base *base, const char *index_na
     argument.approved_commands = APPROVED_COMMANDS;
     argument.approved_command_count = asked->approved_count;
     runtime_install_host_choice hosts = {CHOSEN_HOSTS, asked->chosen_count, NULL, 0};
-    spisor_status status = runtime_install_ecosystem_with_hosts(&argument, &hosts, &answer, &refusal);
+    spisor_status status = runtime_install_ecosystem_with_hosts(&argument, &hosts, are_sources_recorded, &answer, &refusal);
     CHECK(hosts.offered_count == (status == SPISOR_OK ? asked->offered_count : 0));
     CHECK(status != SPISOR_OK || answer.unavailable_count == asked->unavailable_count);
     status = empty_unless_answered(status, &answer, sizeof answer);
