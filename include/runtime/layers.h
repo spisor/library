@@ -13,7 +13,7 @@
  * session at a time, and a second is refused. No signal handler is installed: a program that wants to end a wait says so
  * through its caller's `asks_to_stop`.
  *
- * The program keeps a run record of its own for as long as it runs (`processes`' `record_run`), of itself and what it runs.
+ * The program keeps a run record of its own for as long as it runs (`processes.2`'s `record_run`), of itself and what it runs.
  * `open` leaves none of the program's: the one it writes as it switches versions is gone when it returns, and an update
  * may replace what a program without one still uses.
  */
@@ -164,6 +164,8 @@ typedef struct runtime_layers_look_answer {
 /**
  * An environment. `kept` are the names of the variables `users_environment` left as the launch around this one did, since
  * that noted them as secrets and not what they were: the user is to be told of those the program does not set itself.
+ * `variables` then has SPISOR_LAUNCH with these names, by which `add_note` notes them as secrets again, unnamed by the
+ * program: it stays in what is handed there.
  * `add_note` answers none. First shape ends at `storage`.
  */
 typedef struct runtime_layers_environment_answer {
@@ -245,8 +247,9 @@ typedef struct runtime_layers_definition {
     /**
      * `given` with a note of what differs in it from `users`, which `users_environment` goes by: the loader and each such
      * variable with BOTH ITS VALUES IN CLEAR, so also what the program emptied or took out of it, readable for every
-     * program started inside the application. Of a variable `secrets` names the name alone is noted, neither value. Nothing
-     * tells a secret by itself: one that is not named is noted in clear.
+     * program started inside the application. Of a variable `secrets` names, or that was in
+     * `kept`, the name alone is noted, neither value. Nothing tells another secret by itself: one that is not named is
+     * noted in clear.
      */
     spisor_status (*add_note)(void *context, const runtime_layers_note_argument *argument,
                               runtime_layers_environment_answer *answer, spisor_refusal *refusal);
