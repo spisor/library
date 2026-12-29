@@ -64,6 +64,9 @@ int64_t runtime_http_transfer_status(const runtime_http_transfer *transfer);
 /** The headers the request asked for, in its order, each `value` NULL when the response sent none. */
 const runtime_http_header *runtime_http_transfer_headers(const runtime_http_transfer *transfer, size_t *count);
 
+/** Every header the response sent, asked for or not, the repeats of a name in the order sent. */
+const runtime_http_header *runtime_http_transfer_all_headers(const runtime_http_transfer *transfer, size_t *count);
+
 /**
  * Takes the next chunk, waiting until it arrived: `*bytes` of `*length`, freed by the caller.
  *

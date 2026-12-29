@@ -321,6 +321,7 @@ static void print_http_layouts(void) {
     FIELD(runtime_http_request, proxy_password);
     FIELD(runtime_http_request, cancel);
     FIELD(runtime_http_request, route_key);
+    FIELD(runtime_http_request, redirects_answered);
     SIZE(runtime_http_request);
     FIELD(runtime_http_header, name);
     FIELD(runtime_http_header, value);
@@ -330,6 +331,8 @@ static void print_http_layouts(void) {
     FIELD(runtime_http_response, headers);
     FIELD(runtime_http_response, header_count);
     FIELD(runtime_http_response, storage);
+    FIELD(runtime_http_response, all_headers);
+    FIELD(runtime_http_response, all_header_count);
     SIZE(runtime_http_response);
     FIELD(runtime_http_chunk, size);
     FIELD(runtime_http_chunk, bytes);
