@@ -8,6 +8,7 @@
 #include "json_of.h"
 #include "layers_look.h"
 #include "layers_session.h"
+#include "record_head.h"
 #include "session_in_process.h"
 #include "session_list.h"
 #include "spisor/definition.h"
@@ -121,6 +122,97 @@ static void lay_session(void) {
     cJSON_Delete(front);
 }
 
+static int heard;
+
+static void hear(void *context, const char *line, const char *fix, int is_passing) {
+    (void)context;
+    (void)is_passing;
+    CHECK(fix != NULL && strstr(line, "could not give back") != NULL);
+    heard++;
+}
+
+static int goes_on(void *context, runtime_wait wait) {
+    (void)context;
+    (void)wait;
+    return 0;
+}
+
+static const runtime_caller listener = {NULL, hear, goes_on};
+
+static void hold_exporter(void) {
+    char *problem = NULL;
+    char *path = runtime_holders_path(state, EXPORTER, ".json", &problem);
+    double self = (double)current_process_id();
+    runtime_holders_record record = {NAN, NAN, NAN, &self, 1, NAN, NULL};
+    CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
+    spisor_memory_release(path);
+}
+
+static size_t holders_of_exporter(void) {
+    char *problem = NULL;
+    char *path = runtime_holders_path(state, EXPORTER, ".json", &problem);
+    runtime_holders_record record = runtime_no_holders();
+    CHECK(runtime_read_holders(path, &record));
+    size_t count = record.count;
+    runtime_free_holders(&record);
+    spisor_memory_release(path);
+    return count;
+}
+
+/** Has *session be open with one layer that this process holds and nobody runs. */
+static void hold_one_layer(runtime_layers_session *session, const cJSON *layers) {
+    hold_exporter();
+    session->launch = (launch_session){.place = &session->place, .loader_id = FRONT, .layers = layers,
+                                       .caller = &listener, .holder = (double)current_process_id(),
+                                       .lock = SPISOR_MUTEX_INIT};
+    runtime_condition_init(&session->launch.woken);
+    session->is_open = 1;
+}
+
+/** Closes the session with allocation `attempt` failing, then again without; whether the first ran whole. */
+static int is_closed_whole(runtime_layers_session *session, const cJSON *layers, allocation_failure_mode mode,
+                           uint64_t attempt) {
+    hold_one_layer(session, layers);
+    fail_allocation(mode, attempt);
+    spisor_status status = service()->close(NULL, session, NULL);
+    int ran_whole = !spisor_memory_failed();
+    spisor_memory_fail_at(0);
+    size_t held = holders_of_exporter();
+    CHECK(status == SPISOR_OK || (!ran_whole && status == SPISOR_OUT_OF_MEMORY));
+    CHECK((status == SPISOR_OK) == (held == 0));
+    CHECK((status == SPISOR_OK) == !session->is_open);
+    CHECK(service()->close(NULL, session, NULL) == SPISOR_OK && !session->is_open && holders_of_exporter() == 0);
+    if (check_failures != 0) {
+        fprintf(stderr, "close: failing allocation %llu answered %d and left %d holders\n", (unsigned long long)attempt,
+                (int)status, (int)held);
+    }
+    return ran_whole;
+}
+
+/** A hold that stays keeps a layer alive for as long as this program runs, so the program has to hear of it. */
+static void a_close_that_cannot_give_a_hold_back_says_so(runtime_layers_session *session, const cJSON *layers) {
+    for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
+        uint64_t attempt = 1;
+        CHECK(is_closed_whole(session, layers, (allocation_failure_mode)mode, 0));
+        while (check_failures == 0 && !is_closed_whole(session, layers, (allocation_failure_mode)mode, attempt)) {
+            attempt++;
+        }
+        printf("close%s: failures 1 to %llu checked\n", allocation_failure_mode_name((allocation_failure_mode)mode),
+               (unsigned long long)(attempt - 1));
+    }
+}
+
+static void a_close_tells_of_a_hold_that_is_refused(runtime_layers_session *session, const cJSON *layers) {
+    char *problem = NULL;
+    char *lock = runtime_holders_path(state, EXPORTER, RUNTIME_HOLDERS_LOCK_EXTENSION, &problem);
+    heard = 0;
+    hold_one_layer(session, layers);
+    CHECK(spisor_make_directories(lock) == SPISOR_OK);
+    CHECK(service()->close(NULL, session, NULL) == SPISOR_OK && !session->is_open);
+    CHECK(heard == 1 && holders_of_exporter() == 1);
+    spisor_memory_release(lock);
+}
+
 /** @implNote The list of layers in the launch is another than the session began with, as the watch replaces that one. */
 int main(void) {
     spisor_value_tree manifest;
@@ -139,6 +231,10 @@ int main(void) {
         every_failure_of("users_environment", read_users, NULL, (allocation_failure_mode)mode);
         every_failure_of("look", look, &session, (allocation_failure_mode)mode);
     }
+    cJSON *layers = parsed_json("[{\"language\": \"fixture-two\", \"hostId\": \"" EXPORTER "\"}]");
+    a_close_that_cannot_give_a_hold_back_says_so(&session, layers);
+    a_close_tells_of_a_hold_that_is_refused(&session, layers);
+    cJSON_Delete(layers);
     cJSON_Delete(replaced);
     cJSON_Delete(session.starts);
     cJSON_Delete(session.registration);
