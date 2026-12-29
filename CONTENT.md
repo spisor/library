@@ -732,9 +732,9 @@ which headers belong to one connection and are left out is said beside `all_head
 login or a key, so it belongs in no log. The response is the head alone: its `body` is a handle of its own, which `read`
 and `limited` take, so a host program whose binding copies an answer and releases it at once reads the body all the
 same. The header's own text holds an example that reads a stream to its end or stops early. A request names a cancel
-`open_cancel` made, and `cancel` on it stops that request from any thread at any point: an `open` waiting for its head,
-a `read` waiting on the body and every later one answer REFUSED saying it was cancelled, and a later `open` naming it is
-refused unsent. A cancel serves one request at a time, from its `open` until its body is released. `release_body`
+`open_cancel` made, and `cancel` on it stops that request from any thread at any point: an `open` waiting for its
+head or for a place, a `read` waiting on the body and every later one answer REFUSED saying it was cancelled, and a
+later `open` naming it is refused unsent. A cancel serves one request at a time, from its `open` until its body is released. `release_body`
 never waits, so it may be called on a host program's event loop: it asks a transfer still running to stop, and the
 transfer ends by itself and frees what is left. A thread that is over is joined by the next one to be over or by the
 scope's release, so none outlives its scope and the library can be unloaded after it. A scope holds at most

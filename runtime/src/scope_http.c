@@ -23,38 +23,49 @@
 #if defined(RUNTIME_SCOPE_TEST_HOOKS)
 #include "scope_test_hooks.h"
 
-static struct {
+typedef struct test_gate {
     spisor_mutex lock;
     runtime_condition let_go;
     int held;
-} endings = {SPISOR_MUTEX_INIT, RUNTIME_CONDITION_INIT, 0};
+} test_gate;
 
-static void set_endings_held(int held) {
-    spisor_mutex_lock(&endings.lock);
-    endings.held = held;
-    runtime_condition_wake_all(&endings.let_go);
-    spisor_mutex_unlock(&endings.lock);
+static test_gate endings = {SPISOR_MUTEX_INIT, RUNTIME_CONDITION_INIT, 0};
+static test_gate redirects = {SPISOR_MUTEX_INIT, RUNTIME_CONDITION_INIT, 0};
+
+static void set_held(test_gate *gate, int held) {
+    spisor_mutex_lock(&gate->lock);
+    gate->held = held;
+    runtime_condition_wake_all(&gate->let_go);
+    spisor_mutex_unlock(&gate->lock);
 }
 
 void runtime_scope_test_hold_ending_transfers(void) {
-    set_endings_held(1);
+    set_held(&endings, 1);
 }
 
 void runtime_scope_test_let_ending_transfers_go(void) {
-    set_endings_held(0);
+    set_held(&endings, 0);
 }
 
-static void wait_while_endings_are_held(void) {
-    spisor_mutex_lock(&endings.lock);
-    while (endings.held) {
-        runtime_condition_wait(&endings.let_go, &endings.lock);
+void runtime_scope_test_hold_redirects(void) {
+    set_held(&redirects, 1);
+}
+
+void runtime_scope_test_let_redirects_go(void) {
+    set_held(&redirects, 0);
+}
+
+static void wait_while_held(test_gate *gate) {
+    spisor_mutex_lock(&gate->lock);
+    while (gate->held) {
+        runtime_condition_wait(&gate->let_go, &gate->lock);
     }
-    spisor_mutex_unlock(&endings.lock);
+    spisor_mutex_unlock(&gate->lock);
 }
 
-#define WAIT_WHILE_ENDINGS_ARE_HELD() wait_while_endings_are_held()
+#define WAIT_WHILE_HELD(gate) wait_while_held(&(gate))
 #else
-#define WAIT_WHILE_ENDINGS_ARE_HELD() ((void)0)
+#define WAIT_WHILE_HELD(gate) ((void)0)
 #endif
 
 /**
@@ -103,18 +114,21 @@ static spisor_status refuse_released_scope(spisor_refusal *refusal) {
 
 /**
  * Lists a body in one of the scope's places, its transfer counted as running, refusing when the scope was released or
- * every place is taken. A place whose body was released is waited for, since its transfer is about to be over.
+ * every place is taken. A place whose body was released is waited for, since its transfer is about to be over, until
+ * the new body's own cancel is cancelled.
  */
 static spisor_status list_body(runtime_scope_bodies *bodies, runtime_http_body *body, spisor_refusal *refusal) {
     spisor_status status = SPISOR_OK;
     spisor_mutex_lock(&bodies->lock);
-    while (!bodies->ended && bodies->count >= RUNTIME_HTTP_OPEN_RESPONSES && bodies->ending > 0) {
+    while (!bodies->ended && bodies->count >= RUNTIME_HTTP_OPEN_RESPONSES && bodies->ending > 0 &&
+           runtime_http_transfer_check(body->transfer, NULL) == SPISOR_OK) {
         runtime_condition_wait(&bodies->changed, &bodies->lock);
     }
     if (bodies->ended) {
         status = refuse_released_scope(refusal);
     } else if (bodies->count >= RUNTIME_HTTP_OPEN_RESPONSES) {
-        status = refuse_full(refusal);
+        status = runtime_http_transfer_check(body->transfer, refusal);
+        status = status == SPISOR_OK ? refuse_full(refusal) : status;
     } else {
         body->next = bodies->first;
         if (bodies->first != NULL) {
@@ -179,13 +193,22 @@ static void hear_finished(void *context) {
     runtime_http_body *body = context;
     runtime_scope_bodies *bodies = &body->scope->bodies;
     runtime_http_body *before;
-    WAIT_WHILE_ENDINGS_ARE_HELD();
+    WAIT_WHILE_HELD(endings);
     spisor_mutex_lock(&bodies->lock);
     before = bodies->finished;
     bodies->finished = body;
     note_over(bodies, body);
     spisor_mutex_unlock(&bodies->lock);
     join_body(before);
+}
+
+/** Wakes an open waiting for a place, which its cancel ends. */
+static void hear_cancelled(void *context) {
+    const runtime_http_body *body = context;
+    runtime_scope_bodies *bodies = &body->scope->bodies;
+    spisor_mutex_lock(&bodies->lock);
+    runtime_condition_wake_all(&bodies->changed);
+    spisor_mutex_unlock(&bodies->lock);
 }
 
 /** The member a request carries unusably, or NULL for a request open can send. */
@@ -235,6 +258,7 @@ static spisor_status check_request(const runtime_http_request *request, runtime_
 static runtime_http_hop judge_hop(void *context, const char *url) {
     const runtime_http_body *body = context;
     int allowed = 0;
+    WAIT_WHILE_HELD(redirects);
     if (runtime_http_may_reach(body->scope, url, &allowed) != SPISOR_OK || !allowed) {
         return RUNTIME_HTTP_HOP_NOT_NAMED;
     }
@@ -264,16 +288,28 @@ static void let_go_of(runtime_http_body *body) {
 }
 
 static spisor_status start_listed(runtime_http_body *body, spisor_refusal *refusal) {
-    const runtime_http_listener listener = {judge_hop, hear_finished, body};
     int started = 0;
     spisor_status status;
     runtime_atomic_increment(&body->references);
-    status = runtime_http_transfer_start(body->transfer, &listener, &started, refusal);
+    status = runtime_http_transfer_start(body->transfer, &started, refusal);
     if (!started) {
         spisor_mutex_lock(&body->scope->bodies.lock);
         note_over(&body->scope->bodies, body);
         spisor_mutex_unlock(&body->scope->bodies.lock);
         drop_body(body);
+    }
+    return status;
+}
+
+/** Lists a body its request's cancel serves already, so the wait for a place can be cancelled. */
+static spisor_status take_place(runtime_http_body *body, spisor_refusal *refusal) {
+    const runtime_http_listener listener = {judge_hop, hear_finished, hear_cancelled, body};
+    spisor_status status = runtime_http_transfer_listen(body->transfer, &listener, refusal);
+    if (status == SPISOR_OK) {
+        status = list_body(&body->scope->bodies, body, refusal);
+    }
+    if (status != SPISOR_OK) {
+        runtime_http_transfer_let_go(body->transfer);
     }
     return status;
 }
@@ -292,7 +328,7 @@ static spisor_status start_in_scope(runtime_plugin_scope *scope, runtime_http_tr
         return SPISOR_OUT_OF_MEMORY;
     }
     body->unrouted = unrouted;
-    status = list_body(&scope->bodies, body, refusal);
+    status = take_place(body, refusal);
     if (status != SPISOR_OK) {
         drop_body(body);
         return status;
