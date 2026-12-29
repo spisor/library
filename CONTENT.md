@@ -204,8 +204,8 @@ checks itself against this copy, and `terminal_pages_text_is_what_its_header_say
 | `cache` | `include/runtime/cache.h` | `install`, `installed`, `check`, `damaged`, `locate`, `platform`, `sweep`, `deploy` |
 | `updates` | `include/runtime/updates.h` | `apply`, `check`, `rollback`, `recorded`, `run` |
 | `boot` | `include/runtime/boot.h` | `read`, `write`, `resolve` |
-| `processes` | `include/runtime/processes.h` | `hold`, `release`, `prune`, `ready`, `await_ready`, `record_run`, `live_runs`, `remove_runs`, `run_action` |
-| `hosts` | `include/runtime/hosts.h` | `register_host`, `list`, `remove`, `provenance`, `start`, `layer_start` |
+| `processes.2` | `include/runtime/processes.h` | `hold`, `release`, `prune`, `ready`, `await_ready`, `record_run`, `live_runs`, `remove_runs`, `run_action` |
+| `hosts.2` | `include/runtime/hosts.h` | `register_host`, `list`, `remove`, `provenance`, `start`, `layer_start` |
 | `loader` | `include/runtime/loader.h` | `check`, `home`, `installed` |
 | `detect` | `include/runtime/detect.h` | `on_path` |
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |

@@ -86,7 +86,7 @@ static int fill_origin(const spisor_program *program, origin_texts *texts, runti
 /** Registers the host and asks for its commands, as answer says then; 0 as spisor_program_register. */
 static int register_host(spisor_program *program, const spisor_program_registration *asked, cJSON *answer,
                          cJSON **refusal) {
-    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts", SERVICE_REVISION, refusal);
+    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts.2", SERVICE_REVISION, refusal);
     origin_texts texts;
     runtime_registry_provenance origin = SPISOR_INIT(runtime_registry_provenance);
     if (hosts == NULL || !fill_origin(program, &texts, &origin)) {
