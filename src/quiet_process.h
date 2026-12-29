@@ -33,6 +33,9 @@ typedef int spisor_stream;
  * hard kill included. What is left of them when the child ends by itself is ended too, or with `leaves_rest` let go.
  * The run answers once all it ends have ended, the child too. Where that is not known five seconds after it began to end
  * them, as when the system holds one in a call nothing ends, it answers with `may_still_run` 1, the outcome the same.
+ * As soon as `is_left`, NULL for never and asked with `left_by` as `is_given_up` is, says so, the run answers at once and
+ * the child goes on with all it started, also after this process: nobody reads what it writes any more, and nothing
+ * stops it.
  * On Windows `line`, when not NULL, is the whole command line, which names the program in place of the other two.
  *
  * @implNote Both files are opened here, through the wide APIs on Windows, so a path the child could not take as an
@@ -52,6 +55,8 @@ typedef struct spisor_quiet_run {
     unsigned most_milliseconds;
     int (*is_given_up)(void *given_up_by);
     void *given_up_by;
+    int (*is_left)(void *left_by);
+    void *left_by;
     spisor_process_stop *stop;
     int is_grouped;
     int leaves_rest;
@@ -67,6 +72,8 @@ typedef enum spisor_quiet_outcome {
     SPISOR_QUIET_STOPPED,
     /** Its time was up, or it was given up. */
     SPISOR_QUIET_TIMED_OUT,
+    /** The child was left, and goes on. */
+    SPISOR_QUIET_LEFT,
     /** The child ran, and the system would not say how it ended. */
     SPISOR_QUIET_LOST,
     /** Nothing ran, `error` the system's reason. */
@@ -98,6 +105,8 @@ typedef struct spisor_quiet_end {
  */
 spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *run);
 
+/** What a reason says of a run that was left. */
+#define SPISOR_QUIET_GOES_ON "nobody waited for it any longer, and it goes on by itself"
 /** What a reason says behind the rest of a run with `may_still_run`. */
 #define SPISOR_QUIET_MAY_STILL_RUN ", though something it started may still run"
 

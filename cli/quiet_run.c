@@ -8,6 +8,7 @@
 #include "cli/refusal.h"
 #include "followed_entry.h"
 #include "quiet_process.h"
+#include "spisor/mutex.h"
 #include "utf8_text.h"
 
 #if defined(_WIN32)
@@ -22,11 +23,16 @@
 
 struct cli_quiet_stop {
     spisor_process_stop stop;
+    spisor_mutex lock;
+    int is_left;
 };
 
 cli_quiet_stop *cli_open_quiet_stop(void) {
+    static const spisor_mutex UNHELD = SPISOR_MUTEX_INIT;
     cli_quiet_stop *stop = spisor_memory_allocate(sizeof *stop);
     if (stop != NULL) {
+        stop->lock = UNHELD;
+        stop->is_left = 0;
         spisor_process_stop_prepare(&stop->stop);
     }
     return stop;
@@ -34,6 +40,20 @@ cli_quiet_stop *cli_open_quiet_stop(void) {
 
 void cli_request_quiet_stop(cli_quiet_stop *stop) {
     spisor_process_stop_request(&stop->stop);
+}
+
+void cli_leave_quiet_run(cli_quiet_stop *stop) {
+    spisor_mutex_lock(&stop->lock);
+    stop->is_left = 1;
+    spisor_mutex_unlock(&stop->lock);
+}
+
+static int is_left(void *context) {
+    cli_quiet_stop *stop = context;
+    spisor_mutex_lock(&stop->lock);
+    int is_left = stop->is_left;
+    spisor_mutex_unlock(&stop->lock);
+    return is_left;
 }
 
 void cli_free_quiet_stop(cli_quiet_stop *stop) {
@@ -101,6 +121,7 @@ static cJSON *refusal_of(const cli_quiet_run *run, const spisor_quiet_end *end) 
         case SPISOR_QUIET_TIMED_OUT:
             return timeout_refusal(run, end);
         case SPISOR_QUIET_STOPPED:
+        case SPISOR_QUIET_LEFT:
         case SPISOR_QUIET_LOST:
             spisor_quiet_reason(end, reason);
             return cli_refusal(parts, 3, "ask again");
@@ -131,6 +152,8 @@ static int run_program(const cli_quiet_run *run, const char *executable, const c
                               .environment = run->environment,
                               .directory = run->directory,
                               .most_milliseconds = run->timeout_milliseconds,
+                              .is_left = run->stop == NULL ? NULL : is_left,
+                              .left_by = run->stop,
                               .stop = run->stop == NULL ? NULL : &run->stop->stop,
                               .is_grouped = 1,
                               .leaves_rest = 1};
