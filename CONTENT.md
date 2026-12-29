@@ -1761,6 +1761,7 @@ name, is linked from its every object without `runtime`, so what needs more does
   set otherwise, the settings from before are put back, the second screen, the mouse, the focus, marked pastes and the key
   protocols are ended and the cursor is shown. After any other end nothing is written, nor in a terminal
   of another session. Windows does not say that a program was killed: who ends one chooses its code.
+  `cli/run_command.h` runs a command the user has that way, and starts the program behind the batch file npm wrote itself.
 - **Stops** (`cli/stops.h`): Ctrl+C, a closed terminal and a request to end are taken as a question a program asks when it
   is ready to end, so it can put away what it opened first.
 
