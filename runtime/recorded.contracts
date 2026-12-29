@@ -569,7 +569,7 @@ struct runtime_secrets_definition runtime_secrets_definition sized 2
 enum runtime_secrets_definition runtime_secret_location
   entry RUNTIME_SECRET_LOCATION_STORE 1
   entry RUNTIME_SECRET_LOCATION_FILE 2
-contract registry 1
+contract registry 2
   answered-by runtime_registry_definition_of
 definition runtime_registry_definition 7
 operation runtime_registry_definition register_host status
@@ -629,6 +629,12 @@ struct runtime_registry_definition runtime_registration sized 8
   member provenance pointer struct runtime_registry_provenance - -
   member requires_command u32 none - - -
   member start pointer struct runtime_registry_start - -
+  member label text none - - -
+  member closing text none - - -
+  member front_door text none - - -
+  member requires texts none - requires_count -
+  member requires_count size none - - -
+  member serves_inside u32 none - - -
 struct runtime_registry_definition runtime_registry_register_argument sized 3
   member size u32 none - - -
   member state text none - - -
@@ -1887,7 +1893,7 @@ struct runtime_boot_definition runtime_boot_definition sized 2
 struct runtime_boot_definition runtime_item_version unsized 0
   member id text none - - -
   member version text none - - -
-contract processes 1
+contract processes.2 1
   answered-by runtime_processes_definition_of
 definition runtime_processes_definition 15
 operation runtime_processes_definition hold status
@@ -2030,8 +2036,8 @@ struct runtime_processes_definition runtime_processes_ready_argument sized 8
   member state text none - - -
   member host_id text none - - -
   member pid i64 none - - -
-  member environment array struct runtime_variable environment_count -
-  member environment_count size none - - -
+  member address text none - - -
+  member authorization text none - - -
   member refused text none - - -
   member fix text none - - -
 struct runtime_processes_definition runtime_processes_await_argument sized 5
@@ -2042,8 +2048,8 @@ struct runtime_processes_definition runtime_processes_await_argument sized 5
   member timeout_milliseconds i64 none - - -
 struct runtime_processes_definition runtime_processes_await_answer sized 4
   member size u32 none - - -
-  member environment array struct runtime_variable environment_count -
-  member environment_count size none - - -
+  member address text none - - -
+  member authorization text none - - -
   member storage storage none - - -
 struct runtime_processes_definition runtime_processes_record_argument sized 7
   member size u32 none - - -
@@ -2101,7 +2107,7 @@ struct runtime_processes_definition runtime_processes_run_action_answer sized 5
 struct runtime_processes_definition runtime_processes_definition sized 2
   member size u32 none - - -
   member context context none - - -
-contract hosts 1
+contract hosts.2 1
   answered-by runtime_hosts_definition_of
 definition runtime_hosts_definition 11
 operation runtime_hosts_definition register_host status
@@ -2216,13 +2222,12 @@ struct runtime_hosts_definition runtime_hosts_timers unsized 0
   member record_run_milliseconds f64 none - - -
   member prune_failures_before_exit u32 none - - -
   member update_check_milliseconds f64 none - - -
-struct runtime_hosts_definition runtime_hosts_start_answer sized 12
+struct runtime_hosts_definition runtime_hosts_start_answer sized 11
   member size u32 none - - -
   member places pointer struct runtime_places_answer - -
   member version text none - - -
   member home text none - - -
   member requires_command u32 none - - -
-  member application pointer value - - -
   member settings pointer value - - -
   member plan pointer struct runtime_updates_apply_answer - -
   member reused_recorded_run u32 none - - -
@@ -2310,6 +2315,12 @@ struct runtime_hosts_definition runtime_registration sized 8
   member provenance pointer struct runtime_registry_provenance - -
   member requires_command u32 none - - -
   member start pointer struct runtime_registry_start - -
+  member label text none - - -
+  member closing text none - - -
+  member front_door text none - - -
+  member requires texts none - requires_count -
+  member requires_count size none - - -
+  member serves_inside u32 none - - -
 struct runtime_hosts_definition runtime_registry_list_argument sized 2
   member size u32 none - - -
   member state text none - - -
@@ -3557,4 +3568,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3559
+end 3570

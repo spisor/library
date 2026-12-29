@@ -3,7 +3,7 @@
 
 /**
  * @file
- * runtime's `processes` service: the background hosts kept alive while a holder process lives, recorded under
+ * runtime's `processes.2` service: the background hosts kept alive while a holder process lives, recorded under
  * state/processes/, the readiness a session host publishes there, and the run records under state/bundles/runs/ that
  * name what every live start runs, and the child that runs one declared action. A size-prefixed struct is read only up
  * to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for the call; what an answer or a refusal
