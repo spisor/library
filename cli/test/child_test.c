@@ -225,7 +225,7 @@ static int run_in_place(const char *script) {
         cJSON *arguments = cJSON_CreateArray();
         cJSON_AddItemToArray(arguments, cJSON_CreateString("-c"));
         cJSON_AddItemToArray(arguments, cJSON_CreateString(script));
-        cJSON_Delete(cli_replace_process("/bin/sh", arguments, NULL));
+        cJSON_Delete(cli_replace_process("/bin/sh", arguments));
         _exit(127);
     }
     CHECK(child > 0 && waitpid(child, &status, 0) == child);
@@ -278,7 +278,7 @@ static void quit_this_program(double pid, void *unused) {
 
 /** As with Ctrl+\\, which the terminal sends to both, while the child takes it for a key of its own. */
 static void a_quit_the_child_takes_does_not_end_this_program(void) {
-    const cli_child_watch watch = {quit_this_program, NULL, 0, NULL};
+    const cli_child_watch watch = {quit_this_program, NULL};
     CHECK(run_child("trap '' QUIT; sleep 0.2; exit 7", &watch) == 7);
 }
 
