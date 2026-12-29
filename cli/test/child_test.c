@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/syscall.h>
 #include <sys/resource.h>
@@ -270,6 +271,30 @@ static void start_holding_back(const char *program) {
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+static void quit_this_program(double pid, void *unused) {
+    (void)pid, (void)unused;
+    CHECK(raise(SIGQUIT) == 0);
+}
+
+/** As with Ctrl+\\, which the terminal sends to both, while the child takes it for a key of its own. */
+static void a_quit_the_child_takes_does_not_end_this_program(void) {
+    const cli_child_watch watch = {quit_this_program, NULL, 0, NULL};
+    CHECK(run_child("trap '' QUIT; sleep 0.2; exit 7", &watch) == 7);
+}
+
+/** nohup ignores a closed terminal for all that is started under it. */
+static void a_child_ignores_what_this_program_was_started_to_ignore(void) {
+    static const int NUMBERS[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+    for (size_t index = 0; index < sizeof NUMBERS / sizeof *NUMBERS; index++) {
+        char script[64];
+        snprintf(script, sizeof script, "kill -%d $$; exit 3", NUMBERS[index]);
+        CHECK(run_child(script, NULL) == 128 + NUMBERS[index]);
+        signal(NUMBERS[index], SIG_IGN);
+        CHECK(run_child(script, NULL) == 3);
+        CHECK(signal(NUMBERS[index], SIG_DFL) == SIG_IGN);
+    }
+}
+
 static int is_asked(const char *only, const char *name) {
     return only == NULL || strcmp(only, name) == 0;
 }
@@ -300,6 +325,12 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "terminate")) {
         a_terminate_another_thread_takes_reaches_the_child();
+    }
+    if (is_asked(only, "quit")) {
+        a_quit_the_child_takes_does_not_end_this_program();
+    }
+    if (is_asked(only, "ignored")) {
+        a_child_ignores_what_this_program_was_started_to_ignore();
     }
     return check_summary("cli_child_test");
 }
