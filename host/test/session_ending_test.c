@@ -24,6 +24,8 @@
  */
 
 #define STATE RUNTIME_SCRATCH_PATH "/session-ending"
+/** Apart from STATE, which Windows could not empty while the program started here has it open. */
+#define FRONT_STATE RUNTIME_SCRATCH_PATH "/session-ending-front"
 #define LANGUAGE "two"
 /** No system gives a process this number. */
 #define ENDED_PROCESS 2000000000
@@ -129,9 +131,9 @@ static void each_end_pauses_longer_until_it_is_given_up(end_noter note, runtime_
 
 /** Its program is this test, which ends at once when told a word. */
 static void a_front_door_that_ended_is_not_started_uncounted(const char *program) {
-    start_empty_directory(STATE);
-    CHECK(spisor_make_directories(STATE "/processes") == SPISOR_OK);
-    host_context context = {.environment = cJSON_CreateObject(), .state = STATE, .cache = STATE};
+    start_empty_directory(FRONT_STATE);
+    CHECK(spisor_make_directories(FRONT_STATE "/processes") == SPISOR_OK);
+    host_context context = {.environment = cJSON_CreateObject(), .state = FRONT_STATE, .cache = FRONT_STATE};
     cJSON *layers = cJSON_Parse("[{\"hostId\": \"door\", \"language\": \"one\", \"arguments\": [\"ends\"]}]");
     CHECK(cJSON_AddStringToObject(cJSON_GetArrayItem(layers, 0), "executable", program) != NULL);
     launch_session session = {.context = &context, .loader_id = "door", .layers = layers,
