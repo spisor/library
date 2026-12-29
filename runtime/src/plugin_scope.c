@@ -250,6 +250,7 @@ void runtime_plugin_scope_release(runtime_plugin_scope *scope) {
     runtime_scope_host_free(&scope->host);
     runtime_scope_manifest_free(&scope->manifest);
     runtime_scope_directories_free(&scope->directories);
+    runtime_condition_destroy(&scope->bodies.changed);
     spisor_memory_release(scope);
 }
 
@@ -286,6 +287,7 @@ spisor_status runtime_plugin_scope_open(const char *manifest_path, runtime_plugi
         opened->references = 1;
         opened->calls.lock = unlocked;
         opened->calls.idle = quiet;
+        runtime_condition_init(&opened->bodies.changed);
     }
     if (status == SPISOR_NONE) {
         status = refuse_unstarted(refusal);

@@ -115,15 +115,17 @@ typedef struct runtime_http_body runtime_http_body;
  * `header_lines`, whole `Name: value` lines sent on every hop, which may carry no Authorization, Proxy-Authorization or
  * Cookie; `secret_header_lines`, whole lines sent only to the url's own origin, where an API key belongs; neither may
  * carry Content-Length or Transfer-Encoding, which are sent for the body as it is; `response_header_names`, the headers
- * the response answers by name; `deadline_milliseconds` for the whole transfer and `idle_milliseconds` for any next
- * byte, at least one of them above 0, so an answer that may be silent for long names a long idle limit and no deadline,
+ * the response answers by name; `deadline_milliseconds` for the whole transfer, a wait for a place included, and
+ * `idle_milliseconds` for any next byte, at least one of them above 0, so an answer that may be silent for long names a long idle limit and no deadline,
  * and `connect_milliseconds` for the connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`;
  * `proxy`, an `http://host:port` the request is tunnelled through, NULL for none, with `proxy_user` and
  * `proxy_password` sent to it as Basic credentials when given; `cancel`, a handle `open_cancel` made that stops the
  * request at any point, NULL for none; `route_key`, opaque text the route is asked with, such as an account id, NULL
  * for none; and `redirects_answered`, 1 when a GET's redirect is to be the response, as any other method's always is:
  * nothing is followed, and where it leads is its `Location` header. That url may hold a login or a key, so it belongs
- * in no log. First shape ends at `redirects_answered`.
+ * in no log; and `empty_body_sent`, 1 when the request has a body even if `body_length` is 0, so that it says
+ * `Content-Length: 0`, where 0 sends an empty one as no body. A url holds no blank: write one in its path as `%20`.
+ * First shape ends at `empty_body_sent`.
  */
 typedef struct runtime_http_request {
     uint32_t size;
@@ -148,7 +150,8 @@ typedef struct runtime_http_request {
     const char *proxy_password;
     runtime_http_cancel *cancel;
     const char *route_key;
-    uint64_t redirects_answered;
+    uint32_t redirects_answered;
+    uint32_t empty_body_sent;
 } runtime_http_request;
 
 /** One header: its `name`, and the `value` the response sent, NULL for one the request asked for and it sent none. */
@@ -165,8 +168,9 @@ typedef struct runtime_http_header {
  * variable of its own before that; it is read after it as well as before, and released with `release_body` whether or
  * not it was read. First shape ends at `storage`.
  *
- * The order of different names and the case of a name are not kept on every system. A value is the bytes sent, in
- * whatever encoding, and the body is as sent too, never decoded.
+ * On Windows the order of different names and the case of a name may be others than the server sent. A value is the
+ * bytes sent, in whatever encoding, and the body is as sent too, never decoded; a binding whose texts are UTF-8, as in
+ * TypeScript, hands over U+FFFD for each byte of a value that is none.
  *
  * Some of them belong to the connection the response came over, and whoever hands it on leaves them out: `Connection`
  * and every header it names, `Keep-Alive`, `Transfer-Encoding`, `Trailer`, `Upgrade` and every `Proxy-*`.
@@ -208,11 +212,12 @@ typedef struct runtime_http {
      * network.
      *
      * @return OK with the response open; MALFORMED for a request short of its first shape, no url, a NULL array or
-     * body beside a count above zero, a NULL line or name, `limited` or `redirects_answered` other than 0 or 1, or a
-     * cancel serving another request whose body is not released; REFUSED, sending nothing, for a url or a proxy whose
-     * origin the plugin's access does not name, for a cancel already cancelled, and for a scope already holding
-     * RUNTIME_HTTP_OPEN_RESPONSES bodies nobody released or already released itself; REFUSED once its cancel was
-     * cancelled while it waited, its refusal saying so; REFUSED for a redirect to an origin the access does not name,
+     * body beside a count above zero, a NULL line or name, `limited`, `redirects_answered` or `empty_body_sent`
+     * other than 0 or 1, or a cancel serving another request whose body is not released; REFUSED, sending nothing,
+     * for a url or a proxy whose origin the plugin's access does not name, for a cancel already cancelled, and for a
+     * scope already released itself or holding RUNTIME_HTTP_OPEN_RESPONSES (256) bodies nobody released, or as many
+     * whose places were not free before the request's deadline; REFUSED once its cancel was cancelled while it waited,
+     * its refusal saying so; REFUSED for a redirect to an origin the access does not name,
      * which is never contacted, and for a transfer that ended before its head or whose head HTTP does not allow or is
      * past 64 KiB; REFUSED, sending nothing, naming the route plugin, for a route that refused, failed, ended while it
      * was asked, or chose an unusable way or a proxy its plugin's access does not name; OUT_OF_MEMORY.
@@ -247,7 +252,8 @@ typedef struct runtime_http {
     /**
      * Lets go of a body no call runs on, exactly once, also once the scope is gone; NULL does nothing. It never waits:
      * a transfer still running is asked to stop, ends by itself soon after, and frees what is left. Only the scope's
-     * release waits for one still ending, and an `open` that needs its place, unless it is cancelled.
+     * release waits for one still ending, and an `open` that needs its place, until its cancel or its deadline ends
+     * that wait.
      */
     void (*release_body)(void *context, runtime_http_body *body);
     void (*release_chunk)(void *context, runtime_http_chunk *chunk);

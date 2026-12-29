@@ -3170,7 +3170,7 @@ struct runtime_http spisor_refusal sized 4
   member detail text none - - -
   member fix text none - - -
   member storage storage none - - -
-struct runtime_http runtime_http_request sized 23
+struct runtime_http runtime_http_request sized 24
   member size u32 none - - -
   member url text none - - -
   member method text none - - -
@@ -3193,7 +3193,8 @@ struct runtime_http runtime_http_request sized 23
   member proxy_password text none - - -
   member cancel handle none runtime_http_cancel - release_cancel
   member route_key text none - - -
-  member redirects_answered u64 none - - -
+  member redirects_answered u32 none - - -
+  member empty_body_sent u32 none - - -
 struct runtime_http runtime_http_header unsized 0
   member name text none - - -
   member value text none - - -
@@ -3671,4 +3672,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3673
+end 3674

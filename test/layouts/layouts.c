@@ -322,6 +322,7 @@ static void print_http_layouts(void) {
     FIELD(runtime_http_request, cancel);
     FIELD(runtime_http_request, route_key);
     FIELD(runtime_http_request, redirects_answered);
+    FIELD(runtime_http_request, empty_body_sent);
     SIZE(runtime_http_request);
     FIELD(runtime_http_header, name);
     FIELD(runtime_http_header, value);
