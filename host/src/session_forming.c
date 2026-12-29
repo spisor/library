@@ -17,7 +17,7 @@
 #include "holders.h"
 #include "host_output.h"
 #include "json_members.h"
-#include "cli/stops.h"
+#include "opening_stop.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "processes.h"
@@ -57,7 +57,7 @@ int host_is_stopping(launch_session *session) {
     spisor_mutex_lock(&session->lock);
     int stopping = session->stopping;
     spisor_mutex_unlock(&session->lock);
-    return stopping || cli_stop_code() != 0;
+    return stopping || host_asks_to_stop(HOST_WAIT_OPENING);
 }
 
 static double pid_of(const launch_session *session, const cJSON *layer) {
@@ -543,14 +543,14 @@ static int hold_in_place(launch_session *session, const cJSON *layer, cJSON **re
     return 1;
 }
 
-/** Holds every layer not left out, each once the one before has planned its run. */
-static int hold_layers(launch_session *session, double deadline, cJSON **refusal) {
+/** Holds every layer from the first-th on that is not left out, each once the one before has planned its run. */
+static int hold_layers(launch_session *session, int first, double deadline, cJSON **refusal) {
     int count = cJSON_GetArraySize(session->layers);
     int held = 1;
     for (int index = 0; held && index < count; index++) {
         const cJSON *layer = cJSON_GetArrayItem(session->layers, index);
         held = is_left_out(session, layer) ||
-               (hold_in_place(session, layer, refusal) &&
+               ((index < first || hold_in_place(session, layer, refusal)) &&
                 (count == 1 || await_layers(session, index + 1, GOAL_PLANNED, deadline, refusal)));
     }
     return held;
@@ -580,10 +580,18 @@ static int read_left_out(launch_session *session) {
     return left_out != NULL;
 }
 
-int host_form_layers(launch_session *session, double deadline, cJSON **refusal) {
+static int form_layers_from(launch_session *session, int first, double deadline, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     return (cJSON_GetArraySize(session->layers) < 2 || runtime_settle_session_wire(&place, NULL, refusal)) &&
-           read_left_out(session) && hold_layers(session, deadline, refusal);
+           read_left_out(session) && hold_layers(session, first, deadline, refusal);
+}
+
+int host_form_layers(launch_session *session, double deadline, cJSON **refusal) {
+    return form_layers_from(session, 0, deadline, refusal);
+}
+
+int host_form_beside_front(launch_session *session, double deadline, cJSON **refusal) {
+    return form_layers_from(session, 1, deadline, refusal);
 }
 
 /** Whether the layer looked at runs and wrote no record yet, as one whose launch failed before it planned its run. */
@@ -671,8 +679,8 @@ static int await_silent(launch_session *session, double *deadline) {
 /** The launch lock, waited for as long as another launch may take that gives a leaving layer its time first. */
 static spisor_lock *lock_to_form(launch_session *session, double *deadline, cJSON **refusal) {
     double since = runtime_clock_milliseconds();
-    spisor_lock *lock = lock_session(session, *deadline + HOST_LEAVING_MILLISECONDS, 1, refusal);
-    *deadline += fmin(runtime_clock_milliseconds() - since, HOST_LEAVING_MILLISECONDS);
+    spisor_lock *lock = lock_session(session, *deadline + RUNTIME_LEAVING_MILLISECONDS, 1, refusal);
+    *deadline += fmin(runtime_clock_milliseconds() - since, RUNTIME_LEAVING_MILLISECONDS);
     return lock;
 }
 
@@ -718,6 +726,47 @@ int host_starts_in_vain(const launch_session *session, const cJSON *wire, const 
     return look->life != LAYER_STARTING                              ? 0
            : imports_what_is_left_out(session, wire, look->record) ? 1
                                                                      : host_has_new_end(session, wire);
+}
+
+/**
+ * Counts the end of a front door that others hold and this launch starts anew, unless that was done, another layer's end
+ * is why or it said why it refused, and ends the pause it was to be started after; 0 when memory runs out.
+ *
+ * @implNote The run about to start writes over the one record of that end, and as long as the time a pause is over stands,
+ * the next end passes for counted.
+ */
+static int note_front_door(const launch_session *session, cJSON *wire) {
+    const cJSON *front = session->layers->child;
+    runtime_layer_look look;
+    int noted = runtime_look_at_layer(session->context->state, host_layer_identity(front), &look);
+    int has_ended = noted && look.life == LAYER_ENDED;
+    int is_new = noted && host_is_end_new(wire, front, &look) && runtime_json_text(look.record, "refused") == NULL;
+    int another = is_new ? host_has_new_end(session, wire) : 0;
+    noted = noted && another >= 0 && (!is_new || another || host_note_end(session, wire, front, &look) > 0);
+    runtime_end_look(&look);
+    return noted && (!has_ended || runtime_set_layer_back(wire, language_of(front), 0));
+}
+
+static int has_front_door_ended(const launch_session *session) {
+    runtime_layer_look look;
+    int has_ended = runtime_look_at_layer(session->context->state, host_layer_identity(session->layers->child), &look) &&
+                    look.life == LAYER_ENDED;
+    runtime_end_look(&look);
+    return has_ended;
+}
+
+/** note_front_door for a session of one layer, which has no wire record before an end is counted; 0 as begin_anew. */
+static int note_front_door_alone(const launch_session *session, cJSON **refusal) {
+    runtime_session_place place = host_session_place(session);
+    int out_of_memory = 0;
+    if (host_is_held_by_others(session) != 1 || !has_front_door_ended(session)) {
+        return 1;
+    }
+    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    wire = wire != NULL || out_of_memory ? wire : runtime_new_session_wire(refusal);
+    int noted = wire != NULL && note_front_door(session, wire) && runtime_write_session_wire(&place, wire, refusal);
+    cJSON_Delete(wire);
+    return noted;
 }
 
 /**
@@ -827,7 +876,8 @@ static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
         session->lateness = session->lateness == LATE_TO_FORM_ANEW ? FORMED_ANEW : session->lateness;
         taken = begin_anew(session, wire, refusal);
     } else if (taken && wire != NULL) {
-        taken = (is_again ? leave_out_what_failed(session, wire, refusal) : note_what_ended(session, wire, refusal)) &&
+        taken = (held == 0 || note_front_door(session, wire)) &&
+                (is_again ? leave_out_what_failed(session, wire, refusal) : note_what_ended(session, wire, refusal)) &&
                 runtime_write_session_wire(&place, wire, refusal);
     }
     cJSON_Delete(wire);
@@ -860,7 +910,8 @@ static int form_alone(launch_session *session, int is_again, double deadline, cJ
         formed = host_join_layers(session, session->holder, refusal);
         session->outdated = pid_of(session, front);
     }
-    return formed && host_form_layers(session, deadline, refusal);
+    return formed && (front == NULL || note_front_door_alone(session, refusal)) &&
+           host_form_layers(session, deadline, refusal);
 }
 
 /**

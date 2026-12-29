@@ -17,6 +17,7 @@
 #include "allocation_failure.h"
 #include "check.h"
 #include "definition_fixture.h"
+#include "failure_parts.h"
 #include "file_age.h"
 #include "file_times.h"
 #include "spisor/json_allocation.h"
@@ -1398,16 +1399,28 @@ static int answered_as_required(const failure_case *each, uint64_t attempt, spis
     return 1;
 }
 
-/**
- * Fails the operation's allocations one at a time until it runs whole, checking each failure as the file says and
- * as the case adds.
- */
 /** The failures a run checks, from the third and fourth arguments; a last of 0 checks until the case runs whole. */
 static uint64_t first_attempt = 1;
 static uint64_t last_attempt = 0;
 
+/** How many allocations the case makes when none fails. */
+static uint64_t clean_allocations(const failure_case *each) {
+    fresh_files();
+    if (each->prepare != NULL) {
+        each->prepare();
+    }
+    spisor_memory_fail_at(0);
+    CHECK(each->run() == SPISOR_OK);
+    return spisor_memory_attempts();
+}
+
+/**
+ * Fails the operation's allocations one at a time until it runs whole, checking each failure as the file says and
+ * as the case adds.
+ */
 static void every_failure_of_case(const failure_case *each, allocation_failure_mode mode) {
     const char *label = each->label;
+    uint64_t allocations = clean_allocations(each);
     uint64_t attempt = first_attempt;
     for (; attempt < 100000 && (last_attempt == 0 || attempt <= last_attempt); attempt++) {
         fresh_files();
@@ -1417,7 +1430,7 @@ static void every_failure_of_case(const failure_case *each, allocation_failure_m
         int64_t baseline = spisor_memory_live_blocks();
         fail_allocation(mode, attempt);
         spisor_status status = each->run();
-        int failed = spisor_memory_failed();
+        int ran_whole = ends_failure_loop(label, attempt, allocations, spisor_memory_failed());
         spisor_memory_fail_at(0);
         if (spisor_memory_live_blocks() != baseline) {
             fprintf(stderr, "%s: failing allocation %llu left %lld blocks live\n", label, (unsigned long long)attempt,
@@ -1425,7 +1438,7 @@ static void every_failure_of_case(const failure_case *each, allocation_failure_m
             check_failures++;
             return;
         }
-        if (!failed) {
+        if (ran_whole) {
             if (status != SPISOR_OK) {
                 fprintf(stderr, "%s: with no failure it answered %d\n", label, (int)status);
                 check_failures++;
@@ -1925,6 +1938,15 @@ static spisor_status check_a_catalog(void) {
     return status;
 }
 
+/** A local index that was deleted after a check, which leaves what the check kept. */
+static void a_gone_local_index(void) {
+    char index[1300];
+    a_local_index();
+    CHECK(check_a_catalog() == SPISOR_OK);
+    under_base(index, sizeof index, "index.json");
+    CHECK(runtime_remove_file_entry(index) == RUNTIME_ENTRY_DONE);
+}
+
 #define REMOTE_ORIGIN "https://catalog.test"
 #define REMOTE_INDEX_URL REMOTE_ORIGIN "/index.json"
 
@@ -2058,6 +2080,7 @@ static void every_cache_and_catalog_operation(void) {
                           a_remote_shaped_index, kept_nothing_beside_catalog_state);
     runtime_catalog_redirect_requests(NULL, NULL);
     every_checked_failure("catalog's current", read_the_current_catalog, a_local_index, NULL);
+    every_checked_failure("catalog's current of a gone index", read_the_current_catalog, a_gone_local_index, NULL);
     every_checked_failure("catalog's resolve", resolve_versions, NULL, NULL);
 }
 

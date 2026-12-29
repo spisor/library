@@ -7,7 +7,7 @@
 #include <sys/types.h>
 #endif
 
-/** What one run's child and all its descendants belong to: a job object on Windows, a process group elsewhere. */
+/** What one run's child and all its descendants belong to: a spisor_windows_job on Windows, a process group elsewhere. */
 #if defined(_WIN32)
 typedef void *spisor_process_group;
 #else
@@ -32,6 +32,15 @@ void spisor_process_stop_prepare(spisor_process_stop *stop);
  * run given it later stops its group as soon as it has one. Safe from any thread.
  */
 void spisor_process_stop_request(spisor_process_stop *stop);
+
+/** Whether the stop is requested. Safe from any thread. */
+int spisor_process_stop_is_requested(spisor_process_stop *stop);
+
+/** Whether the group of the run holding it was stopped, which does not say that it has ended. Safe from any thread. */
+int spisor_process_stop_has_stopped(spisor_process_stop *stop);
+
+/** What the child of a run that was stopped exits with. */
+int spisor_process_stop_exit_code(void);
 
 /** Gives the stop to one run; 0 when another run holds it, since a stop ends one run at a time. */
 int spisor_process_stop_enter(spisor_process_stop *stop);

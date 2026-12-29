@@ -61,7 +61,7 @@ static void hold_for_application(double pid, void *context) {
 
 static void stamp_run(void *context) {
     launch_watch *watched = context;
-    host_stamp_own_run(watched->run);
+    host_stamp_own_run_when_due(watched->run);
 }
 
 static cJSON *application_arguments(int count, char **arguments) {
@@ -80,7 +80,7 @@ static int run_application(launch_session *session, own_run *run, const char *bi
     cJSON *refusal = NULL;
     launch_watch watched = {session, run};
     cli_child_watch watch = {hold_for_application, run->record != NULL ? stamp_run : NULL,
-                              HOST_OWN_RUN_INTERVAL_MILLISECONDS, &watched};
+                              HOST_OWN_RUN_LOOK_MILLISECONDS, &watched};
     int exit_code = 1;
     int ran = host_run_application(binary, arguments, environment, &watch, &exit_code, &refusal);
     return ran ? exit_code : cli_refuse_printably(refusal);
@@ -91,7 +91,8 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     const host_context *context = run->context;
     cJSON *refusal = NULL;
     launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
-                              .home = host_text(loader->registration, "home"), .holder = host_process_id()};
+                              .home = host_text(loader->registration, "home"), .holder = host_process_id(),
+                              .own_run = run};
     cli_take_stops();
     int opened = host_open_session(&session, &refusal);
     cli_give_stops_back();
@@ -148,7 +149,7 @@ static int launch_recorded(own_run *run, const char *loader_id, int count, char 
  * sees this launch or is over before it: neither replaces a set the other half uses.
  */
 int host_launch(const host_context *context, const char *loader_id, int count, char **arguments) {
-    own_run run = {NULL, NULL, NULL};
+    own_run run = {0};
     cJSON *refusal = NULL;
     host_start_own_run(&run, context);
     int code = host_is_own_run_current(&run, &refusal) ? launch_recorded(&run, loader_id, count, arguments)

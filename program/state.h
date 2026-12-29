@@ -6,8 +6,10 @@
 #include <weivel/library.h>
 
 #include "program/program.h"
+#include "program/said_lines.h"
 #include "runtime/places.h"
 #include "run_stamper.h"
+#include "terminal/pages.h"
 
 /** The revision of runtime's `changes` the frame is built for. */
 #define CHANGES_REVISION 2
@@ -50,8 +52,10 @@ struct spisor_program {
     program_library *opened;
     size_t opened_count;
     program_library pages;
-    spisor_mutex saying;
-    cJSON *said;
+    /** What draws and the terminal it opened, while pages are shown. */
+    const terminal_pages *drawing;
+    terminal_opened *terminal;
+    program_said said;
 };
 
 #ifdef SPISOR_PROGRAM_TEST_HOOKS
@@ -60,6 +64,9 @@ void program_reached(const char *step);
 #else
 #define program_reached(step) ((void)0)
 #endif
+
+/** Whether a library that draws is in use for this program, whether or not it can be loaded. */
+int program_has_drawing(const spisor_program *program);
 
 /** Has the fix of refusal name an installed spisor-host by its path, since none is on the user's PATH; NULL is let be. */
 void program_name_fix(const spisor_program *program, cJSON *refusal);

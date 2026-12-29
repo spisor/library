@@ -1,5 +1,4 @@
 #include "install_settings.h"
-#include "required_plugins.h"
 #include "allocation.h"
 
 #include <stdlib.h>
@@ -46,14 +45,6 @@ int runtime_install_settings_set(const runtime_install_settings *settings, const
     return written;
 }
 
-int runtime_install_enable_plugin(const runtime_install_settings *settings, const char *id, const char *layer,
-                                  cJSON **refusal) {
-    char *key = runtime_plugin_enabled_key(id);
-    int enabled = key != NULL && runtime_install_settings_set(settings, key, cJSON_CreateTrue(), layer, refusal);
-    spisor_memory_release(key);
-    return enabled;
-}
-
 static cJSON *enabled_plugins(const cJSON *ids) {
     cJSON *plugins = cJSON_CreateObject();
     for (const cJSON *id = plugins == NULL ? NULL : ids->child; id != NULL; id = id->next) {
@@ -73,7 +64,7 @@ int runtime_install_enable_plugins(const runtime_install_settings *settings, con
     cJSON *plugins = enabled_plugins(ids);
     *refusal = NULL;
     int enabled = plugins != NULL && runtime_merge_ecosystem_setting(settings->home, settings->portable, "plugins",
-                                                                     plugins, chosen, refusal);
+                                                                     plugins, chosen, NULL, refusal);
     cJSON_Delete(plugins);
     return enabled;
 }

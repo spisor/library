@@ -1,4 +1,5 @@
 #include "host_run.h"
+#include "host_run_leaving.h"
 #include "allocation.h"
 
 #include <string.h>
@@ -461,14 +462,36 @@ static int has_usable_result(const host_request *request, const cJSON *places, c
     return 0;
 }
 
+#if defined(RUNTIME_HOST_RUN_TEST_HOOKS)
+#include "host_run_hooks.h"
+
+static void (*call_meanwhile)(void);
+
+void runtime_host_run_starts_with(void (*meanwhile)(void)) {
+    call_meanwhile = meanwhile;
+}
+
+static void start_meanwhile(void) {
+    if (call_meanwhile != NULL) {
+        call_meanwhile();
+    }
+}
+#define START_MEANWHILE() start_meanwhile()
+#else
+#define START_MEANWHILE() ((void)0)
+#endif
+
 runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t argument_count,
                                          const cJSON *environment, cJSON **refusal) {
     host_request request;
     cJSON *places = NULL;
     cJSON *hint = NULL;
     runtime_host_run *run = NULL;
+    int will_leave = 0;
     *refusal = NULL;
     if (read_request(arguments, argument_count, &request, refusal)) {
+        will_leave = runtime_run_will_leave(request.mode, request.in_process);
+        START_MEANWHILE();
         places = runtime_places_of_environment(environment, refusal);
     }
     if (places != NULL && !has_usable_result(&request, places, refusal)) {
@@ -480,6 +503,11 @@ runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t ar
         publish_unhinted_refusal(&request, places, *refusal);
     }
     run = hint == NULL ? NULL : run_of(&request, environment, hint, refusal);
+    if (will_leave && run != NULL) {
+        runtime_run_may_leave(run);
+    } else if (will_leave) {
+        runtime_run_did_not_start();
+    }
     spisor_memory_release(request.layer_id);
     cJSON_Delete(request.input);
     cJSON_Delete(hint);
@@ -487,18 +515,22 @@ runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t ar
     return run;
 }
 
-/** @implNote The check reads every installed file, and a run waiting for that would outlast its last window by it. */
+/**
+ * @implNote The check reads every installed file and waits for servers, and a run waiting for that would outlast its last
+ * window by it.
+ */
 static void end_update_check(runtime_update_check *check) {
-    if (!check->started) {
-        return;
+    if (check->started) {
+        download_cancel_stop(check->stop);
+        runtime_thread_join(&check->thread);
     }
-    spisor_mutex_lock(&check->lock);
-    check->ending = 1;
-    spisor_mutex_unlock(&check->lock);
-    runtime_thread_join(&check->thread);
+    download_cancel_release(check->stop);
 }
 
-/** @implNote The record goes before the check is waited for: a launch waits for a run that leaves until it is gone. */
+/**
+ * @implNote The record goes before the check is waited for: a launch waits for a run that leaves until it is gone. The
+ * run's time to leave goes last, so that nothing it still waits for here takes for ever either.
+ */
 void runtime_host_run_end(runtime_host_run *run) {
     if (run == NULL) {
         return;
@@ -512,5 +544,6 @@ void runtime_host_run_end(runtime_host_run *run) {
     runtime_scopes_end();
     runtime_forget_held_secrets();
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));
+    runtime_run_has_left(run);
     free_run(run);
 }

@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "runtime/fetch.h"
 #include "allocation.h"
 
@@ -12,20 +16,30 @@
 #include "directory_tree.h"
 #include "download/file.h"
 #include "fetch_file.h"
+#include "fetch_many.h"
+#include "fetch_repeat.h"
+#include "fetch_stoppable.h"
+#include "file_times.h"
 #include "file_stream.h"
 #include "paths.h"
+#include "pause.h"
 #include "prepared_undo.h"
 #include "random_value.h"
 #include "sha256_file.h"
+#include "stopping.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "thread.h"
 
 /**
  * @implNote One overall deadline standing for a 15 second connect plus a 60 second read.
  */
 #define FETCH_DEADLINE_MILLISECONDS 75000u
 #define LONGEST_TIMEOUT_SECONDS 86400.0
+#define LONGEST_SLEEP_MILLISECONDS 50.0
 #define CORRUPT_FILE_FIX "never use it: ask the catalog's publisher to correct the file or its entry"
+#define FAILING_SERVER_FIX "the server fails, not this computer: try again later"
+#define BUSY_SERVER_FIX "the server is busy: try again later"
 #define UNWRITABLE_FIX "free the cached file or point SPISOR_CACHE at a writable directory, then try again"
 
 typedef struct fetch_order {
@@ -37,7 +51,16 @@ typedef struct fetch_order {
     int limited;
     uint64_t max_bytes;
     unsigned deadline_milliseconds;
+    download_cancel *stop;
+    runtime_failing_servers *servers;
 } fetch_order;
+
+/** What the last request of a fetch ended with, how many were sent, and the wait there was no time left for, or 0. */
+typedef struct fetch_result {
+    download_answer received;
+    unsigned requests;
+    double untaken_wait_milliseconds;
+} fetch_result;
 
 static int is_header_value(const char *text) {
     if (text == NULL) {
@@ -156,9 +179,50 @@ static spisor_status refuse_hash(const fetch_order *order, const char *actual, s
     return refuse(refusal, message, CORRUPT_FILE_FIX);
 }
 
-static spisor_status refuse_answer(const fetch_order *order, const download_answer *received,
-                                   spisor_refusal *refusal) {
+/** Writes what a passing failure was, `<url> answered HTTP <status>` or what download said of the connection. */
+static void describe_failure(const fetch_order *order, const download_answer *received, char *detail, size_t size) {
+    if (received->outcome == DOWNLOAD_STATUS) {
+        snprintf(detail, size, "%s answered HTTP %ld", order->url, received->status);
+    } else {
+        snprintf(detail, size, "%s", received->detail);
+    }
+}
+
+/** Names when a server that is busy wants to be asked again, a time past a day as no number. */
+static void describe_untaken_wait(double milliseconds, char *fix, size_t size) {
+    double seconds = ceil(milliseconds / 1000.0);
+    if (seconds <= LONGEST_TIMEOUT_SECONDS) {
+        snprintf(fix, size, "the server is busy: try again in %.0f seconds", seconds);
+    } else {
+        snprintf(fix, size, "%s", BUSY_SERVER_FIX);
+    }
+}
+
+/** Refuses what a server or the network failed at, which says nothing of the file. */
+static spisor_status refuse_passing(const fetch_order *order, const fetch_result *result, spisor_refusal *refusal) {
+    char failure[DOWNLOAD_DETAIL_SIZE];
+    char message[DOWNLOAD_DETAIL_SIZE + 32];
+    char fix[128];
+    describe_failure(order, &result->received, failure, sizeof failure);
+    if (result->requests > 1) {
+        snprintf(message, sizeof message, "%s, asked %u times", failure, result->requests);
+    } else {
+        snprintf(message, sizeof message, "%s", failure);
+    }
+    if (result->untaken_wait_milliseconds > 0) {
+        describe_untaken_wait(result->untaken_wait_milliseconds, fix, sizeof fix);
+        return refuse(refusal, message, fix);
+    }
+    return refuse(refusal, message, result->received.outcome == DOWNLOAD_STATUS ? FAILING_SERVER_FIX
+                                                                                 : DOWNLOAD_NETWORK_FIX);
+}
+
+static spisor_status refuse_answer(const fetch_order *order, const fetch_result *result, spisor_refusal *refusal) {
+    const download_answer *received = &result->received;
     char message[2048];
+    if (runtime_fetch_is_passing(received)) {
+        return refuse_passing(order, result, refusal);
+    }
     switch (received->outcome) {
     case DOWNLOAD_STATUS:
         snprintf(message, sizeof message, "%s answered HTTP %ld", order->url, received->status);
@@ -171,6 +235,13 @@ static spisor_status refuse_answer(const fetch_order *order, const download_answ
         return refuse_hash(order, received->sha256, refusal);
     case DOWNLOAD_UNWRITABLE:
         return refuse_unwritable(order->destination, refusal);
+    case DOWNLOAD_CANCELLED:
+        snprintf(message, sizeof message, "the download of %s was stopped", order->url);
+        return refuse(refusal, message, "start it again");
+    case DOWNLOAD_CUT_OFF:
+        snprintf(message, sizeof message, "%s did not finish within %u ms, asked %u times", order->url,
+                 order->deadline_milliseconds, result->requests);
+        return refuse(refusal, result->requests > 1 ? message : received->detail, DOWNLOAD_NETWORK_FIX);
     default:
         return refuse(refusal, received->detail, received->fix != NULL ? received->fix : DOWNLOAD_NETWORK_FIX);
     }
@@ -293,9 +364,11 @@ static spisor_status move_into_place(const char *staging, const char *destinatio
 }
 
 /** The body goes to staging, a file of this call's own beside the destination, which settle moves into place. */
-static void transfer(const fetch_order *order, url_scheme scheme, const char *staging, download_answer *received) {
+static void transfer(const fetch_order *order, url_scheme scheme, unsigned deadline_milliseconds, const char *staging,
+                     download_answer *received) {
     if (scheme == SCHEME_FILE) {
-        runtime_fetch_file_url(order->url, staging, order->sha256, order->limited, order->max_bytes, received);
+        runtime_fetch_file_url(order->url, staging, order->sha256, order->limited, order->max_bytes, order->stop,
+                               received);
         return;
     }
     download_request request;
@@ -304,10 +377,68 @@ static void transfer(const fetch_order *order, url_scheme scheme, const char *st
     request.url = order->url;
     request.etag = order->etag;
     request.last_modified = order->last_modified;
-    request.deadline_milliseconds = order->deadline_milliseconds;
+    request.deadline_milliseconds = deadline_milliseconds;
     request.limited = order->limited;
     request.byte_limit = order->max_bytes;
+    request.cancel = order->stop;
+    request.response_header_names = runtime_fetch_repeat_headers;
     download_fetch_into_file(&request, staging, order->sha256, received);
+}
+
+/** Sleeps for about milliseconds, in pieces so that a stop from another thread ends it; 0 once stopped. */
+static int pause_unless_stopped(download_cancel *stop, double milliseconds) {
+    double end = runtime_clock_milliseconds() + milliseconds;
+    for (double left = milliseconds; left > 0 && !runtime_is_stopped(stop); left = end - runtime_clock_milliseconds()) {
+        runtime_pause_milliseconds((long)ceil(left < LONGEST_SLEEP_MILLISECONDS ? left : LONGEST_SLEEP_MILLISECONDS));
+    }
+    return !runtime_is_stopped(stop);
+}
+
+/**
+ * Waits before the file is asked for again, having told why; 0 when no time of the call would be left after it, or when
+ * it is stopped, which then is what the transfer ended with.
+ */
+static int wait_to_repeat(const fetch_order *order, double end_milliseconds, fetch_result *result) {
+    double wait = runtime_fetch_wait_before_repeat(&result->received, result->requests, runtime_now_milliseconds());
+    if (wait + 1 > end_milliseconds - runtime_clock_milliseconds()) {
+        result->untaken_wait_milliseconds = result->received.header_count > 0 && result->received.header_values[0] != NULL
+                                                ? wait
+                                                : 0;
+        return 0;
+    }
+    char detail[DOWNLOAD_DETAIL_SIZE];
+    describe_failure(order, &result->received, detail, sizeof detail);
+    runtime_fetch_say_wait(detail, wait);
+    if (!pause_unless_stopped(order->stop, wait)) {
+        result->received.outcome = DOWNLOAD_CANCELLED;
+        return 0;
+    }
+    return end_milliseconds - runtime_clock_milliseconds() >= 1;
+}
+
+/**
+ * Asks for the file until it is there, the failure is none that passes, or the times or the time of the call are over.
+ *
+ * @implNote Asking twice carries nothing out twice: a GET changes nothing, and a transfer that failed left no file.
+ */
+static void transfer_repeating(const fetch_order *order, url_scheme scheme, const char *staging, fetch_result *result) {
+    unsigned most_requests = runtime_is_failing_server(order->servers, order->url) ? 1 : RUNTIME_FETCH_MOST_REQUESTS;
+    double end = runtime_clock_milliseconds() + order->deadline_milliseconds;
+    unsigned left = order->deadline_milliseconds;
+    transfer(order, scheme, left, staging, &result->received);
+    result->requests = 1;
+    while (runtime_fetch_is_passing(&result->received) && result->requests < most_requests &&
+           wait_to_repeat(order, end, result)) {
+        left = (unsigned)(end - runtime_clock_milliseconds());
+        download_answer_release(&result->received);
+        transfer(order, scheme, left < 1 ? 1 : left, staging, &result->received);
+        result->requests++;
+    }
+    if (runtime_fetch_is_passing(&result->received)) {
+        runtime_keep_failing_server(order->servers, order->url);
+    } else if (runtime_fetch_is_lasting_answer(&result->received)) {
+        runtime_forget_failing_server(order->servers, order->url);
+    }
 }
 
 /** The answer's texts are taken before the file is moved into place, so running out of memory writes nothing. */
@@ -327,18 +458,18 @@ static spisor_status store(const fetch_order *order, const char *staging, const 
     return SPISOR_OK;
 }
 
-static spisor_status settle(const fetch_order *order, const char *staging, const download_answer *received,
+static spisor_status settle(const fetch_order *order, const char *staging, const fetch_result *result,
                             runtime_fetch_get_answer *answer, spisor_refusal *refusal) {
-    switch (received->outcome) {
+    switch (result->received.outcome) {
     case DOWNLOAD_RECEIVED:
-        return store(order, staging, received, answer, refusal);
+        return store(order, staging, &result->received, answer, refusal);
     case DOWNLOAD_NOT_MODIFIED:
         answer->outcome = RUNTIME_FETCH_GET_NOT_MODIFIED;
         return SPISOR_OK;
     case DOWNLOAD_OUT_OF_MEMORY:
         return SPISOR_OUT_OF_MEMORY;
     default:
-        return refuse_answer(order, received, refusal);
+        return refuse_answer(order, result, refusal);
     }
 }
 
@@ -359,12 +490,12 @@ static spisor_status fetch(const fetch_order *order, runtime_fetch_get_answer *a
         spisor_memory_release(staging);
         return made == SPISOR_OUT_OF_MEMORY ? made : refuse_unwritable(order->destination, refusal);
     }
-    download_answer received;
-    memset(&received, 0, sizeof received);
-    received.size = sizeof received;
-    transfer(order, scheme, staging, &received);
-    spisor_status status = settle(order, staging, &received, answer, refusal);
-    download_answer_release(&received);
+    fetch_result result;
+    memset(&result, 0, sizeof result);
+    result.received.size = sizeof result.received;
+    transfer_repeating(order, scheme, staging, &result);
+    spisor_status status = settle(order, staging, &result, answer, refusal);
+    download_answer_release(&result.received);
     spisor_memory_release(staging);
     return status;
 }
@@ -372,17 +503,30 @@ static spisor_status fetch(const fetch_order *order, runtime_fetch_get_answer *a
 #define ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_fetch_get_argument, timeout_seconds)
 #define ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_fetch_get_answer, storage)
 
-static spisor_status get(void *context, const runtime_fetch_get_argument *argument, runtime_fetch_get_answer *answer,
-                         spisor_refusal *refusal) {
+spisor_status runtime_fetch_one_of_many(const runtime_fetch_get_argument *argument, download_cancel *stop,
+                                        runtime_failing_servers *servers, runtime_fetch_get_answer *answer,
+                                        spisor_refusal *refusal) {
     fetch_order order;
     spisor_status status;
-    (void)context;
     if (argument == NULL || !spisor_has_shape(argument->size, ARGUMENT_SHAPE) ||
         !SPISOR_IS_EMPTY_ANSWER(answer, ANSWER_SHAPE)) {
         return spisor_refuse_shape(refusal, "fetch's get");
     }
     status = read_order(argument, &order, refusal);
+    order.stop = stop;
+    order.servers = servers;
     return status == SPISOR_OK ? fetch(&order, answer, refusal) : status;
+}
+
+spisor_status runtime_fetch_stoppable(const runtime_fetch_get_argument *argument, download_cancel *stop,
+                                      runtime_fetch_get_answer *answer, spisor_refusal *refusal) {
+    return runtime_fetch_one_of_many(argument, stop, NULL, answer, refusal);
+}
+
+static spisor_status get(void *context, const runtime_fetch_get_argument *argument, runtime_fetch_get_answer *answer,
+                         spisor_refusal *refusal) {
+    (void)context;
+    return runtime_fetch_stoppable(argument, NULL, answer, refusal);
 }
 
 static void release_answer(void *context, runtime_fetch_get_answer *answer) {

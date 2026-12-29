@@ -432,6 +432,54 @@ static void put_file(const char *base, const char *rest, const char *text) {
     spisor_memory_release(path);
 }
 
+typedef struct landing_install {
+    const hosts_scratch *place;
+    const char *registration;
+} landing_install;
+
+/** What an install of the host leaves behind that lands after the removal's last undo: its change, recorded anew. */
+static int land_install(const cJSON *answer, void *context) {
+    const landing_install *landing = context;
+    (void)answer;
+    CHECK(landing->registration != NULL);
+    put_file(landing->place->base, "changed.txt", "hi");
+    put_file(landing->place->state, "hosts/" HOST_ID ".json", landing->registration);
+    return 1;
+}
+
+static char *registration_text(const hosts_scratch *place) {
+    char *path = joined_path(place->state, "hosts/" HOST_ID ".json");
+    size_t length = 0;
+    spisor_read_outcome outcome;
+    char *text = (char *)spisor_read_file_reporting(path, &length, &outcome);
+    CHECK(text != NULL);
+    spisor_memory_release(path);
+    return text;
+}
+
+static void a_removal_an_install_lands_in_says_to_remove_the_host_again(void) {
+    hosts_scratch place;
+    fresh(&place, "remove-landing");
+    register_present(&place, HOST_ID);
+    char *changed = joined_path(place.base, "changed.txt");
+    apply_file_change(&place, changed);
+    char *registration = registration_text(&place);
+    landing_install landing = {&place, registration};
+    cJSON *refusal = NULL;
+    CHECK(runtime_hosts_remove(place.state, place.cache, HOST_ID, land_install, &landing, &refusal) == NULL);
+    check_text(text_at(refusal, "message"), "the host " HOST_ID " still holds 1 change(s) that were not reversed",
+               "the refusal");
+    check_text(text_at(refusal, "fix"), "an install added them while the host was removed: remove it again", "the fix");
+    cJSON_Delete(refusal);
+    catalog_answer again = remove_host(&place, HOST_ID);
+    CHECK(again.status == SPISOR_OK && lists_only(&place, NULL));
+    CHECK(spisor_probe_file(changed) != SPISOR_FILE_PRESENT);
+    cJSON_Delete(again.tree);
+    spisor_memory_release(registration);
+    spisor_memory_release(changed);
+    discard(&place);
+}
+
 /** Adds the text of every file below folder to files by its path, but the locks, which hold nothing. */
 static void add_files(cJSON *files, const char *folder) {
     spisor_directory_listing listing = {NULL, 0};
@@ -844,6 +892,7 @@ int main(void) {
     reports_a_refused_command_for_a_host_that_can_run_without_one();
     refuses_a_host_that_requires_the_command_it_was_refused();
     removes_a_host_by_reversing_its_changes_and_then_forgetting_it();
+    a_removal_an_install_lands_in_says_to_remove_the_host_again();
     a_removal_beside_a_newer_version_leaves_every_file_as_it_was();
     a_removal_waits_for_a_launch_that_is_starting();
     leaves_the_registration_and_its_references_in_place_when_the_reverse_is_refused();

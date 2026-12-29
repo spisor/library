@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "abandoned_writes.h"
 #include "change_kinds.h"
 #include "directory_listing.h"
 #include "directory_tree.h"
@@ -14,6 +13,7 @@
 #include "json_service.h"
 #include "json_key_change.h"
 #include "kept_beside.h"
+#include "lock_file_removal.h"
 #include "path_entry.h"
 #include "paths.h"
 #include "prepared_undo.h"
@@ -25,6 +25,8 @@
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
 #define NO_SEQUENCE (-1.0)
+#define ANOTHER_KIND_FIX "take another path for it in the entry, or remove the host first and install it again"
+#define PLACE_FIX "pass the state place as an absolute path, and the id the host registered with"
 /** The member of a record whose previous value nobody was told of yet. */
 #define UNTOLD "untold"
 #define REPLACED_FIX "set yours in that file again if you want it to stand; it stays until a version sets another"
@@ -40,6 +42,7 @@
 typedef enum undo_kind {
     UNDO_BY_REVERSAL,
     UNDO_BY_REMOVING_FILE,
+    UNDO_BY_REMOVING_LOCK_FILE,
     UNDO_BY_REMOVING_DIRECTORY,
     UNDO_BY_RESTORING_FILE,
     UNDO_BY_TRUNCATING_FILE,
@@ -305,7 +308,14 @@ static runtime_changes_outcome outcome_of(runtime_changes_answer answer, const c
     runtime_changes_outcome outcome;
     outcome.answer = answer;
     outcome.sequence = 0;
+    outcome.fix = NULL;
     snprintf(outcome.reason, sizeof outcome.reason, "%s", reason);
+    return outcome;
+}
+
+static runtime_changes_outcome refused_with(const char *reason, const char *fix) {
+    runtime_changes_outcome outcome = outcome_of(RUNTIME_CHANGES_REFUSED, reason);
+    outcome.fix = fix;
     return outcome;
 }
 
@@ -318,12 +328,12 @@ static runtime_changes_outcome refusal_of_load(runtime_registry_answer loaded, c
     switch (loaded) {
     case RUNTIME_REGISTRY_ABSENT:
         snprintf(reason, sizeof reason, "the host %s is not registered, so its change could not be recorded", host);
-        return outcome_of(RUNTIME_CHANGES_REFUSED, reason);
+        return refused_with(reason, "register the host, then make the change again");
     case RUNTIME_REGISTRY_UNREADABLE:
         snprintf(reason, sizeof reason, "the registration of host %s is not readable; it was left unchanged", host);
-        return outcome_of(RUNTIME_CHANGES_REFUSED, reason);
+        return refused_with(reason, "repair or restore the registration, then try again");
     case RUNTIME_REGISTRY_INVALID:
-        return outcome_of(RUNTIME_CHANGES_REFUSED, "the host id is not a portable path segment");
+        return refused_with("the host id is not a portable path segment", "send the id the host registered with");
     default:
         return outcome_of(RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
     }
@@ -473,7 +483,9 @@ static spisor_status prepare_path_entry_undo(const cJSON *entry, prepared_undo *
 static spisor_status prepare_kind_undo(const cJSON *entry, prepared_undo *undo) {
     const char *kind = runtime_json_text(entry, "kind");
     if (strcmp(kind, "file") == 0 || strcmp(kind, "directory") == 0) {
-        undo->kind = strcmp(kind, "file") == 0 ? UNDO_BY_REMOVING_FILE : UNDO_BY_REMOVING_DIRECTORY;
+        undo->kind = runtime_change_is_lock_file(entry) ? UNDO_BY_REMOVING_LOCK_FILE
+                     : strcmp(kind, "file") == 0        ? UNDO_BY_REMOVING_FILE
+                                                        : UNDO_BY_REMOVING_DIRECTORY;
         return spisor_prepare_path(runtime_json_text(entry, "path"), &undo->removal);
     }
     if (is_created_json_file(entry)) {
@@ -507,6 +519,8 @@ static int is_undone_as_prepared(const prepared_undo *undo) {
     switch (undo->kind) {
     case UNDO_BY_REMOVING_FILE:
         return spisor_remove_prepared_file(&undo->removal);
+    case UNDO_BY_REMOVING_LOCK_FILE:
+        return runtime_remove_lock_file(&undo->removal) == SPISOR_LOCK_REMOVED;
     case UNDO_BY_REMOVING_DIRECTORY:
         return spisor_remove_prepared_directory(&undo->removal);
     case UNDO_BY_RESTORING_FILE:
@@ -1060,7 +1074,7 @@ static const cJSON *own_value_before(const cJSON *registration, const cJSON *cha
 /** Has record, of a call that names what it replaced, say so when that is no value of the host's; 0 out of memory. */
 static int note_replaced(const apply_session *session, cJSON *record) {
     const cJSON *previous = cJSON_GetObjectItemCaseSensitive(record, "previous");
-    int is_named = session->journal != NULL && previous != NULL &&
+    int is_named = session->journal != NULL && !session->journal->is_asked_for && previous != NULL &&
                    !cJSON_Compare(previous, own_value_before(session->registration, session->change), 1);
     return !is_named || cJSON_AddTrueToObject(record, UNTOLD) != NULL;
 }
@@ -1140,20 +1154,16 @@ static int settled_pending(apply_session *session) {
 
 /** Deletes what stopped writes of the files changes are about left beside them; 0 having concluded the session. */
 static int removed_abandoned(apply_session *session, const cJSON *changes) {
-    const cJSON *change;
-    cJSON_ArrayForEach(change, changes) {
-        const char *place = runtime_entry_place(change);
-        if (place != NULL && !runtime_remove_abandoned_writes(place)) {
-            conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
-            return 0;
-        }
+    int is_removed = runtime_remove_abandoned_writes_of(changes);
+    if (!is_removed) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
     }
-    return 1;
+    return is_removed;
 }
 
 static runtime_changes_outcome apply_locked(const char *state, const char *host, const cJSON *change,
                                             runtime_changes_journal *journal) {
-    apply_session session = {state, host, change, NULL, journal, {RUNTIME_CHANGES_FAILED, 0, ""}};
+    apply_session session = {state, host, change, NULL, journal, {RUNTIME_CHANGES_FAILED, 0, "", NULL}};
     runtime_registry_answer loaded = runtime_registry_load(state, host, &session.registration);
     if (loaded != RUNTIME_REGISTRY_OK) {
         return refusal_of_load(loaded, host);
@@ -1178,11 +1188,11 @@ static int is_usable_state(const char *state, const char *host) {
 static runtime_changes_outcome apply_normalized(const char *state, const char *host, const cJSON *change,
                                                 runtime_changes_journal *journal) {
     if (!is_usable_state(state, host)) {
-        return outcome_of(RUNTIME_CHANGES_REFUSED, "the state place must be an absolute path and the host named");
+        return refused_with("the state place must be an absolute path and the host named", PLACE_FIX);
     }
     const char *defect = runtime_change_defect(change);
     if (defect != NULL) {
-        return outcome_of(RUNTIME_CHANGES_REFUSED, defect);
+        return refused_with(defect, "name a kind of change and what that kind needs");
     }
     cJSON *normal = runtime_change_normalized(change);
     if (normal == NULL) {
@@ -1418,7 +1428,7 @@ static int is_of_one_kind(apply_session *session, const runtime_entry_step *step
                      "a path stays of one kind, a file written whole, members or lines set in one, or a folder, and "
                      "the version before had another kind here, or a member around or within one of these: %s",
                      runtime_entry_place(record));
-            conclude(session, RUNTIME_CHANGES_REFUSED, reason);
+            session->outcome = refused_with(reason, ANOTHER_KIND_FIX);
             return 0;
         }
     }
@@ -1554,7 +1564,7 @@ runtime_changes_outcome runtime_changes_begin(const char *state, const char *hos
     if (root != NULL && normal_root == NULL) {
         return outcome_of(RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
     }
-    apply_session session = {state, host, NULL, NULL, journal, {RUNTIME_CHANGES_UNNEEDED, 0, ""}};
+    apply_session session = {state, host, NULL, NULL, journal, {RUNTIME_CHANGES_UNNEEDED, 0, "", NULL}};
     runtime_registry_answer loaded = runtime_registry_load(state, host, &session.registration);
     if (loaded != RUNTIME_REGISTRY_OK) {
         spisor_memory_release(normal_root);
@@ -1589,7 +1599,7 @@ runtime_changes_outcome runtime_changes_look_at_kinds(const char *state, const c
     if (root != NULL && normal_root == NULL) {
         return outcome_of(RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
     }
-    apply_session session = {state, host, NULL, NULL, NULL, {RUNTIME_CHANGES_UNNEEDED, 0, ""}};
+    apply_session session = {state, host, NULL, NULL, NULL, {RUNTIME_CHANGES_UNNEEDED, 0, "", NULL}};
     if (open_look(&session)) {
         runtime_entry_step *steps = decided_steps(session.registration, changes, normal_root);
         if (steps == NULL) {
@@ -1648,7 +1658,7 @@ runtime_changes_outcome runtime_changes_look_at(const char *state, const char *h
     if (normal == NULL) {
         return outcome_of(RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
     }
-    apply_session session = {state, host, normal, NULL, NULL, {RUNTIME_CHANGES_UNNEEDED, 0, ""}};
+    apply_session session = {state, host, normal, NULL, NULL, {RUNTIME_CHANGES_UNNEEDED, 0, "", NULL}};
     if (open_look(&session)) {
         look_at_every_part(&session);
     }
@@ -1699,7 +1709,7 @@ void runtime_changes_end_journal(runtime_changes_journal *journal) {
 
 runtime_changes_outcome runtime_changes_apply(const char *state, const char *host, const cJSON *change) {
     if (!is_usable_state(state, host)) {
-        return outcome_of(RUNTIME_CHANGES_REFUSED, "the state place must be an absolute path and the host named");
+        return refused_with("the state place must be an absolute path and the host named", PLACE_FIX);
     }
     spisor_lock *guard;
     spisor_status locked = runtime_hosts_lock(state, &guard);
@@ -1733,14 +1743,4 @@ runtime_change_reversal runtime_changes_reverse_entry(const char *state, const c
         return RUNTIME_CHANGE_NOT_REVERSED;
     }
     return reversal;
-}
-
-cJSON *runtime_changes_refusal(const runtime_changes_outcome *outcome) {
-    if (outcome->answer == RUNTIME_CHANGES_REFUSED) {
-        return runtime_refusal(outcome->reason, "nothing was changed or recorded");
-    }
-    if (outcome->answer == RUNTIME_CHANGES_FAILED) {
-        return runtime_refusal(outcome->reason, "nothing was recorded; fix the cause and apply the change again");
-    }
-    return NULL;
 }

@@ -11,7 +11,7 @@
 #include "file_times.h"
 #include "host_life.h"
 #include "json_members.h"
-#include "cli/stops.h"
+#include "opening_stop.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "processes_ready.h"
@@ -89,7 +89,7 @@ static int is_leaving(const runtime_layer_look *look) {
 }
 
 int host_is_to_leave_in_peace(const launch_session *session, const runtime_layer_look *look) {
-    return is_leaving(look) && known_for(session, "leaving", look) < HOST_LEAVING_MILLISECONDS;
+    return is_leaving(look) && known_for(session, "leaving", look) < RUNTIME_LEAVING_MILLISECONDS;
 }
 
 static int has_had_time_to_leave(const launch_session *session, const runtime_layer_look *look) {
@@ -129,11 +129,14 @@ void host_tell_who_leaves(const launch_session *session, double since, const cha
 /** @implNote Without the launch lock, so a window opened meanwhile does not wait for what it has no use for. */
 static void give_time_to_leave(const launch_session *session) {
     double since = runtime_clock_milliseconds();
-    double until = since + 2 * HOST_LEAVING_MILLISECONDS;
+    double until = since + 2 * RUNTIME_LEAVING_MILLISECONDS;
     cJSON *told = cJSON_CreateObject();
-    while (cli_stop_code() == 0 && host_is_held_by_others(session) == 0 && is_any_still_leaving(session) &&
-           runtime_clock_milliseconds() < until) {
+    while (!host_asks_to_stop(HOST_WAIT_LEAVING) && host_is_held_by_others(session) == 0 &&
+           is_any_still_leaving(session) && runtime_clock_milliseconds() < until) {
         host_tell_who_leaves(session, since, "ends the wait and leaves it to itself", told);
+        if (session->own_run != NULL) {
+            host_stamp_own_run_when_due(session->own_run);
+        }
         runtime_pause_milliseconds(LEAVING_POLL_MILLISECONDS);
     }
     cJSON_Delete(told);

@@ -17,6 +17,9 @@
 #include <errno.h>
 #include <signal.h>
 #include <sys/types.h>
+#include <unistd.h>
+
+#include "process_state.h"
 #endif
 #if defined(__linux__)
 #include <fcntl.h>
@@ -24,9 +27,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/syscall.h>
-#include <unistd.h>
-#elif defined(__APPLE__)
-#include <libproc.h>
 #endif
 
 #define LARGEST_PROCESS_ID 4294967295.0
@@ -134,30 +134,21 @@ static const char *read_state(double pid, char *text, size_t capacity) {
     char path[64];
     snprintf(path, sizeof path, "/proc/%.0f/stat", pid);
     read_text(path, text, capacity);
-    const char *name_end = strrchr(text, ')');
-    return name_end != NULL && name_end[1] == ' ' ? name_end + 2 : NULL;
-}
-
-/** Whether a process in this state ended and only waits to be reaped. */
-static int is_ended_state(const char *state) {
-    return state != NULL && (*state == 'Z' || *state == 'X');
+    return spisor_state_in_stat(text);
 }
 
 static int has_ended(double pid) {
     char text[STAT_CAPACITY];
-    return is_ended_state(read_state(pid, text, sizeof text));
+    return spisor_is_ended_state(read_state(pid, text, sizeof text));
 }
 
 static double process_start(double pid) {
     char text[STAT_CAPACITY];
     const char *field = read_state(pid, text, sizeof text);
-    if (field == NULL || is_ended_state(field)) {
+    if (field == NULL || spisor_is_ended_state(field)) {
         return 0;
     }
-    for (int index = 0; field != NULL && index < START_FIELD_AFTER_STATE; index++) {
-        field = strchr(field, ' ');
-        field = field == NULL ? NULL : field + 1;
-    }
+    field = spisor_field_after_state(field, START_FIELD_AFTER_STATE);
     double mark = 0;
     return field == NULL || !read_boot_mark(&mark) ? 0 : mark * TICKS_BELOW_BOOT_MARK + strtod(field, NULL);
 }
@@ -176,17 +167,14 @@ static int end_process(double pid, double started) {
 
 #if defined(__APPLE__)
 
-/** Whether the process ended and only waits to be reaped, of which the system tells nothing but its id. */
 static int has_ended(double pid) {
-    struct proc_bsdinfo found;
-    errno = 0;
-    return proc_pidinfo((int)pid, PROC_PIDTBSDINFO, 0, &found, (int)sizeof found) <= 0 && errno == ESRCH;
+    struct proc_bsdinfo told;
+    return spisor_process_told((pid_t)pid, &told) == SPISOR_PROCESS_ENDED;
 }
 
 static double process_start(double pid) {
     struct proc_bsdinfo found;
-    int length = proc_pidinfo((int)pid, PROC_PIDTBSDINFO, 0, &found, (int)sizeof found);
-    return length == (int)sizeof found
+    return spisor_process_told((pid_t)pid, &found) == SPISOR_PROCESS_RUNNING
                ? (double)found.pbi_start_tvsec * MICROSECONDS_PER_SECOND + (double)found.pbi_start_tvusec
                : 0;
 }
@@ -221,6 +209,14 @@ int runtime_process_is_alive(double pid) {
 }
 
 #endif
+
+double runtime_own_process_id(void) {
+#if defined(_WIN32)
+    return (double)GetCurrentProcessId();
+#else
+    return (double)getpid();
+#endif
+}
 
 double runtime_process_start(double pid) {
     return is_process_id(pid) && pid <= LARGEST_USABLE_ID ? process_start(pid) : 0;

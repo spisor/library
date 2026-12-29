@@ -6,6 +6,7 @@
 #include "allocation.h"
 #include "directory_listing.h"
 #include "directory_tree.h"
+#include "file_replacement.h"
 #include "host_path.h"
 #include "path_separator.h"
 #include "process_alive.h"
@@ -45,7 +46,7 @@ static int remove_from(const char *folder, const char *base, const spisor_direct
     return complete;
 }
 
-int runtime_remove_abandoned_writes(const char *path) {
+static int remove_beside(const char *path) {
     size_t length = strlen(path);
     while (length > 0 && !spisor_is_host_separator(path[length - 1])) {
         length--;
@@ -61,5 +62,13 @@ int runtime_remove_abandoned_writes(const char *path) {
         spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(folder);
+    return complete;
+}
+
+int runtime_remove_abandoned_writes(const char *path) {
+    int out_of_memory = 0;
+    char *target = spisor_write_target_of(path, &out_of_memory);
+    int complete = target == NULL ? !out_of_memory : remove_beside(target);
+    spisor_memory_release(target);
     return complete;
 }

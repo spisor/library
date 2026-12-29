@@ -25,7 +25,7 @@
 
 extern char **environ;
 
-#define TAKEN_SIGNALS 5
+#define TAKEN_SIGNALS 6
 
 static volatile sig_atomic_t running_child = 0;
 static volatile sig_atomic_t terminate_pending = 0;
@@ -86,19 +86,31 @@ typedef struct taken_signal {
 
 /** @implNote SIGCHLD is among them only so that a child's end or stop wakes the wait for it. */
 static const taken_signal taken_signals[TAKEN_SIGNALS] = {{SIGINT, hold_on},
+                                                          {SIGQUIT, hold_on},
                                                           {SIGHUP, hold_on},
                                                           {SIGTERM, pass_terminate_on},
                                                           {SIGCHLD, wake_the_wait},
                                                           {SIGCONT, note_continued}};
 
-/** The handlers this process runs while its child does; the ones it had are kept in previous. */
+/** Whether signal_number tells of the child or the shell, which this process has to hear of even where it ignored it. */
+static int is_heard(int signal_number) {
+    return signal_number == SIGCHLD || signal_number == SIGCONT;
+}
+
+/**
+ * The handlers this process runs while its child does; the ones it had are kept in previous. A signal it was started to
+ * ignore, as under nohup, stays so, and the child ignores it as well.
+ */
 static void take_signals(struct sigaction previous[TAKEN_SIGNALS]) {
     for (int index = 0; index < TAKEN_SIGNALS; index++) {
         struct sigaction action;
         memset(&action, 0, sizeof action);
         action.sa_handler = taken_signals[index].handler;
         sigemptyset(&action.sa_mask);
-        sigaction(taken_signals[index].number, &action, &previous[index]);
+        sigaction(taken_signals[index].number, NULL, &previous[index]);
+        if (is_heard(taken_signals[index].number) || previous[index].sa_handler != SIG_IGN) {
+            sigaction(taken_signals[index].number, &action, NULL);
+        }
     }
 }
 

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "action_cancel.h"
+#include "action_stays.h"
 #include "answer_storage.h"
 #include "definition_support.h"
 #include "host_references.h"
@@ -580,6 +581,10 @@ static spisor_status run_action(void *context, const runtime_processes_run_actio
     runtime_child_action_request request = child_request_of(argument, environment);
     answered = runtime_processes_run_action(&request, &operation_refusal);
     cJSON_Delete(environment);
+    if (answered != NULL && !runtime_tell_kept(answered)) {
+        cJSON_Delete(answered);
+        answered = NULL;
+    }
     return runtime_serve_answered(answered, operation_refusal, fill_run_action, answer, RUN_ACTION_ANSWER_SHAPE,
                                   refusal);
 }

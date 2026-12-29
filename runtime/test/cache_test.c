@@ -10,6 +10,7 @@
 #include "download/sha256.h"
 #include "spisor/allocation.h"
 #include "cache_damaged.h"
+#include "cache_install.h"
 #include "cache_call.h"
 #include "catalog_call.h"
 #include "catalog_path.h"
@@ -21,14 +22,17 @@
 #include "links.h"
 #include "hosts_lock.h"
 #include "paths.h"
+#include "process_alive.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "json_of.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
 #include "host_path.h"
+#include "file_times.h"
 #include "pause.h"
 #include "recorded_hints.h"
+#include "thread.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -584,6 +588,171 @@ static void it_leaves_no_runnable_version_when_the_second_of_two_files_is_refuse
     catalog_answer check = check_directory(directory);
     expect_answer(check, "{\"kind\":\"absent\"}", "second leaves the version absent");
     spisor_memory_release(directory);
+    finish_cache();
+}
+
+/** Installs the plugin a, told to stop before its first download. */
+static void expect_stopped(const char *label) {
+    cJSON *item = plugin_item();
+    cJSON *refusal = NULL;
+    download_cancel *stop = download_cancel_create();
+    CHECK(stop != NULL);
+    download_cancel_stop(stop);
+    cJSON *answer = runtime_cache_install_version(cache, "a", item, "1.0.0", "linux-x64", stop, NULL, &refusal);
+    if (answer != NULL || refusal == NULL) {
+        fprintf(stderr, "%s: it was not refused\n", label);
+        check_failures++;
+    }
+    download_cancel_release(stop);
+    cJSON_Delete(answer);
+    cJSON_Delete(refusal);
+    cJSON_Delete(item);
+}
+
+static void a_stopped_install_leaves_what_was_there_before_it(void) {
+    start_cache("stopped");
+    write_in(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON);
+    expect_stopped("a version that was not whole");
+    expect_file_text(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON, "the file that was there");
+    expect_listing("bundles/a/1.0.0", "[\"plugin.json\"]", "what the stopped install left");
+    finish_cache();
+}
+
+static void a_stopped_install_leaves_what_another_one_put_there(void) {
+    start_cache("stopped-beside");
+    write_in(cache, "bundles/a/1.0.0/dist/index.js", "put there meanwhile");
+    expect_stopped("a version another install stores too");
+    expect_file_text(cache, "bundles/a/1.0.0/dist/index.js", "put there meanwhile", "the file of the other install");
+    finish_cache();
+}
+
+static void a_stopped_mend_takes_nothing_of_an_installed_version(void) {
+    start_cache("stopped-mend");
+    cJSON_Delete(install("a", plugin_item(), "1.0.0", "linux-x64").tree);
+    write_in(cache, "bundles/a/1.0.0/dist/index.js", "damaged");
+    expect_stopped("a damaged version");
+    expect_file_text(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON, "the file that was whole");
+    expect_file_text(cache, "bundles/a/1.0.0/dist/index.js", "damaged", "the damaged file");
+    CHECK(exists_in_cache("bundles/a/1.0.0/.stored.json"));
+    finish_cache();
+}
+
+/** Takes back what was fetched of a@1.0.0, on a thread of its own. */
+static void take_back(void *fetched) {
+    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
+    char *directory = in_cache("bundles/a/1.0.0");
+    runtime_cache_take_back(cache, directory, fetched, &wait);
+    spisor_memory_release(directory);
+}
+
+static spisor_lock *hold_the_markers(void) {
+    char *path = in_cache(".markers.lock");
+    spisor_lock *held = NULL;
+    CHECK(spisor_lock_file(path, &held) == SPISOR_OK);
+    spisor_memory_release(path);
+    return held;
+}
+
+static void what_is_marked_already_is_let_be_without_waiting(void) {
+    start_cache("marked-already");
+    cJSON *fetched = cJSON_Parse("[\"plugin.json\"]");
+    write_in(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON);
+    write_in(cache, "bundles/a/1.0.0/.stored.json", "{\"files\":{}}");
+    spisor_lock *held = hold_the_markers();
+    double started = runtime_now_milliseconds();
+    take_back(fetched);
+    CHECK(runtime_now_milliseconds() - started < 2500);
+    spisor_unlock(held);
+    expect_file_text(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON, "a marked file");
+    cJSON_Delete(fetched);
+    finish_cache();
+}
+
+static void it_takes_nothing_back_that_another_install_marks_at_the_same_time(void) {
+    start_cache("marked-meanwhile");
+    runtime_thread taking;
+    cJSON *fetched = cJSON_Parse("[\"plugin.json\"]");
+    write_in(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON);
+    spisor_lock *marking = hold_the_markers();
+    CHECK(runtime_thread_start(&taking, take_back, fetched));
+    runtime_pause_milliseconds(300);
+    CHECK(exists_in_cache("bundles/a/1.0.0/plugin.json"));
+    write_in(cache, "bundles/a/1.0.0/.stored.json", "{\"files\":{},\"sizes\":{}}");
+    spisor_unlock(marking);
+    runtime_thread_join(&taking);
+    expect_file_text(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON, "the file of the version marked meanwhile");
+    cJSON_Delete(fetched);
+    finish_cache();
+}
+
+/** An install of the plugin a whose files are stored, to be marked on a thread of its own. */
+typedef struct marking_job {
+    runtime_cache_installation *installation;
+    cJSON *refusal;
+    int is_marked;
+} marking_job;
+
+static void mark_installation(void *argument) {
+    marking_job *job = argument;
+    job->is_marked = runtime_cache_mark_installation(job->installation, &job->refusal);
+}
+
+static void mark_stored(void *argument) {
+    marking_job *job = argument;
+    char *directory = in_cache("bundles/a/1.0.0");
+    const runtime_cache_stored_version stored = {cache, directory, "a", "1.0.0",
+                                                 runtime_cache_installation_hashes(job->installation),
+                                                 runtime_cache_installation_sizes(job->installation)};
+    job->is_marked = runtime_cache_mark_stored(&stored, NULL, &job->refusal);
+    spisor_memory_release(directory);
+}
+
+/** Has another program take a file away in the lock, once mark was begun, which has to find it gone. */
+static void expect_unmarked(const char *label, void (*mark)(void *job)) {
+    start_cache(label);
+    marking_job job = {NULL, NULL, 0};
+    cJSON *item = plugin_item();
+    runtime_thread marking;
+    job.installation = runtime_cache_store_version(cache, "a", item, "1.0.0", "linux-x64", NULL, NULL, &job.refusal);
+    CHECK(job.installation != NULL);
+    spisor_lock *taking = hold_the_markers();
+    CHECK(runtime_thread_start(&marking, mark, &job));
+    runtime_pause_milliseconds(300);
+    char *file = in_cache("bundles/a/1.0.0/plugin.json");
+    CHECK(runtime_remove_file_entry(file) == RUNTIME_ENTRY_DONE);
+    spisor_unlock(taking);
+    runtime_thread_join(&marking);
+    CHECK(!job.is_marked && job.refusal != NULL);
+    CHECK(!exists_in_cache("bundles/a/1.0.0/.stored.json"));
+    spisor_memory_release(file);
+    runtime_cache_free_installation(job.installation);
+    cJSON_Delete(job.refusal);
+    cJSON_Delete(item);
+    finish_cache();
+}
+
+static void it_marks_nothing_whose_files_are_taken_back_at_the_same_time(void) {
+    expect_unmarked("taken-installation", mark_installation);
+    expect_unmarked("taken-stored", mark_stored);
+}
+
+static void it_leaves_what_it_cannot_take_back_in_time_unmarked(void) {
+    start_cache("held-markers");
+    cJSON *fetched = cJSON_Parse("[\"plugin.json\"]");
+    write_in(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON);
+    spisor_lock *held = hold_the_markers();
+    take_back(fetched);
+    CHECK(exists_in_cache("bundles/a/1.0.0/plugin.json"));
+    cJSON *refusal = NULL;
+    cJSON *item = plugin_item();
+    CHECK(runtime_cache_install_version(cache, "a", item, "1.0.0", "linux-x64", NULL, NULL, &refusal) == NULL);
+    const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message"));
+    CHECK(message != NULL && strcmp(message, "the cache is locked by another program") == 0);
+    CHECK(!exists_in_cache("bundles/a/1.0.0/.stored.json"));
+    spisor_unlock(held);
+    cJSON_Delete(refusal);
+    cJSON_Delete(item);
+    cJSON_Delete(fetched);
     finish_cache();
 }
 
@@ -1376,6 +1545,37 @@ static void it_prunes_a_run_record_whose_process_stopped_stamping(void) {
     finish_cache();
 }
 
+/** Puts version of a in use, with the one before it still kept as the set before. */
+static void switch_to(const char *version, const char *before) {
+    char text[256];
+    snprintf(text, sizeof text,
+             "{\"items\":{\"a\":{\"version\":\"%s\",\"content\":\"0\"}},"
+             "\"previous\":{\"a\":{\"version\":\"%s\",\"content\":\"0\"}},\"hosts\":{}}",
+             version, before);
+    write_in(cache, "hosts/spisor-host.json", text);
+}
+
+static void it_keeps_what_a_window_that_slept_runs_through_two_switches(void) {
+    char window[512];
+    double pid = (double)current_process_id();
+    start_cache("sweep-slept-run");
+    installed_bundle("a", "1.0.0", 1);
+    installed_bundle("a", "2.0.0", 1);
+    installed_bundle("a", "3.0.0", 1);
+    snprintf(window, sizeof window,
+             "{\"format\":1,\"pid\":%.0f,\"started\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,"
+             "\"run\":{\"a\":\"1.0.0\"}}\n",
+             pid, runtime_process_start(pid), now_milliseconds() - 60000.0);
+    write_in(state, "bundles/runs/fixture-loader/slept.json", window);
+    switch_to("2.0.0", "1.0.0");
+    expect_removed("[]", "one switch");
+    switch_to("3.0.0", "2.0.0");
+    expect_removed("[]", "two switches");
+    CHECK(run_record_present("fixture-loader", "slept.json"));
+    CHECK(bundle_present("a", "1.0.0"));
+    finish_cache();
+}
+
 static void it_keeps_what_a_live_start_s_run_record_names(void) {
     start_cache("sweep-live-run");
     installed_bundle("a", "1.0.0", 1);
@@ -1551,6 +1751,13 @@ int main(void) {
     it_reports_each_installed_version_a_start_would_refuse_or_whose_hash_changed();
     it_reports_nothing_for_a_version_whose_marker_is_gone();
     it_leaves_no_runnable_version_when_the_second_of_two_files_is_refused();
+    a_stopped_install_leaves_what_was_there_before_it();
+    a_stopped_install_leaves_what_another_one_put_there();
+    a_stopped_mend_takes_nothing_of_an_installed_version();
+    what_is_marked_already_is_let_be_without_waiting();
+    it_takes_nothing_back_that_another_install_marks_at_the_same_time();
+    it_marks_nothing_whose_files_are_taken_back_at_the_same_time();
+    it_leaves_what_it_cannot_take_back_in_time_unmarked();
     it_stores_files_in_the_order_javascript_enumerates_their_keys();
     it_refuses_as_ambiguous_a_file_listed_both_for_every_platform_and_for_this_one();
     it_refuses_a_file_that_would_take_the_completion_marker_s_name();
@@ -1603,6 +1810,7 @@ int main(void) {
     it_keeps_what_a_boot_hint_names_for_the_next_start();
     it_prunes_a_run_record_whose_process_is_gone_and_its_versions_with_it();
     it_prunes_a_run_record_whose_process_stopped_stamping();
+    it_keeps_what_a_window_that_slept_runs_through_two_switches();
     it_keeps_what_a_live_start_s_run_record_names();
     it_sweeps_only_while_it_holds_the_registry_lock();
 

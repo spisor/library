@@ -63,6 +63,11 @@ int runtime_install_reference_versions(const char *state, const char *host_id, c
     return recorded;
 }
 
+int runtime_install_reference_versions_in_lock(const char *state, const char *host_id, const cJSON *versions,
+                                               cJSON **refusal) {
+    return change_held(state, host_id, versions, merge_versions, refusal);
+}
+
 int runtime_install_replace_run_held(const char *state, const char *host_id, const cJSON *run, cJSON **refusal) {
     return change_held(state, host_id, run, replace_run, refusal);
 }

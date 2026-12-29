@@ -38,6 +38,14 @@ int host_hold_layer(launch_session *session, const cJSON *layer, double replaced
  */
 int host_form_layers(launch_session *session, double deadline, cJSON **refusal);
 
+/**
+ * host_form_layers beside a front door that was seen running, which is never started here.
+ *
+ * @implNote It can end since it was seen, and started again here that end would be counted by nobody, so one that ends
+ * for ever would have no pause and not be given up. The next look at the session finds and counts it.
+ */
+int host_form_beside_front(launch_session *session, double deadline, cJSON **refusal);
+
 /** Waits for every layer not left out to be ready: the front door's environment; NULL as host_form_layers. */
 cJSON *host_await_session(launch_session *session, int warns, double deadline, cJSON **refusal);
 

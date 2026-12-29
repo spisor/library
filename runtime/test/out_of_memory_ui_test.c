@@ -7,6 +7,7 @@
 #include "allocation_failure.h"
 #include "check.h"
 #include "definition_fixture.h"
+#include "failure_parts.h"
 #include "spisor/json_allocation.h"
 #include "runtime/ui.h"
 
@@ -425,7 +426,7 @@ static int fail_once(const operation_case *each, const clean_run *clean, uint64_
     start_run();
     fail_allocation(failure_mode, attempt);
     status = each->run();
-    *ran_whole = !spisor_memory_failed();
+    *ran_whole = ends_failure_loop(each->label, attempt, clean->allocations, spisor_memory_failed());
     spisor_memory_fail_at(0);
     kept = spisor_memory_live_blocks() == baseline;
     if (!kept) {

@@ -229,8 +229,8 @@ typedef struct runtime_catalog_definition {
     spisor_status (*check)(void *context, const runtime_catalog_check_argument *argument,
                            runtime_catalog_check_answer *answer, spisor_refusal *refusal);
     /**
-     * Every source's index as it stands, merged, with no request: a local index read from disk, an https one as last
-     * kept.
+     * Every source's index as it stands, merged, with no request: a local index read from disk, an https one and a
+     * local one that cannot be used as last kept.
      *
      * @return OK; MALFORMED, also for a cache that is not absolute; OUT_OF_MEMORY.
      */

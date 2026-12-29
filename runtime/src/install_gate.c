@@ -1,5 +1,6 @@
 #include "install_gate.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "active_set.h"
@@ -12,8 +13,11 @@
 #include "install_in_use.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "process_image.h"
 #include "registry.h"
 #include "run_records.h"
+
+#define IMAGE_CAPACITY 4096
 
 /** The first spisor-host that keeps what is in use in one record, active_set.h's. */
 #define FIRST_WITH_ONE_RECORD "0.2.0"
@@ -136,6 +140,50 @@ static cJSON *running_refusal(const char *state, const cJSON *running) {
     return refusal;
 }
 
+/** Adds pid with the name of the program it runs, `12 (name)`, as the user sees it where processes are ended. */
+static void add_process_name(spisor_text *text, double pid) {
+    char number[32];
+    char image[IMAGE_CAPACITY];
+    snprintf(number, sizeof number, "%.0f (", pid);
+    spisor_text_add(text, number);
+    if (runtime_read_process_image((long)pid, image, sizeof image)) {
+        const char *folder_end = strrchr(image, '/');
+        spisor_text_add(text, folder_end == NULL ? image : folder_end + 1);
+    } else {
+        spisor_text_add(text, "its program cannot be named, so look before you end it");
+    }
+    spisor_text_add(text, ")");
+}
+
+/** processes as the user reads them, `12 (name), 34 (name)`; freed, NULL when memory runs out. */
+static char *process_list(const cJSON *processes) {
+    spisor_text text;
+    spisor_text_start(&text);
+    const cJSON *process;
+    cJSON_ArrayForEach(process, processes) {
+        spisor_text_add(&text, process == processes->child ? "" : ", ");
+        add_process_name(&text, process->valuedouble);
+    }
+    return spisor_text_finish(&text);
+}
+
+/**
+ * refusal, freed, its fix naming the processes too, for a window that hangs shows nothing to close; NULL out of memory.
+ *
+ * @implNote An id is given on once its process ended, so the user is told the name each has now to compare.
+ */
+static cJSON *naming_processes(cJSON *refusal, const cJSON *processes) {
+    char *list = process_list(processes);
+    const char *parts[4] = {runtime_json_text(refusal, "fix"), "; when there is none to close, end process ", list,
+                            ", but only while it still has that name"};
+    char *fix = refusal == NULL || list == NULL ? NULL : spisor_joined_text(parts, 4);
+    cJSON *named = fix == NULL ? NULL : runtime_refusal(runtime_json_text(refusal, "message"), fix);
+    spisor_memory_release(fix);
+    spisor_memory_release(list);
+    cJSON_Delete(refusal);
+    return named;
+}
+
 int runtime_is_quiet_for(const runtime_install_run *run, const cJSON *set, cJSON **refusal) {
     *refusal = NULL;
     cJSON *versions = runtime_versions_in_use(set, run->state);
@@ -144,9 +192,11 @@ int runtime_is_quiet_for(const runtime_install_run *run, const cJSON *set, cJSON
     if (versions == NULL || !replacing) {
         return versions != NULL;
     }
-    cJSON *running = runtime_running_hosts(run->state, runtime_now_milliseconds());
+    cJSON *processes = NULL;
+    cJSON *running = runtime_running_hosts(run->state, runtime_now_milliseconds(), &processes);
     int is_quiet = running != NULL && cJSON_GetArraySize(running) == 0;
-    *refusal = running == NULL || is_quiet ? NULL : running_refusal(run->state, running);
+    *refusal = running == NULL || is_quiet ? NULL : naming_processes(running_refusal(run->state, running), processes);
+    cJSON_Delete(processes);
     cJSON_Delete(running);
     return is_quiet;
 }

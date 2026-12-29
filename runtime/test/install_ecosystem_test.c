@@ -15,6 +15,7 @@
 #include "boot_hint.h"
 #include "hint_fixture.h"
 #include "cache.h"
+#include "catalog_state.h"
 #include "catalog_time.h"
 #include "child_process.h"
 #include "host_references.h"
@@ -22,6 +23,7 @@
 #include "hosts_call.h"
 #include "install_hooks.h"
 #include "install_support.h"
+#include "process_alive.h"
 #include "process_run.h"
 #include "registry.h"
 #include "tree_snapshot.h"
@@ -390,6 +392,37 @@ static void refuses_to_replace_what_an_open_window_runs(void) {
 #define EXECUTABLE_SUFFIX ""
 #endif
 
+/** Its id alone can be another program's by the time the user reads it, so the fix names this test's program with it. */
+static void expect_fix_names_process(const char *fix, double pid) {
+    char process[128];
+    snprintf(process, sizeof process, "end process %.0f (install_ecosystem_test" EXECUTABLE_SUFFIX
+             "), but only while it still has that name", pid);
+    if (fix == NULL || strstr(fix, process) == NULL) {
+        fprintf(stderr, "expected a fix with \"%s\", got \"%s\"\n", process, fix == NULL ? "" : fix);
+        check_failures++;
+    }
+}
+
+/** A window that hangs for good shows nothing to close, so the refusal names its process. */
+static void refuses_beside_a_window_that_hangs_and_names_its_process(void) {
+    install_base base;
+    char record[512];
+    double pid = (double)fixture_process_id();
+    start_install_base(&base, "ecosystem", "hanging-window");
+    install_and_list_newer(&base);
+    snprintf(record, sizeof record,
+             "{\"format\": 1, \"pid\": %.0f, \"started\": %.0f, \"aliveAt\": %.0f, \"checkMilliseconds\": 5000, "
+             "\"run\": {\"some-loader\": \"1.0.0\"}}",
+             pid, runtime_process_start(pid), runtime_now_milliseconds() - 60000);
+    write_in(base.state, "bundles/runs/some-loader/window.json", record);
+    catalog_answer answer = install_with(&base, "{}", NULL);
+    expect_fix_names_process(text_at(answer.tree, "fix"), pid);
+    expect_refused(answer, "an open window of some-loader still runs", "an install beside a window that hangs");
+    CHECK(!exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
+    CHECK(exists_in(base.state, "bundles/runs/some-loader/window.json"));
+    finish_install_base(&base);
+}
+
 /** Lists a spisor-boot of content, and an executable beside it, in a listed version of spisor-host. */
 static void add_boot_stub(install_base *base, const char *version, const char *content) {
     cJSON *versions = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(base->items, "spisor-host"), "versions");
@@ -727,6 +760,47 @@ static void records_an_https_source_in_the_portable_layer_even_when_its_check_fa
     finish_install_base(&base);
 }
 
+static void expect_refused_naming(catalog_answer answer, const char *reason, const char *cause) {
+    const char *message = text_at(answer.tree, "message");
+    CHECK(answer.status == SPISOR_REFUSED);
+    if (message == NULL || strstr(message, reason) == NULL || strstr(message, cause) == NULL) {
+        fprintf(stderr, "expected a refusal with %s and %s, got %s\n", reason, cause, message == NULL ? "none" : message);
+        check_failures++;
+    }
+    cJSON_Delete(answer.tree);
+}
+
+/** Replaces what the cache keeps of the local index by one that is no catalog. */
+static void spoil_kept_index(const install_base *base, const char *index) {
+    runtime_catalog_location source = {1, index};
+    runtime_catalog_state spoilt = {NULL, NULL, "{"};
+    char *location = runtime_catalog_location_of(&source);
+    char *path = runtime_catalog_state_path(base->cache, location);
+    CHECK(runtime_catalog_write_state(path, &spoilt) == SPISOR_OK);
+    spisor_memory_release(path);
+    spisor_memory_release(location);
+}
+
+/** A folder can go between two calls of one install, as while the user answers a question. */
+static void goes_by_a_kept_index_only_for_a_recorded_source(void) {
+    install_base base;
+    start_install_base(&base, "ecosystem", "kept-index");
+    list_ecosystem(&base);
+    cJSON_Delete(install_defaults(&base, ""));
+    char *index = index_path_of(&base);
+    CHECK(spisor_remove_file_in_place(index));
+    expect_refused_naming(install_with(&base, "{}", NULL), "no catalog source yields a catalog",
+                          " could not be checked: the file could not be read");
+    cJSON *report = expect_report(install_with(&base, "{\"recorded\": true}", NULL), "a recorded source that is gone");
+    check_text(text_at(cJSON_GetArrayItem(value_at(report, "unavailable"), 0), "id"), "gone-catalog", "a note");
+    cJSON_Delete(report);
+    spoil_kept_index(&base, index);
+    expect_refused_naming(install_with(&base, "{\"recorded\": true}", NULL), "no catalog source yields a catalog",
+                          " is gone");
+    spisor_memory_release(index);
+    finish_install_base(&base);
+}
+
 static void refuses_having_written_nothing_when_no_source_yields_a_catalog(void) {
     install_base base;
     start_install_base(&base, "ecosystem", "no-catalog");
@@ -837,7 +911,7 @@ static void serve_runtime_build(install_base *base, size_t size, served_build *s
     cJSON_AddItemToArray(arguments, cJSON_CreateString(stem));
     int exit_code = -1;
     char *problem = NULL;
-    CHECK(runtime_run_to_exit(tar, arguments, 120000, &exit_code, NULL, &problem) && exit_code == 0);
+    CHECK(runtime_run_to_exit(tar, arguments, 120000, NULL, &exit_code, NULL, &problem) && exit_code == 0);
     CHECK(spisor_sha256_file(archive, served->sha256) == SPISOR_OK);
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, archive, &url);
@@ -1270,6 +1344,7 @@ int main(int argc, char **argv) {
     puts_the_source_installed_from_first_and_keeps_the_others();
     refuses_other_files_under_an_installed_version_having_changed_nothing();
     refuses_to_replace_what_an_open_window_runs();
+    refuses_beside_a_window_that_hangs_and_names_its_process();
     keeps_a_library_and_a_host_of_two_forms_out_of_use();
     keeps_a_newer_set_out_of_use_beside_a_library_listed_no_more();
     sweeps_what_was_kept_out_of_use_once_a_newer_version_is_in_use();
@@ -1284,6 +1359,7 @@ int main(int argc, char **argv) {
     installs_beside_a_cache_laid_out_under_the_old_names();
     records_an_https_source_in_the_portable_layer_even_when_its_check_fails();
     refuses_having_written_nothing_when_no_source_yields_a_catalog();
+    goes_by_a_kept_index_only_for_a_recorded_source();
     answers_malformed_for_a_source_that_is_neither_local_nor_https();
     acquires_no_javascript_runtime_for_a_catalog_with_no_javascript_item();
     reports_a_plugin_whose_language_no_catalog_source_hosts_and_installs_the_rest();

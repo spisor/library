@@ -157,9 +157,10 @@ header to one getter per definition struct it defines.
 
 `runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.9.0, each service a definition,
 and names `runtime_contracts`, the exported function answering the text of its contracts. The build writes that text with
-the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header, or for a standard service
-from the standard's headers, so a language that cannot read a C header binds a definition from it. It names the function
-answering each definition, `runtime_<service>_definition_of`, or `runtime_standard_<name>_definition_of` for a standard
+the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header but `pages.h`, for `pages.0`
+from that one with `include/terminal`, or for a standard service from the standard's headers, so a language that cannot read
+a C header binds a definition from it. It names the function answering each definition, `runtime_<service>_definition_of`
+without the version an id may end in, or `runtime_standard_<name>_definition_of` for a standard
 service `weivel.<name>`, and holds the three contracts each scope makes for itself, `spisor.http`, `spisor.routes` and
 `spisor.session`. The build holds the finished library to its declaration and its text and stops at a difference.
 `runtime/recorded.contracts` is the committed record of the text: `runtime_contracts` fails when a contract changes
@@ -179,6 +180,10 @@ such as `places.resolve`, mean that service's operation. No header a consumer re
 `include/runtime` header, `spisor/status.h`, `spisor/value.h` and `spisor/definition.h` with cJSON poisoned and
 off the include path.
 `spisor_refuse_name_in_headers` (`cmake/header_isolation.cmake`) builds the same check for another library.
+
+`include/terminal` keeps the contract `terminal.pages.0`, which the terminal library answers and whoever makes pages for a
+terminal is given: its header, and its text in `pages.contracts` for a description that nests it. The library that answers it
+checks itself against this copy, and `terminal_pages_text_is_what_its_header_says` holds the two files to each other.
 
 | service | header | operations |
 |---|---|---|
@@ -205,6 +210,7 @@ off the include path.
 | `detect` | `include/runtime/detect.h` | `on_path` |
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
+| `pages.0` | `include/runtime/pages.h` | `open`, `close` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
 | `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `spisor.http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note`; and `spisor.session` (`include/runtime/session.h`): `providers_of` |
 
@@ -432,20 +438,24 @@ refused for it names the folder of the plugins' logs. A layer that is stuck cann
 launch that fails, is interrupted or closes ends what is still starting once no other window is in the session, with its
 record and socket, and the next launch ends what a launcher killed hard left. Neither counts as an end. A layer nobody
 holds has its holders name nobody and then ends its plugins; where the window closes meanwhile, it waits up to 10 seconds
-for that and ends only what still runs then, so a plugin can save what it holds. An ordinary close waits for nobody. A
+for that and ends only what still runs then, so a plugin can save what it holds. An ordinary close waits for nobody:
+a layer that begins to leave after it and has not left within 10 seconds ends its own process, with a line in the
+loader's log that names the plugin. A
 window opened right after the last one closed takes up to 5 seconds more, until the front door that still runs has left,
 and as long as a plugin of that session takes to end, at most 10 seconds.
 
 `spisor-host session <loader id> --for <process id>` (`host/src/command_session.c`) is launch without the application:
 it forms or joins the session as launch does, holds it for a process it did not start, and looks after it as launch does
-until that process or its own standard input ends, then closes it, also while it still opens, when no layer is left
-behind either. It writes the line `ready` once the session is open, then `changed` each time a layer serves that did
-not, looking every second. A provider that is slow or hangs costs it what it costs a launch: it says ready without that
-one. Nobody has to read what it writes. An input that is already over when it starts is refused. The entry of a loader
-whose front door runs inside its application starts one for each such process, keeping the other end of its input, so a
-killed application ends it too; when it is killed as well, the layers end once they find no holder alive, each known by
-its process id and when it started. Several may hold for one application: what one lets go of as it closes, another
-holds again a second later.
+until that process or its own standard input ends, then closes it, also while it still opens. A layer that is leaving by
+then is given its 10 seconds first, and ended when it hangs; one that begins to leave only once the last holder let go
+is waited for by nobody, as with launch, and ends itself when it hangs. Only a signal cuts the wait short, as Ctrl+C
+does for launch, and leaves such a layer to itself. It writes the line `ready` once the session is open, then `changed`
+each time a layer serves that did not, looking every second. A provider that is slow or hangs costs it what it costs a
+launch: it says ready without that one. Nobody has to read what it writes. An input that is already over when it starts
+is refused. The entry of a loader whose front door runs inside its application starts one for each such process, keeping
+the other end of its input, so a killed application ends it too; when it is killed as well, the layers end once they
+find no holder alive, each known by its process id and when it started. Several may hold for one application: what one
+lets go of as it closes, another holds again a second later.
 
 While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), one of
 a front door alone too, and closing the application ends whatever it is at. A layer that ended is started again
@@ -570,8 +580,14 @@ error is, starting at a character, each invalid byte and NUL as U+FFFD; its `exi
 being the unsigned one Windows reports. An environment given as NULL with a count of 0 is this process's own, in
 `run_action` as in `ui.session`. A running action is stopped through a cancel: `open_cancel` makes one, the caller passes
 it as the argument's `cancel`, and `request_cancel`, from any thread, stops the child and every process it started that
-stayed in its job object (Windows) or process group (elsewhere) before it returns; `run_action` then answers
-`cancelled` 1 with a failure saying so. A descendant that asks to leave, through `CREATE_BREAKAWAY_FROM_JOB` on Windows
+stayed in its job object (Windows) or process group (elsewhere); `run_action` answers once they have ended,
+`cancelled` 1 with a failure saying so. What has not ended five seconds later may still run, which a sentence says as below. Before the child starts it ends the wait for the settings, which a run that changes
+one waits for five seconds at most. A change that has to be taken back after the run has five seconds of its own; where that
+fails, a sentence says what stays in which setting, why and what the user can do, since the plugin may reach it still. It stands
+once, behind the text every caller shows anyway: `failure` for a run that failed or was stopped, `said` of the result for one that
+succeeded, `say` for one that asks, and the detail of a refusal; `spisor-host action` writes it behind what the action said and
+exits as the action did. A run beside what a killed one
+left is refused while that cannot be taken out. A descendant that asks to leave, through `CREATE_BREAKAWAY_FROM_JOB` on Windows
 or `setsid` elsewhere, is let go on every OS, as a host an action starts to outlive it must be. A request after the child
 exited by itself stops nothing. On POSIX the child leads a process group of its own, so a terminal's SIGINT or SIGHUP
 no longer reaches it: an interface that quits on a signal requests the cancel from its own signal handling. A cancel stays requested, so one requested before its run starts stops it at
@@ -611,20 +627,34 @@ SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only thro
 it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions
 `cache.locate` could not run as damaged, every hour in the layer holding the front door alone, the first tick taking
 both, and answers the earlier due time as its next tick. A prune that finds no holder alive or another live process
-recorded as the loader's host and running, or six failed turns in a row, ends the run; a recorded host whose process is dead counts
-as none, so a host that crashed or ended never ends the next one. Each failed turn, a refused check and each version a
+recorded as the loader's host and running, or six failed turns in a row, ends the run; a recorded host whose process is
+dead counts as none, so a host that crashed or ended never ends the next one.
+A SERVE run that ended, by itself or as a call of it failed, or whose program was asked to stop (SIGTERM or SIGINT, on
+Windows Ctrl+C or Ctrl+Break), has 10 seconds until its `stop`, in which a sleep of the machine does not count: a thread
+of the library's own then ends the process, whatever a plugin holds the program in, with a warning in the loader's own
+log that names the plugin that has not left, and takes the run's records with it as `stop` would
+(`runtime/src/host_run_leaving.h`). What of that takes over a second is left undone, as on a drive that is gone. The
+library hears the signals itself from the moment such a run starts, beside the program, which tells it of the request
+only with `stop`, after the plugins left; the 10 seconds of a request heard before the run exists begin once it does. An
+in-process run never ends its application, and an ACTION run is given no such time, since its action may take long: it
+holds no port and no ready record, and its run record goes with the next look at a process that is gone.
+A process forked during a run uses nothing of `weivel.host` until it is another program (exec): it has a copy of the
+run, which is its parent's, so its own `start` is refused as a second one.
+Each failed turn, a refused check and each version a
 check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
 `stop` ends the scopes, removes the run record and answers the exit code: 0 for a SERVE run that ends on a stop request
 or its holders' word and for an action that answered, 1 for an action that threw or never ran and for a run a call of
 which failed before it ended.
 
-When another program listens on that port as a run of the front door starts, the run takes the next free one, writes it to
-the setting in the application's own layer, since the portable one can be another machine's too, and has the launch tell
-the user (`runtime/src/host_front_door.h`). A setting an access entry names as a `port` takes a whole number from 1 to
-65535 and nothing else.
+When another program listens on that port as a run of the front door starts and has not let it go within 2 seconds, as a
+front door that just ended does, the run takes the next free one, writes it to the setting in the application's own
+layer, since the portable one can be another machine's too, and has the launch tell the user
+(`runtime/src/host_front_door.h`). A setting an access entry names as a `port` takes a whole number from 1 to 65535 and
+nothing else.
 
 `standard_host_test` holds each argument form and refusal of a start, `host_progress_test` the ready record, the
-timers, an in-process run beside another host, a dead recorded host, the exit codes and every call out of its order,
+timers, an in-process run beside another host, a dead recorded host, the exit codes,
+the time an ended run has to leave and every call out of its order,
 `host_tick_threads_test` a plugin's `config.get` through its scope while another thread's tick waits on a stalled
 catalog source, and `out_of_memory_host_test` fails every allocation of a start and its stop, and of the calls between
 them.
@@ -753,7 +783,8 @@ list or record of nothing but such, as `remembered.<plugin>.<setting>` in the ec
 holds it, whatever the other one holds: whoever shares the value shares the note, and the note is in another file. It is
 written before the value and taken away once nothing is held any more, so a write cut short leaves a loss the user is
 told of, never one nobody notices. A set that reaches such a setting is refused whole while a file it reads for this is
-damaged. A launch notes the front door's setting it reads, however it was stored, and warns of its loss. While a layer's
+damaged. Where the note cannot be written after the value, the value stays and the set's `note` says so. A launch notes the front
+door's setting it reads, however it was stored, and warns of its loss. While a layer's
 note stands and that layer holds nothing, or the note cannot be read, `config`'s `note` says so to whoever shows the
 setting and `spisor.session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged file for
 one that has words of its own for it. Where only the application's own value is lost, the portable one applies and the
@@ -933,6 +964,72 @@ conformance kit, and a plugin pins the forebay-library its own tests load, none 
 `cmake/check_install_pins.cmake` is the check; any repository that assembles an install runs it over its own root:
 `forebay-library` does, and each loader does over the whole install it carries.
 
+### The pages
+
+`pages.0` answers the pages every program shows alike in its terminal: the plugins of one host, and one plugin with its
+settings and actions (`runtime/src/pages/`). It draws nothing itself. A program opens the terminal, hands the writer it was
+given and a prefix to `open`, and passes every page whose name begins with the prefix on to the table it is answered.
+`<prefix>plugins` and `<prefix>plugin/<id>` are for the program to open.
+
+- **A page says only what is known.** Settings that cannot be read are said to be so, with what to do, and never shown as
+  nothing chosen. Of a secret the field says "Saved" or "Not set" and never the value: the credential store is asked for the
+  names of its entries alone, which no keychain asks its user about, and what the secrets file holds is overwritten as soon as
+  its names are read. Left empty a saved one stays, whatever was typed before; taking it out is a row of its own.
+- **Every row says what its keys do.** Enter is named on each that can be chosen. In the list of plugins `o` switches one on,
+  `f` one off and `i` installs one, each on the row where it can be done, and each leads to its question. No key does anything
+  on a row that does not name it: the cursor goes on to the next row when its own goes away.
+- **Saving goes on past a field that is refused.** Each refused one is named and keeps what was typed.
+- **An action runs as `processes.run_action` runs it**, on a thread of its own, and leaving its page stops it with all it
+  started. Before one runs that asks for a confirmation, or that changes what the plugin may reach, the user is asked, the
+  harmless answer first. A yes counts for one run, and for nothing the question did not name.
+- **What a plugin wants to access is asked before it is on**, the harmless answer first. The question names the version that
+  would run once the plugin is on, as a start resolves it: a newer one that lies in the cache already is the one asked about.
+  One that is only on offer is fetched into the cache first, since no catalog lists what a plugin wants to access, and the
+  record of an install keeps a sweep away from it until the question is answered. It gets its completion marker only after
+  the yes, so no start of any host runs it before, and a no removes what was fetched.
+- **A yes is for that version and its files.** They are what is installed and switched on, told by `runtime_content_of`. When
+  the files changed, the settings pin another version, or another one would run by then, nothing is switched on and the user is
+  asked anew. That is looked at after the last download, and once more under the lock the settings are written in. A newer
+  version that is only listed by then is not taken. An update that comes later and wants more access is not asked about here.
+- **What still loads can be stopped**, by its row "Stop", by leaving the page and by `close`: nothing is switched on, and
+  nothing that was fetched is left of a version that was not whole yet. Once an install has begun to put a version in use it
+  is finished, for that is short. Until it has ended its page offers no second one, and what came of it is told on whichever
+  page is seen next. When the settings have the plugin on and the agreed version was whole before the stop, it runs from the
+  next start, and the page says so.
+- **Nothing waits for another program without a limit, and no page waits at all.** What a page writes, a switch, a save or the
+  taking back of what was fetched, it tries at once. Where another program holds the lock a run goes on trying beside the
+  page, which says so. Leaving the page does not stop a switch or a save, since the user said to do it; what came of it is told
+  on whichever page is seen next.
+- **A lock is waited for five seconds.** One that is not let go by then refuses the install, the switch, the action or the
+  setting that needs it, each field of a save having the time for itself. The page names the program that holds it and its
+  process, where that one noted itself in the lock's file with the time it started, as every program built on this library
+  does; a note whose process is not running any more is no name. Where the program itself holds it, it says so, and tells
+  nobody to close it. A stop ends the wait at once.
+- **An install takes the lock of the registry and that of the settings before it changes anything**, and looks at what was
+  agreed to under them, so no lock leaves it half done. Settings that then cannot be written leave the plugin in use but not
+  on, and the page says why.
+- **What is taken back has five seconds of its own**, which no stop ends. The files of a no that another program kept in the
+  cache go with the next no to that version or with `close`, else with a sweep. The right an action was given for its run, which
+  could not be taken out of the settings after it, is told with the setting it stands in, on whichever page is seen next when
+  the action's own was left.
+- **What came of left pages is told together**, a line for each, below what the page seen says itself. While that page waits for
+  something of its own, it is told once that ended.
+- **`close` waits five seconds at most** for all it still writes and takes back together. A save or a switch that waits longer
+  is given up.
+- **What no page told when the pages are closed is told by the next ones of that host**: a save or a switch that was given up, a
+  right an action could not take back, an install that failed or runs all the same. It is kept in
+  `<state>/hosts/<id>/untold/`, a file for each closing (`runtime/src/pages/untold.h`), without a secret and without anything
+  the user typed. The first page any program shows of the host tells it, and then it is gone. What went as the user said is not
+  kept, nor anything of a host that was removed meanwhile, and where that folder cannot be written it is lost.
+- **Every yes or no looks alike**, on a program's own pages too: `ask` tells the question, `offer_answers` the two rows, the
+  harmless one first, and `read_answer` says what a key on them means. The program keeps its page and says what it likes
+  between the two.
+- A plugin's page goes by the name the catalog lists it under, and its settings by the id its manifest says.
+- `<prefix>plugin/<id>` opens for a plugin that is off or on offer too, so a program can send its user there and has its own
+  page told again after.
+- `close` stops every action and everything that still loads, and waits for each to end. An action that was stopped has the
+  five seconds to take back what it was given.
+
 ### The places
 
 `places.resolve` answers four places for the OS, and where a host's PATH entries go, from the user's home and an
@@ -1002,14 +1099,15 @@ equal so, ignoring ASCII case on Windows:
 
 | kind | the change carries | the record keeps | reversal |
 |---|---|---|---|
-| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes, `executable`?, and while it is rewritten `writing`, the digest of the new ones | deletes what stands at `path`, a link itself and never its target; a directory there, or a file whose content the user changed, is left and reported |
+| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`?, `isLock`? (a lock file; only the runtime names one) | `path`, `digest` of the bytes, `executable`?, `isLock`?, and while it is rewritten `writing`, the digest of the new ones | deletes what stands at `path`, a link itself and never its target; a directory there, or a file whose content the user changed, is left and reported; a lock file goes only while the reversal holds its lock, and a link in its place stays and is reported in `drifted` |
 | `moved-file` | `path`, `aside`, `stays` (optional) | `path`, `aside`, `stays` | moves the file back from `aside`; when another file stands at `path` by then, or the record `stays`, it is left aside and reported. Only `commands` makes one |
 | `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
-| `json-key` | `file`, `key` (array of strings), `value`, `create`? | `file`, `key`, `value`, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
-| `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it |
+| `json-key` | `file`, `key` (array of strings), `value`, `create`?, `lock`? (the lock file every other writer of `file` takes; only the runtime names one) | `file`, `key`, `value`, `lock`?, `previous` or `createdFrom`, `replaced` (the text of the value replaced) at `spliceAt`, `writtenLength`, `beforeDigest` and `after` (digests of the file before and after), `created`? | a file still exactly as written gets the replaced text back where that gives the bytes of `beforeDigest`, or is deleted when it was created and no link stands in its place; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted`, and one whose object the user replaced by another value is gone already. A link is never deleted: what it leads to is edited |
+| `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it, unless a link stands in its place |
 | `path-entry` | `directory`, `home`, `shell`?, `place`? | Windows: `directory`, `home`, `place`?, `entry`, `separated`, `created`; POSIX: `directory`, `home`, `place`?, and a `profile-line` child per profile | Windows: removes the exact entry it added to the `Path` it went to, and the value or file when it created it; POSIX: its children do |
 
-A `json-key` edits its file in place: every byte it does not own is kept, a present key has only
+A `json-key` edits its file in place, which may hold `//` and `/* */` comments and a comma after a last member or element:
+every byte it does not own is kept, a comment too unless it stands inside the value replaced, a present key has only
 its value's bytes replaced, and a missing one is added as the last member of its object (inside any
 objects it has to create) in that object's own indentation, line ending and spacing, or compact on
 one line when the object is on one line or nothing in the file shows a style. A `file` is refused
@@ -1196,6 +1294,17 @@ is every one while the catalog lists newer hosts than the set holds. `install.ec
 source checked, every application's loader installed, and plugins enabled in the portable layer every host reads.
 `install_plugins_test` and `out_of_memory_install_plugins_test` hold it over an installed ecosystem with two loaders.
 
+What an install writes in an application's own folder, by `install.plugins` or for the plugins a host requires, it
+records as changes of that host (`runtime/src/own_settings.h`): the setting that enables each plugin, and
+`config/settings.json`, `config/.settings.lock` and each folder it had to make for them. Removing the host takes them
+back as every other change: a setting the user changed since stays and is named in `drifted`, a folder goes only when it
+is empty, and what was there before, or what somebody else wrote, stays. Whoever writes these settings holds
+`config/.settings.lock`, so the lock file is deleted only by one that holds it, and one that waited for it meanwhile
+locks the file that is there then. While the registry lock is held, that lock is waited for 5 seconds at most to take
+it; the install or the removal is refused after that and can be repeated. An install that enabled nothing also takes back
+the lock file it made, and waits for whoever holds it by then 5 seconds in the undo and 5 more in the reversal behind
+it, after which the file stays recorded and goes with the host. `own_settings_test` holds it.
+
 ### The portable layer
 
 The portable place holds `settings.json` (the ecosystem settings, which `log.write` reads) and
@@ -1325,8 +1434,9 @@ finished" when they differ. `spisor-host`'s own references name no native host, 
 **`<cache>/boot/spisor-boot` is replaced by the one of the `spisor-host` about to be used**, when its bytes differ
 (`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not
 read the new. So an install stopped between the two leaves every command working. On Windows one that runs, which it
-does for as long as the window it started, is renamed to `spisor-boot.exe.old` and goes on; a sweep deletes it once it
-ended. For the instant between that and the new one taking the name there is none, and an install ended right there
+does for as long as the window it started, stays on the disk as `spisor-boot.exe.old` and goes on; a sweep deletes it
+once it ended. Whoever starts `spisor-boot` meanwhile finds the one or the other, and a command shim tries again for a
+second when Windows refuses it. A disk without hard links has an instant with none, and an install ended right there
 leaves none: every command of `spisor-host`, every start and every turn of a running layer first moves the newest one
 set aside back (`runtime/src/boot_restore.h`). Adding a plugin to a set does not touch it.
 
@@ -1342,7 +1452,8 @@ is tried for a second first, as every file the library opens on Windows is.
 
 The processes of one state share its records, and no version reads what an older one wrote, so an install that would
 replace a host or a library is refused while anything of the state runs, naming the application whose windows are to be
-closed (`runtime/src/install_gate.h`); it sees them by their run records, which a running process stamps. One that
+closed and the processes with the program each runs, since a window that hangs shows nothing to close and an id is given
+on (`runtime/src/install_gate.h`); it sees them by their run records, which count for as long as their process lives, also after the machine slept. One that
 replaces none, as for another plugin, installs beside open windows. Without a record that can be read nothing says what
 a window runs, so any open one is in the way. A window of a spisor-host before 0.2.0 records its run only once it is up,
 so one opened in the last half second before the switch is not seen: both scripts say at the start that every window is
@@ -1366,7 +1477,14 @@ cannot load, so no plugin in that language starts until then.
 A plugin moves by itself, by `updates.check` and the next start, only while the catalog lists every host and library of
 the set at the version it holds. Once it lists a newer one, its plugins are written for that, so the check fetches
 nothing, says so, and `spisor-host update` switches the whole set: it installs from the recorded sources as `install`
-does, then runs `updates.run`. A plugin the settings pin (`plugins.<id>.pin`) runs at that version while it is
+does, then runs `updates.run`. A recorded folder that cannot be used any more still counts by what it listed last, or the
+update would go back to the release recorded before it: `update` says so as a note when the folder is gone, which one on a
+drive letter that is not there is too, and exits 1 when its index is cut or unreadable. A folder on `\\host\share` is not
+supported: its index is refused, since its files leave the source, and `fetch` takes no `file:` url with a host. While a
+recorded source never listed anything here, nothing is switched, and the refusal names the settings file and what to take
+out of its `catalog.sources`: nothing drops a recorded source by itself. An `install --catalog` that names a folder
+without a usable index writes nothing and exits 1.
+A plugin the settings pin (`plugins.<id>.pin`) runs at that version while it is
 installed, whichever spisor-host installed it, and an install takes it into the set; a pin that is neither listed nor
 installed means no switch, and the report names the pin.
 
@@ -1502,7 +1620,8 @@ includes nothing but the headers in `program/` named here and the public ones of
   refuses a program that changed and kept its number, and a new version registers anew.
 - **An install whose entry is refused says what became of the registration.** The fix names the file to repair. A first
   registration asks `changes.look` before it writes anything, so while a file is broken no command registers the program
-  only to take it back. One refused later all the same is taken back: its commands go, a name taken over is given back, and only the settings of its plugins stay.
+  only to take it back. One refused later all the same is taken back: its commands and the
+  settings of its plugins go, and a name taken over is given back.
   It is left where an earlier version was registered, whose command would go with it, and where the program also runs
   elsewhere, and where undoing it fails, which the refusal says. The program stays installed either way, so whatever
   starts next tries again.
@@ -1520,10 +1639,17 @@ includes nothing but the headers in `program/` named here and the public ones of
   `settled`. It is a test-only target, so `spisor_refuse_test_only_links` refuses a release that reaches it.
 - `spisor_program_service` finds a table in the libraries of its `host.json`, `spisor_program_pages` in the one that draws,
   which is loaded only then.
+- `spisor_program_show_pages`, in `program/pages.h`, shows the program's pages in its terminal: it sees whether anybody would
+  see them, opens the terminal, runs it and closes the pages and the terminal in that order. What they are, the program
+  says with three calls. `program/page_table.h` passes each page on to who makes it by what its name begins with, so
+  the pages of `pages.0` stand beside the program's own, and `program/service_refusal.h` tells the user why a service
+  declined. The proof kit has `stand_in_terminal`, which draws nothing and presses the keys a test wrote down.
 - `spisor_program_action` runs an action of one of its plugins in the terminal. `spisor-host action` is the same code,
   `program/action.c`.
-- `spisor_program_say` writes a line with nothing in it that could command a terminal, from any thread, and
-  `spisor_program_say_again` repeats them once an application has drawn over them.
+- `spisor_program_say` writes a message and what to do about it, with nothing in them that could command a terminal, from
+  any thread. The two are one entry: one that equals the last is only counted, and `spisor_program_say_again` writes
+  each once more, with its count beside it, once an application has drawn over them. What comes back after that is
+  written anew.
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into
@@ -1662,8 +1788,14 @@ name, is linked from its every object without `runtime`, so what needs more does
   set otherwise, the settings from before are put back, the second screen, the mouse, the focus, marked pastes and the key
   protocols are ended and the cursor is shown. After any other end nothing is written, nor in a terminal
   of another session. Windows does not say that a program was killed: who ends one chooses its code.
+  `cli/run_command.h` runs a command the user has that way, and starts the program behind the batch file npm wrote itself.
 - **Stops** (`cli/stops.h`): Ctrl+C, a closed terminal and a request to end are taken as a question a program asks when it
   is ready to end, so it can put away what it opened first.
+
+On quiet runs stands the asker of a page (`program/asker.h`), which needs `runtime`'s threads: a command of an application
+is asked while the page stands, its answer comes with its time, the one before is kept as what it is, and a page that is
+left ends the question but never a change. What the command said is read by `program/command_answer.h`: its JSON, or why
+there is none.
 
 Below both is one silent run, `src/quiet_process.h`, which `runtime` uses for `tar`, a runtime's `--version`, an action's
 layer and a native host's `register`.
@@ -1688,7 +1820,12 @@ and UTF-8 is checked with `naula_json_is_valid_utf8`, so a binary that links `sp
 `runtime` reaches hosts through `intisy/download`, pinned in `repo.json` at `siblings/download` like naula: `fetch.get`
 takes an https body with `download_fetch_into_file`, whose partial file and pinned hash are download's, into a
 staging file of the call's own beside the destination, and moves it into place only once the answer's texts are
-taken, so running out of memory writes nothing; it hashes through download's SHA-256. It keeps only what is its own:
+taken, so running out of memory writes nothing; it hashes through download's SHA-256. A server that fails for a moment
+is asked again (`runtime/src/fetch_repeat.h` says when, how often and how long), and `spisor-host install` and `update`
+say so on standard error while they wait. An install, an update and an update check that used up the tries of a server
+with one file ask it once for each further one until it answers again, and a layer that ends stops the check beside it, its download and its
+pauses included. A name that does not resolve is not asked for again, for that is a computer
+without a network. `fetch.get` keeps only what is its own:
 the `file:` urls of `fetch.get`, copied into the same staging file under the same hash check, and hashing a whole
 file. download keeps its own
 allocator, so an out-of-memory test fails none of its allocations. naula's allocations go through this repository's

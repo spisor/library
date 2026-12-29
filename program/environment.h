@@ -12,6 +12,14 @@
  * or a copy the program changed. A variable is found as the system finds it, on Windows in any case.
  */
 
+/**
+ * The environment this process has now, every name once, for a program that has opened nothing: neither
+ * spisor_program_open nor a library is needed first. The answer is a copy, the caller's to change and to free with
+ * cJSON_Delete, and changing it leaves the process as it is; NULL when memory runs out. An open program goes by
+ * spisor_program_environment instead, which names the folders an install handed over.
+ */
+cJSON *spisor_program_own_environment(void);
+
 /** What environment holds under name, an empty value too; NULL for nothing. */
 const char *spisor_program_variable(const cJSON *environment, const char *name);
 

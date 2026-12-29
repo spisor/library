@@ -9,6 +9,8 @@
 #include "cache_folders.h"
 #include "cache_marker.h"
 #include "refusal_json.h"
+#include "stopping.h"
+#include "work_end.h"
 #include "cache_sweep.h"
 #include "catalog_answer.h"
 #include "catalog_time.h"
@@ -61,14 +63,13 @@ static double interval_hours_of(const cJSON *settings) {
 
 static int check_sources(const runtime_updates_check_request *request, const cJSON *sources, const char *now,
                          cJSON *checked, cJSON **refusal) {
-    double interval_hours = interval_hours_of(settings_of(request));
+    runtime_catalog_check_request asked = {NULL, request->target.cache, now, interval_hours_of(settings_of(request)),
+                                           request->stop, request->servers, 0};
     int added = 1;
     for (const cJSON *source = sources->child; added && source != NULL; source = source->next) {
-        if (runtime_is_work_over(request->end)) {
-            return 0;
-        }
-        cJSON *check = runtime_updates_check_source(source, request->target.cache, now, interval_hours, refusal);
-        added = check != NULL && cJSON_AddItemToArray(checked, check);
+        asked.source = source;
+        cJSON *check = runtime_updates_check_source(&asked, refusal);
+        added = check != NULL && !runtime_is_stopped(request->stop) && cJSON_AddItemToArray(checked, check);
         if (!added) {
             cJSON_Delete(check);
         }
@@ -170,17 +171,22 @@ static cJSON *plugin_fetches(const runtime_updates_check_request *request, const
     return fetch;
 }
 
+static int is_check_stopped(void *stop) {
+    return runtime_is_stopped(stop);
+}
+
 static int plan_targets(const runtime_updates_check_request *request, check_plan *plan, cJSON **refusal) {
     runtime_host_references recorded = runtime_read_host_references(request->target.state, request->target.host_id, refusal);
     cJSON *fetch = recorded.run == NULL ? NULL
                                         : plugin_fetches(request, runtime_map_version(recorded.run, request->target.host_id),
                                                          plan->catalog, refusal);
+    runtime_work_end end = {is_check_stopped, request->stop};
     plan->targets = cJSON_CreateArray();
     plan->rolled_back_from = recorded.rolled_back_from;
     recorded.rolled_back_from = NULL;
     int planned = recorded.run != NULL && fetch != NULL && plan->targets != NULL &&
                   add_targets(plan->targets, request->problems, NULL) &&
-                  add_unstartable_targets(plan->targets, request->target.cache, recorded.run, request->end) &&
+                  add_unstartable_targets(plan->targets, request->target.cache, recorded.run, &end) &&
                   add_targets(plan->targets, fetch, plan->rolled_back_from);
     cJSON_Delete(fetch);
     runtime_free_host_references(&recorded);
@@ -282,7 +288,12 @@ static int install_target(const runtime_updates_check_request *request, const ch
     const runtime_updates_target *host_target = &request->target;
     cJSON *refusal = NULL;
     cJSON *answer = runtime_cache_install_version(host_target->cache, id, runtime_updates_item(plan->catalog, id),
-                                                  version, host_target->platform, &refusal);
+                                                  version, host_target->platform, request->stop, request->servers,
+                                                  &refusal);
+    if (answer == NULL && runtime_is_stopped(request->stop)) {
+        cJSON_Delete(refusal);
+        return 0;
+    }
     int done = answer != NULL ? cJSON_AddItemToArray(progress->fetched, cJSON_CreateString(name))
                : refusal != NULL ? add_refused(progress->refused, name, runtime_map_version(refusal, "message"),
                                                runtime_map_version(refusal, "fix"))
@@ -316,7 +327,7 @@ static int install_targets(const runtime_updates_check_request *request, const c
                            check_progress *progress) {
     int installed = 1;
     for (const cJSON *target = plan->targets->child; installed && target != NULL; target = target->next) {
-        installed = !runtime_is_work_over(request->end) && install_one(request, plan, target, progress);
+        installed = !runtime_is_stopped(request->stop) && install_one(request, plan, target, progress);
     }
     return installed;
 }

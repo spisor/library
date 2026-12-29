@@ -7,10 +7,13 @@
 
 #include "refusal_json.h"
 #include "catalog.h"
+#include "config.h"
+#include "text_builder.h"
 #include "catalog_source.h"
 #include "interface_choice.h"
 #include "catalog_time.h"
 #include "file_times.h"
+#include "install_definition.h"
 #include "hosts_layers.h"
 #include "install_draft.h"
 #include "install_entries.h"
@@ -31,8 +34,11 @@
 #include "platform_key.h"
 #include "plugin_choices.h"
 #include "json_members.h"
+#include "runtime/install.h"
 
 #define CATALOG_FIX "check the catalog path or url, then install again"
+#define SOURCES_KEY "catalog.sources"
+#define GONE_CATALOG_FIX "run spisor-host install --catalog=<index of a release that is there>, which is asked from then on"
 #define ECOSYSTEM_FIX                                                                                           \
     "send {\"sources\": [{\"kind\": \"local\", \"path\"} | {\"kind\": \"https\", \"url\"}], \"places\": "         \
     "{\"portable\", \"state\", \"cache\"}, \"environment\": {<name>: <value>}, \"choices\"?: {<application>: "  \
@@ -44,9 +50,11 @@ static const char *const FOUNDATION_IDS[] = {RUNTIME_ECOSYSTEM_HOST_ID, RUNTIME_
 /** What one ecosystem install has settled so far, beside the run every step shares. */
 typedef struct ecosystem {
     runtime_install_run run;
+    runtime_failing_servers servers;
     runtime_install_settings settings;
     char *home;
     const cJSON *sources;
+    int are_sources_recorded;
     const cJSON *defaults;
     const cJSON *requested;
     cJSON *values;
@@ -97,23 +105,44 @@ static int is_choice_map(const cJSON *value) {
 /** @implNote An install is asked for, so it checks every source now rather than waiting out the update interval. */
 static int check_source(ecosystem *install, const cJSON *source, const char *now) {
     cJSON *refusal = NULL;
-    runtime_catalog_check_request request = {source, install->run.cache, now, 0};
+    runtime_catalog_check_request request = {source, install->run.cache, now, 0, install->run.stop,
+                                             install->run.servers, !install->are_sources_recorded};
     cJSON *checked = runtime_catalog_check(&request, &refusal);
+    int is_gone = cJSON_HasObjectItem(checked, RUNTIME_CATALOG_GONE);
     const char *kind = runtime_json_text(checked, "kind");
     int recorded = checked == NULL ? runtime_install_report_refusal(install->run.report, "catalog", refusal)
                    : kind != NULL && strcmp(kind, "failed") == 0
-                       ? runtime_install_report_unavailable(install->run.report, "catalog",
-                                                            runtime_json_text(checked, "detail"), CATALOG_FIX)
+                       ? runtime_install_report_unavailable(install->run.report,
+                                                            is_gone ? RUNTIME_INSTALL_GONE_CATALOG : "catalog",
+                                                            runtime_json_text(checked, "detail"),
+                                                            is_gone ? GONE_CATALOG_FIX : CATALOG_FIX)
                        : 1;
     cJSON_Delete(checked);
     return recorded;
 }
 
+static int is_of_catalog(const cJSON *row) {
+    const char *id = runtime_json_text(row, "id");
+    return id != NULL && (strcmp(id, "catalog") == 0 || strcmp(id, RUNTIME_INSTALL_GONE_CATALOG) == 0);
+}
+
+/** Whether message, what a source's check reported, is about one of silent, as each begins with the source's location. */
+static int is_about_silent(const char *message, const cJSON *silent) {
+    const cJSON *row;
+    cJSON_ArrayForEach(row, silent) {
+        const char *location = runtime_json_text(row, "location");
+        if (location != NULL && strncmp(message, location, strlen(location)) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
- * The refusal of an install no source yields a catalog for, joining what each source's check reported under
- * `unavailable`; NULL when memory runs out.
+ * The refusal of an install whose sources yield too little, beginning with reason and joining what the checks reported
+ * under `unavailable` of the sources in silent; NULL when memory runs out.
  */
-static cJSON *unyielding_refusal(const cJSON *report) {
+static cJSON *unyielding_refusal(const cJSON *report, const cJSON *silent, const char *reason, const char *fix) {
     const cJSON *unavailable = cJSON_GetObjectItemCaseSensitive(report, "unavailable");
     size_t count = 1;
     const char **parts = spisor_memory_allocate((2 * (size_t)cJSON_GetArraySize(unavailable) + 1) * sizeof *parts);
@@ -122,28 +151,86 @@ static cJSON *unyielding_refusal(const cJSON *report) {
     if (parts == NULL) {
         return NULL;
     }
-    parts[0] = "no catalog source yields a catalog, so nothing can be installed";
+    parts[0] = reason;
     cJSON_ArrayForEach(row, unavailable) {
-        const char *id = runtime_json_text(row, "id");
         const char *message = runtime_json_text(row, "message");
-        if (id != NULL && strcmp(id, "catalog") == 0 && message != NULL) {
+        if (is_of_catalog(row) && message != NULL && is_about_silent(message, silent)) {
             parts[count] = count == 1 ? ": " : "; ";
             parts[count + 1] = message;
             count += 2;
         }
     }
-    refusal = spisor_refusal_json(parts, count, CATALOG_FIX);
+    refusal = spisor_refusal_json(parts, count, fix);
     spisor_memory_release((void *)parts);
     return refusal;
 }
 
+/** The sources in silent as the settings list them, joined by "and"; freed, NULL when memory runs out. */
+static char *listed_entries(const cJSON *silent) {
+    spisor_text text;
+    const cJSON *row;
+    int is_whole = 1;
+    spisor_text_start(&text);
+    cJSON_ArrayForEach(row, silent) {
+        char *entry = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(row, "source"));
+        is_whole = is_whole && entry != NULL;
+        spisor_text_add(&text, row == silent->child ? "" : " and ");
+        spisor_text_add(&text, entry == NULL ? "" : entry);
+        cJSON_free(entry);
+    }
+    char *entries = spisor_text_finish(&text);
+    if (!is_whole) {
+        spisor_memory_release(entries);
+        entries = NULL;
+    }
+    return entries;
+}
+
 /**
- * Reads the catalog every source yields, each checked first; 0 with *refusal set when none yields one, so a source
- * that failed beside one that yields stays under `unavailable` and an install with no catalog writes nothing.
+ * How the user gets past the recorded sources in silent, naming the settings file and what to take out of it; freed, NULL
+ * when memory runs out.
+ *
+ * @implNote Nothing drops a recorded source by itself, so without the file the user would be refused at every update.
+ */
+static char *silent_fix(const runtime_install_settings *settings, const cJSON *silent) {
+    char *file = runtime_ecosystem_settings_file_holding(settings->home, settings->portable, SOURCES_KEY);
+    char *entries = file == NULL ? NULL : listed_entries(silent);
+    const char *parts[5] = {"make it readable again, or take ", entries, " out of " SOURCES_KEY " in ", file,
+                            ", then run spisor-host update"};
+    char *fix = entries == NULL ? NULL : spisor_joined_text(parts, 5);
+    spisor_memory_release(entries);
+    spisor_memory_release(file);
+    return fix;
+}
+
+static cJSON *recorded_refusal(const ecosystem *install, const cJSON *silent, const char *reason) {
+    char *fix = silent_fix(&install->settings, silent);
+    cJSON *refusal = fix == NULL ? NULL : unyielding_refusal(install->run.report, silent, reason, fix);
+    spisor_memory_release(fix);
+    return refusal;
+}
+
+/** Whether the sources beside those in silent are enough to install from; 0 with *refusal set otherwise. */
+static int is_yielding_enough(const ecosystem *install, const cJSON *sources, const cJSON *silent, cJSON **refusal) {
+    int missing = cJSON_GetArraySize(silent);
+    int is_none_left = missing == cJSON_GetArraySize(sources);
+    if (!is_none_left && (missing == 0 || !install->are_sources_recorded)) {
+        return 1;
+    }
+    const char *reason = is_none_left ? "no catalog source yields a catalog, so nothing can be installed"
+                                      : "a recorded catalog source yields no catalog, so nothing is switched";
+    *refusal = install->are_sources_recorded
+                   ? recorded_refusal(install, silent, reason)
+                   : unyielding_refusal(install->run.report, silent, reason, CATALOG_FIX);
+    return 0;
+}
+
+/**
+ * Reads the catalog the sources yield, each checked first; 0 with *refusal set when they yield too little, so that such an
+ * install writes nothing. A named source that failed beside one that yields stays under `unavailable`.
  */
 static int read_catalog(ecosystem *install, const cJSON *sources, cJSON **refusal) {
     char now[RUNTIME_CATALOG_TIME_SIZE];
-    size_t yielding = 0;
     if (!runtime_catalog_format_time(runtime_now_milliseconds(), now)) {
         return 0;
     }
@@ -152,13 +239,14 @@ static int read_catalog(ecosystem *install, const cJSON *sources, cJSON **refusa
             return 0;
         }
     }
-    install->run.catalog = runtime_catalog_current_counted(sources, install->run.cache, &yielding, refusal);
-    if (install->run.catalog != NULL && yielding == 0) {
-        cJSON_Delete(install->run.catalog);
-        install->run.catalog = NULL;
-        *refusal = unyielding_refusal(install->run.report);
-    }
-    return install->run.catalog != NULL;
+    cJSON *silent = cJSON_CreateArray();
+    install->run.catalog = silent == NULL ? NULL
+                                          : runtime_catalog_current_to_install(sources, install->run.cache,
+                                                                               !install->are_sources_recorded, silent,
+                                                                               refusal);
+    int is_read = install->run.catalog != NULL && is_yielding_enough(install, sources, silent, refusal);
+    cJSON_Delete(silent);
+    return is_read;
 }
 
 static const cJSON *item_of(const ecosystem *install, const char *id) {
@@ -574,6 +662,7 @@ cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *reques
     }
     ecosystem install;
     memset(&install, 0, sizeof install);
+    install.run.servers = &install.servers;
     install.take = take;
     install.taken = taken;
     install.run.take_report = take_report;
@@ -587,6 +676,7 @@ cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *reques
     install.settings.portable = install.run.portable;
     install.settings.state = install.run.state;
     install.sources = request->sources;
+    install.are_sources_recorded = request->are_sources_recorded;
     install.run.report = runtime_install_new_report();
     install.unfinished = cJSON_CreateObject();
     int done = install.home != NULL && install.run.report != NULL && install.unfinished != NULL &&

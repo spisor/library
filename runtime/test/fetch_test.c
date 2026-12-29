@@ -15,9 +15,15 @@
 #include "http_fixture.h"
 #include "download/sha256.h"
 #include "fetch_file.h"
+#include "fetch_many.h"
+#include "fetch_repeat.h"
+#include "fetch_stoppable.h"
+#include "file_times.h"
+#include "pause.h"
 #include "runtime/fetch.h"
 #include "scratch_directory.h"
 #include "sha256_file.h"
+#include "thread.h"
 #include "spisor/file.h"
 #include "hooks.h"
 #include "json_members.h"
@@ -314,6 +320,38 @@ static void a_destination_held_open_with_the_same_bytes_is_accepted(void) {
 }
 #endif
 
+static void stop_after_a_while(void *stop) {
+    runtime_pause_milliseconds(300);
+    download_cancel_stop(stop);
+}
+
+/** Fetches from a server that holds back what it owes for ten seconds, stopped from another thread meanwhile. */
+static void expect_stopped_at_once(http_fixture *server, const char *label) {
+    char url[256];
+    snprintf(url, sizeof url, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    runtime_fetch_get_argument argument = SPISOR_INIT(runtime_fetch_get_argument);
+    answer result = {SPISOR_OK, SPISOR_INIT(runtime_fetch_get_answer), SPISOR_INIT(spisor_refusal)};
+    download_cancel *stop = download_cancel_create();
+    runtime_thread stopper;
+    argument.url = url;
+    argument.destination = destination;
+    double started = runtime_now_milliseconds();
+    CHECK(stop != NULL && runtime_thread_start(&stopper, stop_after_a_while, stop));
+    result.status = runtime_fetch_stoppable(&argument, stop, &result.answer, &result.refusal);
+    CHECK(runtime_now_milliseconds() - started < 2000);
+    runtime_thread_join(&stopper);
+    download_cancel_release(stop);
+    expect_refused(result, "was stopped", label);
+    expect_nothing_stored(label);
+    spisor_memory_release(http_fixture_stop(server));
+}
+
+static void a_stop_ends_a_fetch_a_server_holds_up(void) {
+    const http_route route = {"/file", 200, NULL, body, BODY_LENGTH, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    expect_stopped_at_once(http_fixture_start_holding_head(&route, 1), "stopped before the head");
+    expect_stopped_at_once(http_fixture_start_holding_body(&route, 1), "stopped in the body");
+}
+
 typedef struct concurrent_fetch {
     answer result;
 } concurrent_fetch;
@@ -602,6 +640,281 @@ static void run_against_the_server(void) {
     spisor_memory_release(http_fixture_stop(server));
 }
 
+typedef struct told_waits {
+    unsigned count;
+    unsigned longest_seconds;
+    char detail[512];
+} told_waits;
+
+static told_waits told;
+
+static void hear_wait(const char *detail, unsigned seconds) {
+    told.count++;
+    told.longest_seconds = seconds > told.longest_seconds ? seconds : told.longest_seconds;
+    snprintf(told.detail, sizeof told.detail, "%s", detail);
+}
+
+static http_fixture *start_repeating_server(const http_route *routes, size_t count) {
+    http_fixture *fixture = http_fixture_start(routes, count);
+    CHECK(fixture != NULL);
+    server_port = http_fixture_port(fixture);
+    memset(&told, 0, sizeof told);
+    return fixture;
+}
+
+static void expect_requests(http_fixture *fixture, size_t expected, const char *label) {
+    char *log = http_fixture_stop(fixture);
+    size_t requests = log == NULL ? 0 : occurrences(log, "GET ");
+    if (requests != expected) {
+        fprintf(stderr, "%s: %u requests, expected %u\n", label, (unsigned)requests, (unsigned)expected);
+        check_failures++;
+    }
+    spisor_memory_release(log);
+}
+
+static cJSON *pinned_request(const char *path) {
+    cJSON *request = request_for_path(path);
+    cJSON_AddStringToObject(request, "sha256", body_sha256);
+    return request;
+}
+
+static void a_server_that_fails_for_a_moment_is_asked_again(void) {
+    static const int STATUSES[] = {429, 500, 502, 503, 504};
+    for (size_t index = 0; index < sizeof STATUSES / sizeof STATUSES[0]; index++) {
+        const http_route routes[] = {
+            {"/file", STATUSES[index], NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 2},
+            {"/file", 200, NULL, body, BODY_LENGTH, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+        };
+        char status[32];
+        snprintf(status, sizeof status, "answered HTTP %d", STATUSES[index]);
+        http_fixture *server = start_repeating_server(routes, 2);
+        expect_stored_body(get(pinned_request("/file")), status);
+        CHECK(told.count == 2 && strstr(told.detail, status) != NULL);
+        expect_requests(server, 3, status);
+        remove_destination();
+    }
+}
+
+static void a_connection_cut_mid_body_is_made_again(void) {
+    const http_route routes[] = {
+        {"/file", 200, NULL, body, CUT_BODY_LENGTH, BODY_LENGTH, NULL, NULL, 0, 1},
+        {"/file", 200, NULL, body, BODY_LENGTH, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+    };
+    http_fixture *server = start_repeating_server(routes, 2);
+    expect_stored_body(get(pinned_request("/file")), "cut once");
+    CHECK(told.count == 1 && strstr(told.detail, "ended after 500 of the 100000 bytes") != NULL);
+    expect_requests(server, 2, "cut once");
+    remove_destination();
+}
+
+static void a_refused_connection_is_tried_again_and_then_refused(void) {
+    http_fixture *server = start_repeating_server(NULL, 0);
+    spisor_memory_release(http_fixture_stop(server));
+    expect_refused(get(pinned_request("/file")), "asked 5 times", "nobody listens");
+    CHECK(told.count == 4);
+    expect_nothing_stored("nobody listens");
+}
+
+static void a_server_that_keeps_failing_is_asked_five_times(void) {
+    const http_route failing = {"/file", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *server = start_repeating_server(&failing, 1);
+    answer result = get(pinned_request("/file"));
+    CHECK(result.refusal.fix != NULL && strstr(result.refusal.fix, "later") != NULL);
+    expect_refused(result, "answered HTTP 503, asked 5 times", "always failing");
+    CHECK(told.count == 4);
+    expect_requests(server, 5, "always failing");
+    expect_nothing_stored("always failing");
+}
+
+static void what_asking_again_cannot_change_is_asked_for_once(void) {
+    static const int STATUSES[] = {400, 403, 404, 408, 410, 501, 505};
+    for (size_t index = 0; index < sizeof STATUSES / sizeof STATUSES[0]; index++) {
+        const http_route route = {"/file", STATUSES[index], NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+        char status[32];
+        snprintf(status, sizeof status, "answered HTTP %d", STATUSES[index]);
+        http_fixture *server = start_repeating_server(&route, 1);
+        expect_refused(get(pinned_request("/file")), status, status);
+        expect_requests(server, 1, status);
+    }
+    const http_route other = {"/file", 200, NULL, "other", 5, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *server = start_repeating_server(&other, 1);
+    expect_refused(get(pinned_request("/file")), "has SHA-256", "a wrong digest");
+    expect_requests(server, 1, "a wrong digest");
+    CHECK(told.count == 0);
+    expect_nothing_stored("asked once");
+}
+
+static void the_wait_a_server_asks_for_is_kept(void) {
+    const http_route routes[] = {
+        {"/file", 429, "Retry-After: 1\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 1},
+        {"/file", 200, NULL, body, BODY_LENGTH, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+    };
+    http_fixture *server = start_repeating_server(routes, 2);
+    double started = runtime_clock_milliseconds();
+    expect_stored_body(get(pinned_request("/file")), "Retry-After");
+    CHECK(runtime_clock_milliseconds() - started >= 950);
+    CHECK(told.count == 1 && told.longest_seconds == 1);
+    expect_requests(server, 2, "Retry-After");
+    remove_destination();
+}
+
+static void a_wait_past_the_time_of_the_call_is_not_begun(void) {
+    const http_route route = {"/file", 503, "Retry-After: 30\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *server = start_repeating_server(&route, 1);
+    cJSON *request = pinned_request("/file");
+    cJSON_AddNumberToObject(request, "timeoutSeconds", 5);
+    double started = runtime_clock_milliseconds();
+    answer result = get(request);
+    CHECK(runtime_clock_milliseconds() - started < 4000);
+    CHECK(result.refusal.fix != NULL && strstr(result.refusal.fix, "30 seconds") != NULL);
+    expect_refused(result, "answered HTTP 503", "a long wait");
+    CHECK(told.count == 0);
+    expect_requests(server, 1, "a long wait");
+}
+
+static void a_wait_past_a_day_is_told_as_later(void) {
+    static const char *const HEADERS[] = {"Retry-After: 86401\r\n", "Retry-After: 99999999999999999999999999\r\n"};
+    for (size_t index = 0; index < sizeof HEADERS / sizeof HEADERS[0]; index++) {
+        const http_route route = {"/file", 503, HEADERS[index], "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+        http_fixture *server = start_repeating_server(&route, 1);
+        answer result = get(pinned_request("/file"));
+        check_text(result.refusal.fix, "the server is busy: try again later", HEADERS[index]);
+        expect_refused(result, "answered HTTP 503", HEADERS[index]);
+        expect_requests(server, 1, HEADERS[index]);
+    }
+}
+
+static void expect_refused_of_many(const char *url, download_cancel *stop, runtime_failing_servers *servers,
+                                   const char *expected) {
+    const runtime_fetch_definition *fetch = runtime_fetch_definition_of();
+    runtime_fetch_get_argument argument = SPISOR_INIT(runtime_fetch_get_argument);
+    runtime_fetch_get_answer answered = SPISOR_INIT(runtime_fetch_get_answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    argument.url = url;
+    argument.destination = destination;
+    CHECK(runtime_fetch_one_of_many(&argument, stop, servers, &answered, &refusal) == SPISOR_REFUSED);
+    if (refusal.detail == NULL || strstr(refusal.detail, expected) == NULL) {
+        fprintf(stderr, "expected a refusal with %s, got %s\n", expected, refusal.detail == NULL ? "(none)" : refusal.detail);
+        check_failures++;
+    }
+    fetch->release_answer(fetch->context, &answered);
+    fetch->release_refusal(fetch->context, &refusal);
+}
+
+static void a_server_that_used_up_its_tries_is_asked_once_for_each_further_file(void) {
+    const http_route routes[] = {
+        {"/file", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+        {"/other", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+    };
+    runtime_failing_servers servers = {0};
+    char file[128];
+    char other[128];
+    http_fixture *server = start_repeating_server(routes, 2);
+    snprintf(file, sizeof file, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    snprintf(other, sizeof other, "http://127.0.0.1:%u/other", (unsigned)http_fixture_port(server));
+    expect_refused_of_many(file, NULL, &servers, "asked 5 times");
+    expect_refused_of_many(other, NULL, &servers, "/other answered HTTP 503");
+    CHECK(told.count == 4);
+    CHECK(runtime_is_failing_server(&servers, other) && !runtime_is_failing_server(&servers, "http://127.0.0.2/file"));
+    expect_requests(server, 6, "one server, two files");
+}
+
+static void a_server_that_answers_again_has_its_tries_back(void) {
+    const http_route routes[] = {
+        {"/file", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+        {"/absent", 404, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+    };
+    runtime_failing_servers servers = {0};
+    char file[128];
+    char absent[128];
+    http_fixture *server = start_repeating_server(routes, 2);
+    snprintf(file, sizeof file, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    snprintf(absent, sizeof absent, "http://127.0.0.1:%u/absent", (unsigned)http_fixture_port(server));
+    expect_refused_of_many(file, NULL, &servers, "asked 5 times");
+    expect_refused_of_many(absent, NULL, &servers, "answered HTTP 404");
+    CHECK(!runtime_is_failing_server(&servers, file));
+    expect_refused_of_many(file, NULL, &servers, "asked 5 times");
+    expect_requests(server, 11, "a server that answered in between");
+}
+
+static void stop_soon(void *stop) {
+    runtime_pause_milliseconds(300);
+    download_cancel_stop(stop);
+}
+
+static void a_stop_ends_the_wait_before_a_file_is_asked_for_again(void) {
+    const http_route failing = {"/file", 503, "Retry-After: 20\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    runtime_failing_servers servers = {0};
+    download_cancel *stop = download_cancel_create();
+    runtime_thread stopper;
+    char url[128];
+    http_fixture *server = start_repeating_server(&failing, 1);
+    snprintf(url, sizeof url, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    double started = runtime_clock_milliseconds();
+    CHECK(stop != NULL && runtime_thread_start(&stopper, stop_soon, stop));
+    expect_refused_of_many(url, stop, &servers, "was stopped");
+    CHECK(runtime_clock_milliseconds() - started < 5000);
+    runtime_thread_join(&stopper);
+    expect_refused_of_many(url, stop, &servers, "was stopped");
+    CHECK(!runtime_is_failing_server(&servers, url));
+    download_cancel_release(stop);
+    expect_requests(server, 1, "stopped");
+}
+
+static void every_request_shares_the_time_of_the_call(void) {
+    const http_route route = {"/file", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 400, 0};
+    http_fixture *server = start_repeating_server(&route, 1);
+    cJSON *request = pinned_request("/file");
+    cJSON_AddNumberToObject(request, "timeoutSeconds", 1);
+    double started = runtime_clock_milliseconds();
+    expect_refused(get(request), "asked ", "one deadline");
+    CHECK(runtime_clock_milliseconds() - started < 1900);
+    spisor_memory_release(http_fixture_stop(server));
+    expect_nothing_stored("one deadline");
+}
+
+static double wait_for(const char *retry_after, unsigned requests, double now) {
+    download_answer failed;
+    char value[64];
+    char *values[1] = {value};
+    memset(&failed, 0, sizeof failed);
+    snprintf(value, sizeof value, "%s", retry_after == NULL ? "" : retry_after);
+    failed.header_values = values;
+    failed.header_count = retry_after == NULL ? 0 : 1;
+    return runtime_fetch_wait_before_repeat(&failed, requests, now);
+}
+
+static void pauses_grow_and_retry_after_is_read_as_seconds_or_a_date(void) {
+    static const double BEFORE_THE_DATE = 1445412480000.0 - 20000.0;
+    runtime_fetch_use_first_pause(0);
+    CHECK(wait_for(NULL, 1, 0) == 1000 && wait_for(NULL, 2, 0) == 2000);
+    CHECK(wait_for(NULL, 3, 0) == 4000 && wait_for(NULL, 4, 0) == 8000);
+    CHECK(wait_for("20", 1, 0) == 20000 && wait_for("0", 2, 0) == 2000);
+    CHECK(wait_for("Wed, 21 Oct 2015 07:28:00 GMT", 1, BEFORE_THE_DATE) == 20000);
+    CHECK(wait_for("Wed, 21 Oct 2015 07:28:00 GMT", 1, BEFORE_THE_DATE + 60000) == 1000);
+    CHECK(wait_for("-5", 1, 0) == 1000 && wait_for("soon", 1, 0) == 1000 && wait_for("5 minutes", 1, 0) == 1000);
+    CHECK(wait_for("99999999999999999999999999", 1, 0) > 86400000.0);
+}
+
+static void run_what_is_asked_again(void) {
+    runtime_fetch_tell_waits(hear_wait);
+    runtime_fetch_use_first_pause(10);
+    a_server_that_fails_for_a_moment_is_asked_again();
+    a_connection_cut_mid_body_is_made_again();
+    a_refused_connection_is_tried_again_and_then_refused();
+    a_server_that_keeps_failing_is_asked_five_times();
+    what_asking_again_cannot_change_is_asked_for_once();
+    the_wait_a_server_asks_for_is_kept();
+    a_wait_past_the_time_of_the_call_is_not_begun();
+    a_wait_past_a_day_is_told_as_later();
+    a_server_that_used_up_its_tries_is_asked_once_for_each_further_file();
+    a_server_that_answers_again_has_its_tries_back();
+    a_stop_ends_the_wait_before_a_file_is_asked_for_again();
+    every_request_shares_the_time_of_the_call();
+    pauses_grow_and_retry_after_is_read_as_seconds_or_a_date();
+    runtime_fetch_tell_waits(NULL);
+}
+
 int main(void) {
 #if !defined(_WIN32)
     clear_proxy_environment();
@@ -609,8 +922,11 @@ int main(void) {
     prepare_body();
     start_scratch();
     download_allow_plain_http(1);
+    runtime_fetch_use_first_pause(10);
     run_against_the_server();
+    run_what_is_asked_again();
     a_redirect_loop_is_refused();
+    a_stop_ends_a_fetch_a_server_holds_up();
     a_file_url_is_copied_through_the_same_verification();
     something_planted_at_the_staging_name_is_never_written_through();
     a_file_url_that_cannot_be_read_is_refused();

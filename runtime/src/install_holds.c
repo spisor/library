@@ -31,10 +31,11 @@
 /** A stamp counts for three intervals, so for an hour, longer than one download may take. */
 #define HOLD_MILLISECONDS 1200000.0
 
+/** @implNote As long for every install of a process, so that each takes the same memory. */
 char *runtime_hold_path(const char *state) {
     static volatile long hold_number = 0;
     char name[64];
-    snprintf(name, sizeof name, "%d-%ld" RUNTIME_JSON_EXTENSION, (int)current_process_id(),
+    snprintf(name, sizeof name, "%d-%010ld" RUNTIME_JSON_EXTENSION, (int)current_process_id(),
              (long)runtime_atomic_increment(&hold_number));
     const char *segments[4] = {state, "bundles", "installs", name};
     return runtime_joined_segments(segments, 4);

@@ -13,6 +13,7 @@
 #include "host_definition.h"
 #include "host_notes.h"
 #include "cli/options.h"
+#include "fetch_waits.h"
 #include "host_output.h"
 #include "install_by_name.h"
 #include "offered_hosts.h"
@@ -108,7 +109,7 @@ typedef struct asked_install {
 static cJSON *install_ecosystem(const host_context *context, const asked_install *asked, cJSON **refusal) {
     host_ecosystem_call call = {context->portable, context->state,   context->cache,  context->environment,
                                 asked->sources,    asked->choices, asked->plugins, asked->approved,
-                                asked->hosts};
+                                asked->hosts,      0};
     return host_install_ecosystem(&call, refusal);
 }
 
@@ -313,6 +314,7 @@ int host_command_install(int count, char **arguments) {
         {"take-command", NULL}, {"host", NULL}};
     char *problem = NULL;
     int code = CLI_EXIT_DONE;
+    host_say_fetch_waits();
     if (!cli_parse_options(count, arguments, options, OPTION_COUNT, NULL, &problem)) {
         code = cli_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
     } else if (is_by_name(options)) {

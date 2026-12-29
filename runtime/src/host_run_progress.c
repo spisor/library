@@ -16,14 +16,14 @@
 #include "file_times.h"
 #include "held_secrets.h"
 #include "host_front_door.h"
+#include "host_run_leaving.h"
+#include "host_run_log.h"
 #include "host_run_session.h"
 #include "session_view.h"
-#include "log.h"
 #include "platform_key.h"
 #include "processes.h"
 #include "processes_ready.h"
 #include "run_result.h"
-#include "scope_host.h"
 #include "spisor/definition.h"
 #include "updates.h"
 #include "json_members.h"
@@ -196,6 +196,7 @@ void runtime_host_run_fail(runtime_host_run *run) {
         run->exit_code = RUNTIME_HOST_EXIT_FAILED;
     }
     run->phase = RUNTIME_HOST_ENDED;
+    runtime_run_begins_to_leave(run);
 }
 
 static spisor_status failed_unless_ok(runtime_host_run *run, spisor_status status) {
@@ -203,42 +204,6 @@ static spisor_status failed_unless_ok(runtime_host_run *run, spisor_status statu
         runtime_host_run_fail(run);
     }
     return status;
-}
-
-/**
- * Writes a warning about the run to the loader's own log, under the loader's id at `now`, as the archived host wrote
- * one to stderr, printing the console line runtime's log answers.
- *
- * @implNote Best effort, and synchronous, so it costs the tick what one log write costs: a line that cannot be written,
- * memory running out included, leaves the tick's answer as it was, since what it reports already happened.
- */
-static void log_warning(const runtime_host_run *run, int64_t now, const char *const *parts, size_t count) {
-    runtime_owned_scope_host host;
-    runtime_log_request entry;
-    runtime_log_console console = {NULL, NULL};
-    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    char at[RUNTIME_CATALOG_TIME_SIZE];
-    char *message;
-    if (!runtime_catalog_format_time((double)now, at) || runtime_scopes_host(&host) != SPISOR_OK) {
-        return;
-    }
-    message = spisor_joined_text(parts, count);
-    memset(&entry, 0, sizeof entry);
-    entry.home = runtime_json_text(member(run->started, "identity"), "home");
-    entry.portable = runtime_json_text(member(run->started, "places"), "portable");
-    entry.plugin = run->host_id;
-    entry.start = host.start;
-    entry.time = at;
-    entry.message = message;
-    entry.level = RUNTIME_LOG_WARN;
-    entry.no_color = cJSON_IsTrue(member(run->started, "noColor"));
-    if (message != NULL && runtime_write_log(&entry, &console, &refusal) == SPISOR_OK && console.line != NULL) {
-        fprintf(stderr, "%s\n", console.line);
-    }
-    runtime_release_storage(console.storage);
-    spisor_refusal_release(&refusal);
-    spisor_memory_release(message);
-    runtime_scope_host_free(&host);
 }
 
 /**
@@ -251,7 +216,8 @@ static spisor_status check_in_process(const runtime_host_run *run, spisor_refusa
     const cJSON *warning;
     int crosses = runtime_run_crosses(run, &warnings, &unserved);
     cJSON_ArrayForEach(warning, warnings) {
-        log_warning(run, (int64_t)runtime_now_milliseconds(), (const char *const *)&warning->valuestring, 1);
+        runtime_log_run_warning(run, (int64_t)runtime_now_milliseconds(), (const char *const *)&warning->valuestring,
+                                1);
     }
     cJSON_Delete(warnings);
     return crosses ? SPISOR_OK : runtime_refuse_json(refusal, unserved);
@@ -321,6 +287,7 @@ static spisor_status end_unheld(runtime_host_run *run, const char *const *parts,
     spisor_status status = refuse_joined(refusal, parts, count, UNHELD_FIX);
     if (status == SPISOR_REFUSED) {
         run->phase = RUNTIME_HOST_ENDED;
+        runtime_run_begins_to_leave(run);
     }
     return status;
 }
@@ -361,7 +328,7 @@ static spisor_status take_turn(runtime_host_run *run, int64_t now, int64_t inter
     const char *warning[4] = {"spisor could not check the holders of ", run->host_id, ": ",
                               message == NULL ? "its holders file could not be used" : message};
     if (failure != NULL) {
-        log_warning(run, now, warning, 4);
+        runtime_log_run_warning(run, now, warning, 4);
     }
     if (status == SPISOR_OK && failure != NULL && ++run->timers.failed_turns >= (uint64_t)(allowed < 1 ? 1 : allowed)) {
         const char *parts[4] = {"the holders of ", run->host_id, " could not be checked, so its run ends: ",
@@ -387,21 +354,13 @@ static void log_check(const runtime_host_run *run, int64_t now, const cJSON *che
     if (failure != NULL) {
         const char *parts[4] = {"spisor could not check for updates of ", run->host_id, ": ",
                                 text_or_empty(failure, "message")};
-        log_warning(run, now, parts, 4);
+        runtime_log_run_warning(run, now, parts, 4);
     }
     cJSON_ArrayForEach(refused, member(checked, "refused")) {
         const char *parts[6] = {"spisor could not update ", text_or_empty(refused, "id"), ": ",
                                 text_or_empty(refused, "message"), "; fix: ", text_or_empty(refused, "fix")};
-        log_warning(run, now, parts, 6);
+        runtime_log_run_warning(run, now, parts, 6);
     }
-}
-
-static int is_check_over(void *context) {
-    runtime_update_check *check = context;
-    spisor_mutex_lock(&check->lock);
-    int over = check->ending;
-    spisor_mutex_unlock(&check->lock);
-    return over;
 }
 
 /**
@@ -410,11 +369,12 @@ static int is_check_over(void *context) {
  */
 static spisor_status check_updates(runtime_host_run *run) {
     const cJSON *places = member(run->started, "places");
-    runtime_work_end end = {is_check_over, &run->update_check};
+    runtime_failing_servers servers = {0};
     runtime_updates_check_request request = {{state_of(run), runtime_json_text(places, "cache"), run->host_id,
                                               runtime_platform_key()},
                                              run->update_check.at, member(run->started, "settings"), NULL,
-                                             member(run->located, "problems"), &end};
+                                             member(run->located, "problems"), run->update_check.stop,
+                                             &servers};
     cJSON *failure = NULL;
     cJSON *checked;
     spisor_status status;
@@ -475,7 +435,7 @@ void runtime_host_run_refuse_check_threads(int refused) {
 static void log_skipped_check(const runtime_host_run *run, int64_t now) {
     const char *parts[3] = {"spisor could not check for updates of ", run->host_id,
                             ": no thread could be started for it, so it is left to the next check"};
-    log_warning(run, now, parts, 3);
+    runtime_log_run_warning(run, now, parts, 3);
 }
 
 /**
@@ -491,8 +451,12 @@ static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_r
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "host's tick was given a now outside the years 0 to 9999",
                                 "pass the milliseconds since the Unix epoch the program's clock reads");
     }
+    check->stop = check->stop == NULL ? download_cancel_create() : check->stop;
+    if (check->stop == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
     check->now = now;
-    check->started = HAS_THREAD_FOR_CHECKS && runtime_thread_start(&check->thread, check_beside, run);
+    check->started = HAS_THREAD_FOR_CHECKS && runtime_thread_start_beside_signals(&check->thread, check_beside, run);
     if (!check->started) {
         log_skipped_check(run, now);
     }
@@ -533,12 +497,12 @@ static spisor_status watch_layers(runtime_host_run *run, int64_t now, int *turn_
     const char *less[4] = {"the ", lost, " layer it imports from has ended, so calls to it fail from now on: ", run->run_id};
     *turn_due = *turn_due || change == RUNTIME_SESSION_REPLACED;
     if (change == RUNTIME_SESSION_LESS) {
-        log_warning(run, now, less, 4);
+        runtime_log_run_warning(run, now, less, 4);
     }
     if (change != RUNTIME_SESSION_LOST) {
         return SPISOR_OK;
     }
-    log_warning(run, now, parts, 4);
+    runtime_log_run_warning(run, now, parts, 4);
     runtime_processes_step_down(state_of(run), run->run_id, (double)current_process_id());
     return end_unheld(run, parts, 4, refusal);
 }

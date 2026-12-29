@@ -3,8 +3,9 @@ spisor_bound_tests()
 # download's test hooks, plain http among them, which a test takes for its loopback fixture.
 include_directories(${download_SOURCE_DIR}/src)
 
+# IN_PARTS <n> registers the program as n tests, one for each part its source splits it into.
 function(runtime_test_with_allocator name allocator)
-    cmake_parse_arguments(PARSE_ARGV 2 RUNTIME_TEST "TEST_HOOKS" "" "")
+    cmake_parse_arguments(PARSE_ARGV 2 RUNTIME_TEST "TEST_HOOKS" "IN_PARTS" "")
     add_executable(${name} ${name}.c ${RUNTIME_TEST_UNPARSED_ARGUMENTS} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)
     target_link_libraries(${name} PRIVATE runtime_objects ${allocator} ${runtime_secret_store_libraries}
         ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
@@ -18,8 +19,12 @@ function(runtime_test_with_allocator name allocator)
     spisor_strict_warnings(${name})
     target_compile_definitions(${name} PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}"
         TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
-    add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+    if("IN_PARTS" IN_LIST ARGN)
+        spisor_add_failure_parts(${name} ${name} "${RUNTIME_TEST_IN_PARTS}")
+    else()
+        add_test(NAME ${name} COMMAND ${name})
+        set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
 endfunction()
 
 function(runtime_test name)
@@ -75,6 +80,7 @@ endif()
 
 runtime_test(directory_tree_test $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(json_edit_test $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test_with_allocator(json_comments_test spisor_allocator_counting $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(json_key_change_test $<TARGET_OBJECTS:runtime_secret_store>)
 
 runtime_test(registry_test $<TARGET_OBJECTS:runtime_secret_store>)
@@ -224,7 +230,7 @@ add_executable(node_probe node_probe.c)
 spisor_strict_warnings(node_probe)
 
 # What a test ends a process it only knows the id of by, so that an id given on to another program ends nothing.
-set(known_process_sources known_process.c process_image.c)
+set(known_process_sources known_process.c)
 
 set(runtime_install_by_id_objects $<TARGET_OBJECTS:runtime_install_by_id> $<TARGET_OBJECTS:runtime_identity>)
 set(runtime_install_test_objects $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:runtime_updates>
@@ -259,19 +265,19 @@ runtime_test(scope_threads_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJE
 target_link_libraries(scope_threads_test PRIVATE weivel_standard)
 
 add_executable(action_fixture action_fixture.c ${PROJECT_SOURCE_DIR}/runtime/src/process_alive.c)
-target_include_directories(action_fixture PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+target_include_directories(action_fixture PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src ${PROJECT_SOURCE_DIR}/src)
 if(UNIX)
-    target_link_libraries(action_fixture PRIVATE m)
+    target_link_libraries(action_fixture PRIVATE m Threads::Threads)
 endif()
 spisor_strict_warnings(action_fixture)
 runtime_test(child_start_test ${known_process_sources} ${runtime_install_test_objects})
 target_compile_definitions(child_start_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
 add_dependencies(child_start_test action_fixture)
-runtime_test_with_allocator(out_of_memory_child_start_test spisor_allocator_counting ${runtime_install_test_objects})
+runtime_test_with_allocator(out_of_memory_child_start_test spisor_allocator_counting IN_PARTS 7
+    ${runtime_install_test_objects})
 target_compile_definitions(out_of_memory_child_start_test PRIVATE
     RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
 add_dependencies(out_of_memory_child_start_test action_fixture)
-set_tests_properties(out_of_memory_child_start_test PROPERTIES TIMEOUT 1800)
 # A test serving byId over the loopback fake needs plain http, which only the fetch test hooks allow.
 set(runtime_install_plain_http_test_objects ${runtime_install_test_objects})
 list(TRANSFORM runtime_install_plain_http_test_objects REPLACE "runtime_fetch>$" "runtime_fetch_test_hooks>")
@@ -293,10 +299,39 @@ runtime_test(install_plugins_test TEST_HOOKS ${runtime_ui_test_objects})
 if(WIN32)
     add_dependencies(install_plugins_test runtime_launcher)
 endif()
+set(own_settings_test_objects ${runtime_ui_test_objects})
+list(TRANSFORM own_settings_test_objects REPLACE "runtime_change_reversal>$" "runtime_change_reversal_test_hooks>")
+runtime_test(own_settings_test TEST_HOOKS ${own_settings_test_objects})
+set_tests_properties(own_settings_test PROPERTIES TIMEOUT 900)
 runtime_test_with_allocator(out_of_memory_ui_session_test spisor_allocator_counting TEST_HOOKS
     ${runtime_ui_test_objects})
 target_link_libraries(out_of_memory_ui_session_test PRIVATE runtime_testing_objects)
 set_tests_properties(out_of_memory_ui_session_test PROPERTIES TIMEOUT 1800)
+
+set(runtime_pages_test_objects $<TARGET_OBJECTS:runtime_pages> ${runtime_ui_test_objects})
+set(runtime_pages_fake_store_test_objects ${runtime_pages_test_objects})
+list(FILTER runtime_pages_fake_store_test_objects EXCLUDE REGEX "runtime_secret_store>$")
+runtime_test(pages_settings_test TEST_HOOKS fake_secret_backend.c ${runtime_pages_fake_store_test_objects})
+target_link_libraries(pages_settings_test PRIVATE runtime_testing_objects)
+runtime_test_with_allocator(out_of_memory_pages_test spisor_allocator_counting TEST_HOOKS ${runtime_pages_test_objects})
+target_link_libraries(out_of_memory_pages_test PRIVATE runtime_testing_objects)
+add_test(NAME out_of_memory_pages_sticky_test COMMAND out_of_memory_pages_test sticky)
+set_tests_properties(out_of_memory_pages_test out_of_memory_pages_sticky_test PROPERTIES TIMEOUT 1800)
+foreach(name pages_test pages_take_test)
+    runtime_test(${name} TEST_HOOKS ${known_process_sources} ${runtime_pages_test_objects})
+    target_compile_definitions(${name} PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
+    add_dependencies(${name} action_fixture)
+endforeach()
+# Another library answers `terminal.pages.0` and nothing here is built with it, so only a build told where it stands has
+# the test that sees the pages in a terminal.
+set(SPISOR_TERMINAL_LIBRARY "" CACHE FILEPATH "The library answering terminal.pages.0, for pages_terminal_test")
+if(SPISOR_TERMINAL_LIBRARY)
+    runtime_test(pages_terminal_test TEST_HOOKS ${known_process_sources} ${runtime_pages_test_objects})
+    target_compile_definitions(pages_terminal_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>"
+        TERMINAL_LIBRARY_PATH="${SPISOR_TERMINAL_LIBRARY}")
+    target_link_libraries(pages_terminal_test PRIVATE ${CMAKE_DL_LIBS})
+    add_dependencies(pages_terminal_test action_fixture)
+endif()
 
 foreach(name updates_test boot_hint_test host_advice_test boot_unlistable_test hosts_start_test hosts_layer_start_test)
     runtime_test(${name} TEST_HOOKS ${runtime_install_plain_http_test_objects})
@@ -315,13 +350,12 @@ runtime_test(standard_host_test TEST_HOOKS ${runtime_standard_host_test_objects}
 target_link_libraries(standard_host_test PRIVATE weivel_standard runtime_testing_objects)
 set(runtime_awaited_check_test_objects ${runtime_standard_host_test_objects})
 list(TRANSFORM runtime_awaited_check_test_objects REPLACE "runtime_standard_host>$" "runtime_standard_host_test_hooks>")
-runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TEST_HOOKS
+runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TEST_HOOKS IN_PARTS 4
     ${runtime_awaited_check_test_objects})
 target_link_libraries(out_of_memory_host_test PRIVATE weivel_standard runtime_testing_objects)
-add_test(NAME out_of_memory_host_crossing_test COMMAND out_of_memory_host_test crossing)
+spisor_add_failure_parts(out_of_memory_host_crossing_test out_of_memory_host_test 8 crossing)
 add_test(NAME out_of_memory_host_secret_test COMMAND out_of_memory_host_test secret)
-set_tests_properties(out_of_memory_host_test out_of_memory_host_secret_test PROPERTIES TIMEOUT 1800)
-set_tests_properties(out_of_memory_host_crossing_test PROPERTIES TIMEOUT 3000)
+set_tests_properties(out_of_memory_host_secret_test PROPERTIES TIMEOUT 1800)
 runtime_test(session_standing_test TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(session_standing_test PRIVATE weivel_standard runtime_testing_objects)
 runtime_test(session_list_test TEST_HOOKS ${runtime_standard_host_test_objects})
@@ -380,6 +414,16 @@ if(WIN32)
     target_link_libraries(install_by_id_test PRIVATE Ws2_32)
     add_dependencies(install_by_id_test runtime_launcher)
 endif()
+# It serves an https source from the loopback fixture through the catalog's request redirect, a test hook.
+set(runtime_failing_server_test_objects ${runtime_install_plain_http_test_objects})
+list(TRANSFORM runtime_failing_server_test_objects REPLACE "runtime_catalog_refresh>$"
+    "runtime_catalog_refresh_test_hooks>")
+runtime_test(failing_server_test TEST_HOOKS http_fixture.c ${runtime_failing_server_test_objects})
+target_include_directories(failing_server_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+if(WIN32)
+    target_link_libraries(failing_server_test PRIVATE Ws2_32)
+    add_dependencies(failing_server_test runtime_launcher)
+endif()
 target_compile_definitions(install_runtime_test PRIVATE RUNTIME_NODE_PROBE_PATH="$<TARGET_FILE:node_probe>")
 add_dependencies(install_runtime_test node_probe)
 
@@ -422,27 +466,33 @@ if(WIN32)
     add_dependencies(out_of_memory_test runtime_launcher)
 endif()
 
-runtime_test_with_allocator(out_of_memory_ecosystem_test spisor_allocator_counting ${runtime_install_test_objects})
+runtime_test_with_allocator(out_of_memory_ecosystem_test spisor_allocator_counting IN_PARTS 2
+    ${runtime_install_test_objects})
 target_compile_definitions(out_of_memory_ecosystem_test PRIVATE REGISTER_PROBE_PATH="$<TARGET_FILE:register_probe>")
 add_dependencies(out_of_memory_ecosystem_test register_probe)
-add_test(NAME out_of_memory_finish_test COMMAND out_of_memory_ecosystem_test finish)
 target_include_directories(out_of_memory_ecosystem_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
-add_test(NAME out_of_memory_native_host_test COMMAND out_of_memory_ecosystem_test native)
-set_tests_properties(out_of_memory_ecosystem_test out_of_memory_native_host_test out_of_memory_finish_test
-    PROPERTIES TIMEOUT 3000)
+spisor_add_failure_parts(out_of_memory_finish_test out_of_memory_ecosystem_test 2 finish)
+spisor_add_failure_parts(out_of_memory_native_host_test out_of_memory_ecosystem_test 2 native)
+foreach(name ecosystem finish native_host)
+    set_tests_properties(out_of_memory_${name}_test_1_of_2 out_of_memory_${name}_test_2_of_2 PROPERTIES TIMEOUT 3000)
+endforeach()
 if(WIN32)
     add_dependencies(out_of_memory_ecosystem_test runtime_launcher)
 endif()
 
-runtime_test_with_allocator(out_of_memory_install_plugins_test spisor_allocator_counting
+runtime_test_with_allocator(out_of_memory_own_settings_test spisor_allocator_counting
+    ${runtime_install_test_objects})
+target_include_directories(out_of_memory_own_settings_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_tests_properties(out_of_memory_own_settings_test PROPERTIES TIMEOUT 1800)
+
+runtime_test_with_allocator(out_of_memory_install_plugins_test spisor_allocator_counting IN_PARTS 2
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_install_plugins_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
-set_tests_properties(out_of_memory_install_plugins_test PROPERTIES TIMEOUT 1800)
 if(WIN32)
     add_dependencies(out_of_memory_install_plugins_test runtime_launcher)
 endif()
 
-runtime_test_with_allocator(out_of_memory_install_operations_test spisor_allocator_counting TEST_HOOKS
+runtime_test_with_allocator(out_of_memory_install_operations_test spisor_allocator_counting TEST_HOOKS IN_PARTS 12
     ${known_process_sources}
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_install_operations_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -450,7 +500,6 @@ target_compile_definitions(out_of_memory_install_operations_test PRIVATE
     RUNTIME_NODE_PROBE_PATH="$<TARGET_FILE:node_probe>"
     RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
 add_dependencies(out_of_memory_install_operations_test node_probe background_fixture)
-set_tests_properties(out_of_memory_install_operations_test PROPERTIES TIMEOUT 3000)
 if(WIN32)
     add_dependencies(out_of_memory_install_operations_test runtime_launcher)
 endif()

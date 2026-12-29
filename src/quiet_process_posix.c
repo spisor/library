@@ -22,7 +22,9 @@
 
 #include "allocation.h"
 #include "argument_vector.h"
+#include "group_end.h"
 #include "group_watcher.h"
+#include "late_reap.h"
 #include "monotonic_clock.h"
 #include "spawn_posix.h"
 
@@ -46,6 +48,8 @@ typedef struct posix_run {
     spisor_process_stop *stop;
     int is_grouped;
     int is_stopped;
+    double ending_until;
+    int may_still_run;
     pid_t child;
     spisor_group_watcher watcher;
 } posix_run;
@@ -153,9 +157,12 @@ static int spawn_child(posix_run *run) {
     return error;
 }
 
-static void reap(pid_t child) {
-    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {
+/** Until when the run waits for what it ends, the same however often it is asked. */
+static double ending_until(posix_run *run) {
+    if (run->ending_until == 0) {
+        run->ending_until = spisor_monotonic_milliseconds() + SPISOR_ENDING_MILLISECONDS;
     }
+    return run->ending_until;
 }
 
 /**
@@ -169,8 +176,7 @@ static int hold_group(posix_run *run) {
     errno = 0;
     if (!spisor_group_watcher_start(run->child, &run->watcher)) {
         int error = errno != 0 ? errno : EAGAIN;
-        kill(-run->child, SIGKILL);
-        reap(run->child);
+        run->may_still_run = !spisor_group_end(run->child, run->child, ending_until(run));
         return error;
     }
     if (run->stop != NULL) {
@@ -193,12 +199,15 @@ static void give_group_back(posix_run *run) {
     }
 }
 
-/** Ends and reaps the child, which was not reaped yet, so its id is its own, and with it what is in its group. */
-static void end_child(posix_run *run) {
+/**
+ * Ends and reaps the child, which was not reaped yet, so its id is its own, and with it what is in its group; 0 when the
+ * system holds the child for longer than the run waits.
+ */
+static int end_child(posix_run *run) {
     take_group_back(run);
     run->stop = NULL;
     kill(run->is_grouped ? -run->child : run->child, SIGKILL);
-    reap(run->child);
+    return spisor_reap_by(run->child, ending_until(run));
 }
 
 /**
@@ -277,17 +286,27 @@ static void take_rest(posix_run *run, double deadline) {
 
 static spisor_quiet_end end_of_status(const posix_run *run, int status) {
     int ended_by = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
-    spisor_quiet_end end = {SPISOR_QUIET_ENDED, WIFEXITED(status) ? WEXITSTATUS(status) : 128 + ended_by, 0};
+    spisor_quiet_end end = {SPISOR_QUIET_ENDED, WIFEXITED(status) ? WEXITSTATUS(status) : 128 + ended_by, 0, 0};
     if (run->is_stopped && ended_by == SIGKILL) {
         end.outcome = SPISOR_QUIET_STOPPED;
     }
     return end;
 }
 
+static int is_given_up(const spisor_quiet_run *asked) {
+    return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
+}
+
+/** Whether the child is waited for no longer: a stopped one for as long as it may take to end, any other until deadline. */
+static int is_time_up(posix_run *run, double deadline) {
+    double now = spisor_monotonic_milliseconds();
+    return run->is_stopped ? now >= ending_until(run) : now > deadline || is_given_up(run->asked);
+}
+
 static spisor_quiet_end await_end(posix_run *run) {
     unsigned most = run->asked->most_milliseconds;
     double deadline = most == 0 ? HUGE_VAL : spisor_monotonic_milliseconds() + most;
-    spisor_quiet_end end = {SPISOR_QUIET_TIMED_OUT, 0, 0};
+    spisor_quiet_end end = {SPISOR_QUIET_TIMED_OUT, 0, 0, 0};
     for (;;) {
         int status = 0;
         take_streams(run, POLL_MILLISECONDS);
@@ -300,8 +319,10 @@ static spisor_quiet_end await_end(posix_run *run) {
             end.outcome = SPISOR_QUIET_LOST;
             return end;
         }
-        if (spisor_monotonic_milliseconds() > deadline) {
-            end_child(run);
+        if (is_time_up(run, deadline)) {
+            end.outcome = run->is_stopped ? SPISOR_QUIET_STOPPED : SPISOR_QUIET_TIMED_OUT;
+            end.exit_code = run->is_stopped ? spisor_process_stop_exit_code() : 0;
+            end.may_still_run = !end_child(run);
             return end;
         }
     }
@@ -316,21 +337,24 @@ static spisor_quiet_end run_child(posix_run *run) {
     error = error != 0 ? error : hold_group(run);
     if (error != 0) {
         spisor_quiet_end end = {error == ENOMEM ? SPISOR_QUIET_OUT_OF_MEMORY : SPISOR_QUIET_NOT_STARTED, 0,
-                                (unsigned long)error};
+                                (unsigned long)error, run->may_still_run};
         return end;
     }
     spisor_quiet_end end = await_end(run);
     if (end.outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest) {
         spisor_group_watcher_let_go(&run->watcher);
-    } else {
-        spisor_group_watcher_release(&run->watcher);
+    } else if (!spisor_group_watcher_release(&run->watcher, ending_until(run))) {
+        end.may_still_run = 1;
     }
     return end;
 }
 
 spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
-    posix_run run = {asked, {{-1, -1, NULL}, {-1, -1, NULL}}, asked->stop, asked->is_grouped || asked->stop != NULL, 0, 0,
-                     {0, -1, 0}};
+    posix_run run = {.asked = asked,
+                     .kept = {{-1, -1, NULL}, {-1, -1, NULL}},
+                     .stop = asked->stop,
+                     .is_grouped = asked->is_grouped || asked->stop != NULL,
+                     .watcher = {0, -1, 0}};
     spisor_quiet_end end = run_child(&run);
     close_end(&run.kept[0].read_end);
     close_end(&run.kept[1].read_end);
@@ -347,5 +371,5 @@ void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_R
                        : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
                        : end->outcome == SPISOR_QUIET_LOST    ? "the system did not say how it ended"
                                                               : strerror((int)end->error);
-    snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s", said);
+    snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s%s", said, end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : "");
 }

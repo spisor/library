@@ -4,9 +4,11 @@
 
 #include "check.h"
 #include "file_times.h"
+#include "process_alive.h"
 #include "scratch_directory.h"
 #include "session_ending.h"
 #include "session_endpoint.h"
+#include "session_forming.h"
 #include "session_look.h"
 #include "session_repairs.h"
 #include "session_wire.h"
@@ -17,10 +19,13 @@
 /**
  * @file
  * A layer that ends again and again is started again at once, after 2 and after 8 seconds, then given up, whoever notes
- * the end: a launch, a repair, or one that could not start it. Its last run's socket is gone after each.
+ * the end: a launch, a repair, or one that could not start it. Its last run's socket is gone after each. A front door
+ * that ends as what is beside it is completed is left for the next look to count.
  */
 
 #define STATE RUNTIME_SCRATCH_PATH "/session-ending"
+/** Apart from STATE, which Windows could not empty while the program started here has it open. */
+#define FRONT_STATE RUNTIME_SCRATCH_PATH "/session-ending-front"
 #define LANGUAGE "two"
 /** No system gives a process this number. */
 #define ENDED_PROCESS 2000000000
@@ -124,7 +129,38 @@ static void each_end_pauses_longer_until_it_is_given_up(end_noter note, runtime_
     cJSON_Delete(context.environment);
 }
 
-int main(void) {
+/** Its program is this test, which ends at once when told a word. */
+static void a_front_door_that_ended_is_not_started_uncounted(const char *program) {
+    start_empty_directory(FRONT_STATE);
+    CHECK(spisor_make_directories(FRONT_STATE "/processes") == SPISOR_OK);
+    host_context context = {.environment = cJSON_CreateObject(), .state = FRONT_STATE, .cache = FRONT_STATE};
+    cJSON *layers = cJSON_Parse("[{\"hostId\": \"door\", \"language\": \"one\", \"arguments\": [\"ends\"]}]");
+    CHECK(cJSON_AddStringToObject(cJSON_GetArrayItem(layers, 0), "executable", program) != NULL);
+    launch_session session = {.context = &context, .loader_id = "door", .layers = layers,
+                              .holder = runtime_own_process_id(), .pids = cJSON_CreateObject(),
+                              .started = cJSON_CreateObject(), .met = cJSON_CreateObject(),
+                              .unheld = cJSON_CreateObject(), .left_out = cJSON_CreateObject()};
+    cJSON *refusal = NULL;
+    double deadline = runtime_clock_milliseconds() + READING_MILLISECONDS;
+    CHECK(host_form_beside_front(&session, deadline, &refusal) && refusal == NULL);
+    CHECK(cJSON_GetArraySize(session.started) == 0);
+    CHECK(host_form_layers(&session, deadline, &refusal) && refusal == NULL);
+    CHECK(cJSON_GetArraySize(session.started) == 1);
+    cJSON_Delete(refusal);
+    cJSON_Delete(session.left_out);
+    cJSON_Delete(session.unheld);
+    cJSON_Delete(session.met);
+    cJSON_Delete(session.started);
+    cJSON_Delete(session.pids);
+    cJSON_Delete(layers);
+    cJSON_Delete(context.environment);
+}
+
+int main(int count, char **arguments) {
+    if (count > 1) {
+        return 0;
+    }
+    a_front_door_that_ended_is_not_started_uncounted(arguments[0]);
     each_end_pauses_longer_until_it_is_given_up(at_failed_launch, RUNTIME_ABSENT_GIVEN_UP, 0, "a launch that failed");
     each_end_pauses_longer_until_it_is_given_up(beside_front, RUNTIME_ABSENT_GIVEN_UP, 0, "a repair");
     each_end_pauses_longer_until_it_is_given_up(with_new_front, RUNTIME_ABSENT_GIVEN_UP, 0, "a new front door");

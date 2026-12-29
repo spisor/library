@@ -10,6 +10,7 @@
 #include "action_manifest.h"
 #include "action_declaration.h"
 #include "action_setting.h"
+#include "action_stays.h"
 #include "exposed_input.h"
 #include "held_secrets.h"
 #include "hosts_layer_start.h"
@@ -18,6 +19,7 @@
 #include "process_run.h"
 #include "ready_entries.h"
 #include "ready_inputs.h"
+#include "refusal_json.h"
 #include "registry.h"
 #include "run_result.h"
 #include "runtime/hosts.h"
@@ -224,6 +226,36 @@ static cJSON *answer_of(int64_t exit_code, const char *text, const char *errors,
     return answer;
 }
 
+/** Has told name text in `kept`, behind what it names there already; 0 when memory runs out. */
+static int add_kept(cJSON *told, const char *text) {
+    const char *before = runtime_json_text(told, "kept");
+    const char *parts[] = {before == NULL ? "" : before, before == NULL ? "" : RUNTIME_KEPT_JOINT, text};
+    char *joined = spisor_joined_text(parts, 3);
+    cJSON *kept = joined == NULL ? NULL : cJSON_CreateString(joined);
+    int is_added = kept != NULL && (before == NULL ? cJSON_AddItemToObject(told, "kept", kept)
+                                                   : cJSON_ReplaceItemInObjectCaseSensitive(told, "kept", kept));
+    if (!is_added) {
+        cJSON_Delete(kept);
+    }
+    spisor_memory_release(joined);
+    return is_added;
+}
+
+/** answer, or else *refusal, saying too that something may still run; NULL for both when memory runs out. */
+static cJSON *telling_what_runs(cJSON *answer, cJSON **refusal) {
+    const char *message = runtime_json_text(*refusal, "message");
+    if (answer == NULL && message != NULL) {
+        const char *parts[] = {message, "; ", RUNTIME_STILL_RUNS_MESSAGE};
+        cJSON *both = spisor_refusal_json(parts, 3, RUNTIME_STILL_RUNS_FIX);
+        cJSON_Delete(*refusal);
+        *refusal = both;
+    } else if (answer != NULL && !add_kept(answer, RUNTIME_STILL_RUNS)) {
+        cJSON_Delete(answer);
+        return NULL;
+    }
+    return answer;
+}
+
 /**
  * Runs the layer's start and answers what it did. The result file is removed whatever happened once the start was
  * attempted, since a child that ran may have written it before memory ran out.
@@ -233,12 +265,13 @@ static cJSON *run_layer(const cJSON *layer, const char *result, const cJSON *sec
     int64_t exit_code = 1;
     int out_of_memory = 0;
     int cancelled = 0;
+    int may_still_run = 0;
     char *errors = NULL;
     char *problem = NULL;
     runtime_reported_run reported = {runtime_json_text(layer, "executable"),
                                      cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
                                      cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel, pipe, 0};
-    int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem);
+    int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &may_still_run, &problem);
     int failed = ran && exit_code != 0 && !cancelled;
     char *text = failed ? NULL : runtime_take_result(result, ran && !cancelled ? 0 : 1, &out_of_memory);
     out_of_memory = (failed && !prefer_reason(&errors, result)) || out_of_memory;
@@ -251,6 +284,7 @@ static cJSON *run_layer(const cJSON *layer, const char *result, const cJSON *sec
     } else if (ran && !out_of_memory) {
         answer = answer_of(exit_code, text, errors, refusal);
     }
+    answer = ran && may_still_run ? telling_what_runs(answer, refusal) : answer;
     spisor_memory_release(text);
     spisor_memory_release(problem);
     spisor_memory_release(errors);
@@ -304,15 +338,74 @@ cJSON *runtime_processes_action_reach(const runtime_child_action_request *reques
     return answer;
 }
 
+static int is_cancel_requested(void *cancel) {
+    return spisor_process_stop_is_requested(&((runtime_processes_cancel *)cancel)->stop);
+}
+
+/** Makes the change for as long as it takes or the cancel allows, *is_cancelled set when that ended the wait. */
+static int make_change(const runtime_child_action_request *request, runtime_action_change *change, int *is_cancelled,
+                       cJSON **refusal) {
+    int was_held = 0;
+    runtime_lock_wait wait = runtime_wait_for_locks(NULL);
+    wait.was_held = &was_held;
+    if (request->cancel != NULL) {
+        wait.is_stopped = is_cancel_requested;
+        wait.stop = request->cancel;
+    }
+    int is_made = runtime_make_action_change(change, &wait, refusal);
+    *is_cancelled = !is_made && was_held && request->cancel != NULL && is_cancel_requested(request->cancel);
+    return is_made;
+}
+
+/**
+ * told, an answer or a refusal, naming in `kept` what could not be taken back, for the pages; RUNTIME_STAYS where memory
+ * does not reach for that, and NULL, told freed, where it does not reach for this either.
+ */
+static cJSON *with_kept(cJSON *told, const cJSON *kept) {
+    const char *parts[] = {runtime_json_text(kept, "message"), "; ", runtime_json_text(kept, "fix")};
+    char *text = told == NULL || kept == NULL ? NULL : spisor_joined_text(parts, 3);
+    int is_told = told != NULL && ((text != NULL && add_kept(told, text)) || add_kept(told, RUNTIME_STAYS));
+    spisor_memory_release(text);
+    if (!is_told) {
+        cJSON_Delete(told);
+        return NULL;
+    }
+    return told;
+}
+
+/** The refusal of a run whose change could not be taken back either, refusal freed; NULL when memory runs out. */
+static cJSON *refusal_with_kept(cJSON *refusal, const cJSON *kept) {
+    const char *message = runtime_json_text(refusal, "message");
+    const char *parts[] = {message == NULL ? "" : message, message == NULL ? "" : "; ",
+                           runtime_json_text(kept, "message")};
+    cJSON *both = kept == NULL ? NULL : spisor_refusal_json(parts, 3, runtime_json_text(kept, "fix"));
+    cJSON_Delete(refusal);
+    return with_kept(both == NULL ? runtime_refusal(RUNTIME_STAYS_MESSAGE, RUNTIME_STAYS_FIX) : both, kept);
+}
+
 /** run_given once the setting the action declares was changed, a change it added taken back unless the run is done. */
 static cJSON *run_changing(const runtime_child_action_request *request, const cJSON *layer, const char *result,
                            const given_input *given, cJSON **refusal) {
     runtime_action_change change = change_of(request, given);
-    if (!runtime_make_action_change(&change, refusal)) {
-        return NULL;
+    cJSON *kept = NULL;
+    int is_cancelled = 0;
+    if (!make_change(request, &change, &is_cancelled, refusal)) {
+        if (is_cancelled) {
+            cJSON_Delete(*refusal);
+            *refusal = NULL;
+        }
+        return is_cancelled ? cancelled_answer(spisor_process_stop_exit_code()) : NULL;
     }
     cJSON *answer = run_given(layer, result, given, request->cancel, refusal);
-    runtime_end_action_change(&change, is_done(answer));
+    if (runtime_end_action_change(&change, is_done(answer), &kept)) {
+        return answer;
+    }
+    if (answer != NULL) {
+        answer = with_kept(answer, kept);
+    } else {
+        *refusal = refusal_with_kept(*refusal, kept);
+    }
+    cJSON_Delete(kept);
     return answer;
 }
 

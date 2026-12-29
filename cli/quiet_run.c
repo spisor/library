@@ -11,6 +11,8 @@
 #include "utf8_text.h"
 
 #if defined(_WIN32)
+#include <windows.h>
+
 #include "cli/windows_command.h"
 #include "cli/windows_line.h"
 #endif
@@ -70,11 +72,11 @@ static int fill_answer(cli_quiet_answer *answer, const spisor_quiet_end *end, co
     return 1;
 }
 
-static cJSON *timeout_refusal(const cli_quiet_run *run) {
+static cJSON *timeout_refusal(const cli_quiet_run *run, const spisor_quiet_end *end) {
     char limit[64];
     snprintf(limit, sizeof limit, " took longer than %u ms and was stopped", run->timeout_milliseconds);
-    const char *parts[2] = {run->executable, limit};
-    return cli_refusal(parts, 2, TIMEOUT_FIX);
+    const char *parts[3] = {run->executable, limit, end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : ""};
+    return cli_refusal(parts, 3, TIMEOUT_FIX);
 }
 
 /** The refusal of a program that did not start: of the folder it was to run in when that is none. */
@@ -97,7 +99,7 @@ static cJSON *refusal_of(const cli_quiet_run *run, const spisor_quiet_end *end) 
         case SPISOR_QUIET_NOT_STARTED:
             return unstarted_refusal(run, end);
         case SPISOR_QUIET_TIMED_OUT:
-            return timeout_refusal(run);
+            return timeout_refusal(run, end);
         case SPISOR_QUIET_STOPPED:
         case SPISOR_QUIET_LOST:
             spisor_quiet_reason(end, reason);
@@ -157,6 +159,12 @@ static cJSON *shim_start(const cli_quiet_run *run, int *out_of_memory) {
 
 static int run_resolved(const cli_quiet_run *run, cli_quiet_answer *answer, cJSON **refusal) {
     int out_of_memory = 0;
+#if defined(_WIN32)
+    if (!cli_are_encoded(run->arguments)) {
+        *refusal = cli_unencoded_refusal(run->executable);
+        return 0;
+    }
+#endif
     cJSON *start = shim_start(run, &out_of_memory);
     if (out_of_memory) {
         return 0;

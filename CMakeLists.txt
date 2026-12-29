@@ -25,9 +25,10 @@ set(spisor_library_sources src/javascript.c src/path.c src/file.c src/wide_path.
     src/executable_path.c src/directory_listing.c src/environment_names.c src/followed_entry.c src/on_path.c
     src/process_environment.c src/utf8_text.c src/argument_vector.c src/process_stop.c src/quiet_text.c)
 if(WIN32)
-    list(APPEND spisor_library_sources src/command_line_windows.c src/windows_process.c src/quiet_process_windows.c)
+    list(APPEND spisor_library_sources src/command_line_windows.c src/windows_job.c src/windows_process.c src/quiet_process_windows.c)
 else()
-    list(APPEND spisor_library_sources src/group_watcher.c src/quiet_process_posix.c src/spawn_posix.c)
+    list(APPEND spisor_library_sources src/group_end.c src/group_watcher.c src/late_reap.c src/quiet_process_posix.c
+         src/spawn_posix.c)
 endif()
 add_library(spisor_library STATIC ${spisor_library_sources})
 target_include_directories(spisor_library PUBLIC include $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>
@@ -36,7 +37,7 @@ target_link_libraries(spisor_library PUBLIC naula_cjson)
 set_target_properties(spisor_library PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 if(UNIX)
     find_package(Threads REQUIRED)
-    target_link_libraries(spisor_library PUBLIC m Threads::Threads)
+    target_link_libraries(spisor_library PUBLIC m Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 
 function(spisor_strict_warnings target)
@@ -84,6 +85,7 @@ option(SPISOR_PROGRAM "Build spisor_program, the frame of a native host, for the
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     enable_testing()
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_timeouts.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/failure_parts.cmake)
     spisor_refuse_unbounded_tests("${CMAKE_CURRENT_SOURCE_DIR}")
     spisor_add_weivel()
     set(SPISOR_WEIVEL_TYPESCRIPT_DIR "${CMAKE_SOURCE_DIR}/siblings/typescript" CACHE PATH

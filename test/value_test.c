@@ -7,6 +7,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "check.h"
+#include "failure_parts.h"
 #include "spisor/value.h"
 #include "value_equal.h"
 
@@ -360,9 +361,20 @@ static void a_build_refuses_without_allocating(void) {
     CHECK(memcmp(&before, &filled, sizeof before) == 0);
 }
 
+/** How many allocations the build of `source` makes when none fails. */
+static uint64_t clean_allocations(const spisor_value *source) {
+    spisor_value_tree tree = SPISOR_INIT(spisor_value_tree);
+    spisor_memory_fail_at(0);
+    CHECK(spisor_value_build(source, &tree) == SPISOR_OK);
+    uint64_t allocations = spisor_memory_attempts();
+    spisor_value_release(&tree);
+    return allocations;
+}
+
 static void every_failed_allocation_leaves_the_tree_empty(allocation_failure_mode mode) {
     sample_tree sample;
     lay_out_sample(&sample);
+    uint64_t allocations = clean_allocations(&sample.root);
     for (uint64_t attempt = 1; attempt < 1000; attempt++) {
         spisor_value_tree tree = SPISOR_INIT(spisor_value_tree);
         spisor_value_tree before;
@@ -370,7 +382,7 @@ static void every_failed_allocation_leaves_the_tree_empty(allocation_failure_mod
         memcpy(&before, &tree, sizeof before);
         fail_allocation(mode, attempt);
         status = spisor_value_build(&sample.root, &tree);
-        if (!spisor_memory_failed()) {
+        if (ends_failure_loop("a build", attempt, allocations, spisor_memory_failed())) {
             spisor_memory_fail_at(0);
             CHECK(status == SPISOR_OK);
             spisor_value_release(&tree);
@@ -395,6 +407,7 @@ static void every_failed_allocation_past_the_first_growth_leaves_the_tree_empty(
         items[index] = number_node((double)index);
     }
     wide = list_node(items, WIDE_LIST);
+    uint64_t allocations = clean_allocations(&wide);
     for (uint64_t attempt = 1; attempt < 1000; attempt++) {
         spisor_value_tree tree = SPISOR_INIT(spisor_value_tree);
         spisor_value_tree before;
@@ -402,7 +415,7 @@ static void every_failed_allocation_past_the_first_growth_leaves_the_tree_empty(
         memcpy(&before, &tree, sizeof before);
         fail_allocation(mode, attempt);
         status = spisor_value_build(&wide, &tree);
-        if (!spisor_memory_failed()) {
+        if (ends_failure_loop("a build", attempt, allocations, spisor_memory_failed())) {
             spisor_memory_fail_at(0);
             CHECK(status == SPISOR_OK);
             CHECK(attempt > 3);

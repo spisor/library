@@ -25,7 +25,8 @@ typedef struct runtime_child_action_request {
 cJSON *runtime_processes_action_reach(const runtime_child_action_request *request, cJSON **refusal);
 
 /**
- * processes.run_action: {exitCode, result?, failure?, cancelled?}. The start is the ACTION layer hosts.layer_start answers, given a
+ * processes.run_action: {exitCode, result?, failure?, cancelled?, kept?}, `kept` as action_stays.h has it, which a refusal
+ * carries too. The start is the ACTION layer hosts.layer_start answers, given a
  * result path runtime_fresh_result_path draws under the state's results folder; the child runs as
  * runtime_run_reporting_errors runs one, owning its standard handles, its environment the request's and, on Windows,
  * CREATE_NO_WINDOW. The secrets the action declares in the plugin's installed manifest are taken out of `input` and handed

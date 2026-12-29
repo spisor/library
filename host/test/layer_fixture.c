@@ -138,11 +138,20 @@ static int prune_says_exit(const host_context *context, const char *host_id, dou
 
 #define FIXTURE_RESULT "{\"fixture\":\"result\"}"
 
+#define NO_LIST "{\"asked\":\"no list\"}"
+
+static void spoil_settings_of(const host_context *context, const char *plugin) {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/plugins/%s/config.json", host_text(context->environment, "SPISOR_HOME"), plugin);
+    spisor_replace_file(path, (const uint8_t *)NO_LIST, strlen(NO_LIST));
+}
+
 /**
  * Run as <host-id> action <plugin> <action> <input-json>, the result's path after the input when `with_result`:
  * prints the arguments from the action word to the input, one per line, writes FIXTURE_RESULT to the result's path
  * unless the action starts with "refuse-", which then exits 1 as a run whose write was refused does, and exits with
- * the number after "exit-" when the action starts with it, 0 otherwise.
+ * the number after "exit-" when the action starts with it, 0 otherwise. One that ends with "-spoiling" leaves no list in
+ * the setting `asked` of its plugin.
  */
 static int run_action(int count, char **arguments, int with_result) {
     host_context context;
@@ -159,6 +168,9 @@ static int run_action(int count, char **arguments, int with_result) {
     }
     const char *action = arguments[last - 2];
     int refused = strncmp(action, "refuse-", 7) == 0;
+    if (strstr(action, "-spoiling") != NULL) {
+        spoil_settings_of(&context, arguments[last - 3]);
+    }
     if (with_result && !refused) {
         spisor_append_file(arguments[count - 1], (const uint8_t *)FIXTURE_RESULT, strlen(FIXTURE_RESULT));
     }

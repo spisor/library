@@ -1,9 +1,9 @@
 # What the last release holds of this repo: each program with its number, the commit it was built from, and where the
 # number stands. CI refuses a program that changed since and kept its number. The release writes the numbers and commits.
-program spisor-host 0.4.0 6f6008cfda332d867ed663830bfd11490b9b9456 host/CMakeLists.txt set(SPISOR_HOST_VERSION
-program c-host 0.2.0 6f6008cfda332d867ed663830bfd11490b9b9456 host/CMakeLists.txt set(SPISOR_C_HOST_VERSION
-program typescript-host 0.3.0 6f6008cfda332d867ed663830bfd11490b9b9456 host/CMakeLists.txt set(SPISOR_TYPESCRIPT_HOST_VERSION
-program runtime 0.5.0 6f6008cfda332d867ed663830bfd11490b9b9456 runtime/library.json "version":
+program spisor-host 0.7.1 0fcf5aba7e5ba10bdb487579a86188223805a437 host/CMakeLists.txt set(SPISOR_HOST_VERSION
+program c-host 0.3.0 0fcf5aba7e5ba10bdb487579a86188223805a437 host/CMakeLists.txt set(SPISOR_C_HOST_VERSION
+program typescript-host 0.4.0 0fcf5aba7e5ba10bdb487579a86188223805a437 host/CMakeLists.txt set(SPISOR_TYPESCRIPT_HOST_VERSION
+program runtime 0.7.1 0fcf5aba7e5ba10bdb487579a86188223805a437 runtime/library.json "version":
 
 # No program is built from these.
 without * .github

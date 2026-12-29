@@ -14,7 +14,9 @@ foreach(name naula_json_test path_test file_test javascript_test json_write_test
     set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 
+target_include_directories(lock_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_include_directories(memory_error_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(lock_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 if(NOT WIN32)
     find_package(Threads REQUIRED)
     target_link_libraries(temporary_name_test PRIVATE Threads::Threads)
@@ -36,9 +38,11 @@ endif()
 add_test(NAME public_headers_are_ascii
     COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/include -P ${CMAKE_CURRENT_SOURCE_DIR}/ascii_check.cmake)
 
-add_test(NAME sanitized_split_check
-    COMMAND ${CMAKE_COMMAND} -DWORKFLOW=${PROJECT_SOURCE_DIR}/.github/workflows/test.yml
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/sanitized_split_check.cmake)
+foreach(split sanitized memory)
+    add_test(NAME ${split}_split_check
+        COMMAND ${CMAKE_COMMAND} -DWORKFLOW=${PROJECT_SOURCE_DIR}/.github/workflows/test.yml
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/${split}_split_check.cmake)
+endforeach()
 
 include(${PROJECT_SOURCE_DIR}/cmake/header_isolation.cmake)
 file(GLOB spisor_runtime_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
@@ -46,7 +50,7 @@ spisor_refuse_name_in_headers(public_headers_without_cjson NAME cJSON INCLUDE_DI
     HEADERS ${spisor_runtime_headers} ${PROJECT_SOURCE_DIR}/include/spisor/status.h
     ${PROJECT_SOURCE_DIR}/include/spisor/value.h ${PROJECT_SOURCE_DIR}/include/spisor/definition.h)
 
-foreach(name status_test value_test json_value_test file_memory_test)
+foreach(name status_test value_test json_value_test file_memory_test joined_text_test failure_parts_test)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE spisor_library spisor_allocator_counting spisor_vector_reader naula)
     spisor_strict_warnings(${name})
@@ -125,6 +129,13 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio")
             "-DGENERATOR=${CMAKE_GENERATOR}" -DOUTSIDE=${CMAKE_CURRENT_BINARY_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/header_tracking/header_tracking_test.cmake)
 endif()
+add_test(NAME terminal_pages_text_is_what_its_header_says
+    COMMAND ${CMAKE_COMMAND} -DDESCRIBE=$<TARGET_FILE:weivel-describe>
+        -DTEXT=${PROJECT_SOURCE_DIR}/include/terminal/pages.contracts
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/terminal-pages.contracts
+        "-DHEADERS=${PROJECT_SOURCE_DIR}/include/spisor/status.h;${PROJECT_SOURCE_DIR}/include/terminal/pages.h"
+        "-DOPTIONS=--contract;terminal.pages.0;--definition;terminal_pages;--answered-by;terminal_pages_table;--status;spisor_status;--refusal;spisor_refusal"
+        -P ${PROJECT_SOURCE_DIR}/cmake/contract_text_check.cmake)
 
 set(spisor_layouts_prefix "^(spisor|runtime)_")
 add_executable(layouts layouts/layouts.c)

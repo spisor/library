@@ -2,15 +2,19 @@
 #define RUNTIME_INSTALL_RUNTIME_H
 
 #include "cJSON.h"
+#include "download/cancel.h"
+#include "fetch_many.h"
 
 /**
  * The JavaScript runtime for platform that the hosts of set, active_set.h's, pin, as install's runtime answers it,
  * without having any host run with it; NULL with *refusal set when no such host started on JavaScript carries a Node
  * pin, two pin different Nodes, or there is none to reuse and the pin cannot be acquired, and NULL alone when memory
- * ran out, then never acquiring one. environment is the PATH the runtime is looked for on.
+ * ran out, then never acquiring one. environment is the PATH the runtime is looked for on. A stop, NULL for none, ends the
+ * fetching and unpacking from any thread, refused, and leaves nothing of it. servers, or NULL, is what the call knows of the
+ * servers of its files.
  */
 cJSON *runtime_find_javascript(const cJSON *set, const char *cache, const char *platform, const cJSON *environment,
-                               cJSON **refusal);
+                               download_cancel *stop, runtime_failing_servers *servers, cJSON **refusal);
 
 /**
  * Records found, runtime_find_javascript's, as the runtime every host started on JavaScript runs with, and removes

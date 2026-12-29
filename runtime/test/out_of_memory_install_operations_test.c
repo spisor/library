@@ -13,6 +13,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "cache_marker.h"
+#include "failure_parts.h"
 #include "text_builder.h"
 #include "child_process.h"
 #include "known_process.h"
@@ -53,13 +54,18 @@
 
 /**
  * One install operation to fail allocation by allocation. `prepare` builds its base afresh with no failure, `run`
- * calls it, and `untouched`, when given, names what no answer may have done.
+ * calls it, and `untouched`, when given, names what no answer may have done. A clean run answers `expected`, and with
+ * `answers_every_failure` no run may go on without the allocation that failed. `parts` names the part of the test
+ * that runs it in each failure mode, chosen so that every part fails about as many allocations.
  */
 typedef struct operation_case {
     const char *label;
     void (*prepare)(void);
     spisor_status (*run)(void);
     int (*untouched)(void);
+    spisor_status expected;
+    int answers_every_failure;
+    uint64_t parts[ALLOCATION_FAILURE_MODES];
 } operation_case;
 
 /** What a clean run answered and left, which an answer under failure other than OUT_OF_MEMORY must equal. */
@@ -466,7 +472,7 @@ static void pack_staged_archive(void) {
     char *tar = system_tar();
     int exit_code = -1;
     char *problem = NULL;
-    CHECK(runtime_run_to_exit(tar, arguments, 120000, &exit_code, NULL, &problem) && exit_code == 0);
+    CHECK(runtime_run_to_exit(tar, arguments, 120000, NULL, &exit_code, NULL, &problem) && exit_code == 0);
     CHECK(spisor_sha256_file(archive, staged_archive_sha256) == SPISOR_OK);
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, archive, &staged_archive_url);
     spisor_memory_release(problem);
@@ -1747,7 +1753,6 @@ static int matches_clean(const clean_run *clean, spisor_status status, const cha
 }
 
 static allocation_failure_mode failure_mode = FAIL_ONE_ALLOCATION;
-static int every_failure_answered = 0;
 
 /** Fails allocation attempt; 1 to go on, 0 after a failure the case does not allow, and *ran_whole when none failed. */
 static int fail_once(const operation_case *each, const clean_run *clean, uint64_t attempt, int *ran_whole) {
@@ -1756,7 +1761,7 @@ static int fail_once(const operation_case *each, const clean_run *clean, uint64_
     refusal_detail[0] = 0;
     fail_allocation(failure_mode, attempt);
     spisor_status status = each->run();
-    *ran_whole = !spisor_memory_failed();
+    *ran_whole = ends_failure_loop(each->label, attempt, clean->allocations, spisor_memory_failed());
     spisor_memory_fail_at(0);
     int kept = spisor_memory_live_blocks() == baseline;
     if (!kept) {
@@ -1764,7 +1769,7 @@ static int fail_once(const operation_case *each, const clean_run *clean, uint64_
                 (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline));
     }
     kept = kept && (each->untouched == NULL || each->untouched());
-    if (kept && every_failure_answered && !*ran_whole && status != SPISOR_OUT_OF_MEMORY) {
+    if (kept && each->answers_every_failure && !*ran_whole && status != SPISOR_OUT_OF_MEMORY) {
         fprintf(stderr, "%s: failing allocation %llu answered %d \"%s\"\n", each->label, (unsigned long long)attempt,
                 (int)status, refusal_detail);
         kept = 0;
@@ -1776,15 +1781,14 @@ static int fail_once(const operation_case *each, const clean_run *clean, uint64_
     return kept;
 }
 
-/** Fails the operation's allocations one at a time, between first and last when given, until it runs whole. */
-static void every_failure_in_mode(const operation_case *each, spisor_status expected, uint64_t first,
-                                  uint64_t last) {
+/** Fails the operation's allocations one a run, first to last, or with a last of 0 until a run has none left to fail. */
+static void every_failure_in_mode(const operation_case *each, uint64_t first, uint64_t last) {
     int failures_before = check_failures;
     clean_run clean;
     run_clean(each, &clean);
     clean_tree = clean.snapshot;
     clean_tree_length = clean.snapshot_length;
-    if (clean.status != expected) {
+    if (clean.status != each->expected) {
         fprintf(stderr, "%s: a clean run answered %d \"%s\"\n", each->label, (int)clean.status, clean.refusal);
         check_failures++;
     }
@@ -1798,148 +1802,100 @@ static void every_failure_in_mode(const operation_case *each, spisor_status expe
     printf("%s%s: %llu allocations, failures %llu to %llu checked\n", each->label,
            allocation_failure_mode_name(failure_mode), (unsigned long long)clean.allocations,
            (unsigned long long)first, (unsigned long long)(attempt - 1));
+    fflush(stdout);
     clean_tree = NULL;
     spisor_memory_release(clean.snapshot);
 }
 
-static void every_failure_of(const operation_case *each, spisor_status expected, uint64_t first, uint64_t last) {
+static void every_failure_of(const operation_case *each, failure_part part, uint64_t first, uint64_t last) {
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        every_failure_in_mode(each, expected, first, last);
+        if (runs_in_part(part, each->parts[failure_mode])) {
+            every_failure_in_mode(each, first, last);
+        }
     }
 }
 
-static int is_selected(const char *only, const char *label) {
-    return strncmp(label, only, strlen(only)) == 0;
+#define PARTS 12
+
+static const operation_case CASES[] = {
+    {"entry", prepare_entry, run_entry, entry_left_nothing_unless_written, SPISOR_OK, 0, {9, 10}},
+    {"entry refused", prepare_refused_entry, run_entry, entry_left_nothing_unless_written, SPISOR_REFUSED, 0, {5, 6}},
+    {"entry shrunk", prepare_shrunk_entry, run_entry, next_entry_leaves_what_a_clean_run_does, SPISOR_OK, 0, {5, 6}},
+    {"application", prepare_fake_application, run_update, NULL, SPISOR_OK, 0, {3, 4}},
+    {"application on path", prepare_path_application, run_update, NULL, SPISOR_REFUSED, 0, {7, 8}},
+    {"runtime", prepare_runtime, run_runtime, acquired_nothing, SPISOR_OK, 0, {11, 12}},
+    {"runtime staged", prepare_staged_runtime, run_runtime, staged_no_archive, SPISOR_OK, 0, {9, 10}},
+    {"register_loader", prepare_path_application, run_register_loader, NULL, SPISOR_OK, 0, {11, 12}},
+    {"updates' apply", prepare_apply, run_apply, recorded_no_run_unless_applied, SPISOR_OK, 0, {3, 4}},
+    {"updates' rollback", prepare_rollback, run_rollback, rolled_back_whole_or_not_at_all, SPISOR_OK, 1, {7, 8}},
+    {"updates' recorded", prepare_rollback, run_recorded, NULL, SPISOR_OK, 0, {11, 12}},
+    {"updates' check", prepare_check, run_check, NULL, SPISOR_OK, 1, {9, 10}},
+    {"updates' run", prepare_run, run_run, NULL, SPISOR_OK, 1, {1, 2}},
+    {"boot's read", prepare_boot, run_boot_read, NULL, SPISOR_OK, 0, {7, 8}},
+    {"boot's write", prepare_boot, run_boot_write, NULL, SPISOR_OK, 0, {9, 10}},
+    {"boot's resolve", prepare_boot, run_boot_resolve, NULL, SPISOR_OK, 0, {7, 8}},
+    {"boot's place", prepare_boot_place, run_boot_place, holds_one_whole_starter, SPISOR_OK, 0, {1, 2}},
+    {"processes' hold", prepare_processes, run_hold, holders_unchanged_unless_ok, SPISOR_OK, 0, {5, 6}},
+    {"processes' release", prepare_processes, run_release, NULL, SPISOR_OK, 0, {9, 10}},
+    {"processes' prune", prepare_processes, run_prune, holders_unchanged_unless_ok, SPISOR_OK, 0, {3, 4}},
+    {"processes' ready", prepare_processes, run_ready, NULL, SPISOR_OK, 0, {7, 8}},
+    {"processes' await_ready", prepare_processes, run_await_ready, NULL, SPISOR_OK, 0, {3, 4}},
+    {"processes' record_run", prepare_record, run_record_run, recorded_no_new_run_unless_ok, SPISOR_OK, 0, {11, 12}},
+    {"processes' live_runs", prepare_processes, run_live_runs, kept_the_live_record, SPISOR_OK, 0, {3, 4}},
+    {"processes' remove_runs", prepare_processes, run_remove_runs, removed_nothing_unless_ok, SPISOR_OK, 0, {9, 10}},
+    {"processes' hold starting", prepare_hold_start, run_hold_start, started_and_recorded_or_nothing, SPISOR_OK, 0,
+     {11, 12}},
+    {"hosts' register_host", prepare_register, run_register, NULL, SPISOR_OK, 0, {11, 12}},
+    {"hosts' list", prepare_list, run_list, NULL, SPISOR_OK, 0, {5, 6}},
+    {"hosts' remove", prepare_remove, run_remove, kept_the_registration_unless_removed, SPISOR_OK, 0, {7, 8}},
+    {"hosts' provenance", prepare_provenance, run_provenance, NULL, SPISOR_OK, 0, {9, 10}},
+    {"hosts' start", prepare_start, run_start, recorded_no_run_unless_applied, SPISOR_OK, 0, {1, 2}},
+    {"hosts' start beside a session", prepare_start_beside_session, run_start_beside_session,
+     kept_the_session_run_unless_applied, SPISOR_OK, 0, {3, 4}},
+    {"hosts' layer_start", prepare_layer_start, run_layer_start, NULL, SPISOR_OK, 0, {11, 12}},
+    {"hosts' layer_start of a loader", prepare_loader_layer_start, run_layer_start, NULL, SPISOR_OK, 0, {7, 8}},
+    {"loader's check", prepare_loader_check, run_loader_check, NULL, SPISOR_OK, 0, {5, 6}},
+    {"loader's home", prepare_loader_home, run_loader_home, NULL, SPISOR_OK, 0, {3, 4}},
+    {"loader's installed", prepare_path_application, run_loader_installed, NULL, SPISOR_OK, 0, {1, 2}},
+    {"changes' json-key create", prepare_created_key, run_created_key, created_no_file_unless_ok, SPISOR_OK, 0, {5, 6}},
+};
+
+static void every_case_is_in_a_part_and_every_part_has_one(void) {
+    int taken[PARTS] = {0};
+    for (size_t index = 0; index < sizeof CASES / sizeof *CASES; index++) {
+        for (int mode = FAIL_ONE_ALLOCATION; mode < ALLOCATION_FAILURE_MODES; mode++) {
+            take_failure_part(CASES[index].label, allocation_failure_mode_name((allocation_failure_mode)mode),
+                              CASES[index].parts[mode], taken, PARTS);
+        }
+    }
+    for (size_t part = 0; part < PARTS; part++) {
+        CHECK(taken[part]);
+    }
 }
 
-/** With a label's start as the first argument runs only the cases it starts, failing allocations first to last. */
-int main(int argc, char **argv) {
-    static const operation_case entry = {"entry", prepare_entry, run_entry,
-                                         entry_left_nothing_unless_written};
-    static const operation_case refused_entry = {"entry refused", prepare_refused_entry, run_entry,
-                                                 entry_left_nothing_unless_written};
-    static const operation_case shrunk_entry = {"entry shrunk", prepare_shrunk_entry, run_entry,
-                                                next_entry_leaves_what_a_clean_run_does};
-    static const operation_case update = {"application", prepare_fake_application, run_update, NULL};
-    static const operation_case path_update = {"application on path", prepare_path_application, run_update, NULL};
-    static const operation_case found = {"runtime", prepare_runtime, run_runtime, acquired_nothing};
-    static const operation_case staged = {"runtime staged", prepare_staged_runtime, run_runtime, staged_no_archive};
-    static const operation_case registered = {"register_loader", prepare_path_application, run_register_loader, NULL};
-    static const operation_case applied = {"updates' apply", prepare_apply, run_apply, recorded_no_run_unless_applied};
-    static const operation_case rolled = {"updates' rollback", prepare_rollback, run_rollback,
-                                          rolled_back_whole_or_not_at_all};
-    static const operation_case ran = {"updates' run", prepare_run, run_run, NULL};
-    static const operation_case read = {"updates' recorded", prepare_rollback, run_recorded, NULL};
-    static const operation_case checked = {"updates' check", prepare_check, run_check, NULL};
-    static const operation_case boot_cases[4] = {{"boot's read", prepare_boot, run_boot_read, NULL},
-                                                 {"boot's write", prepare_boot, run_boot_write, NULL},
-                                                 {"boot's resolve", prepare_boot, run_boot_resolve, NULL},
-                                                 {"boot's place", prepare_boot_place, run_boot_place,
-                                                  holds_one_whole_starter}};
-    static const operation_case processes_cases[8] = {
-        {"processes' hold", prepare_processes, run_hold, holders_unchanged_unless_ok},
-        {"processes' release", prepare_processes, run_release, NULL},
-        {"processes' prune", prepare_processes, run_prune, holders_unchanged_unless_ok},
-        {"processes' ready", prepare_processes, run_ready, NULL},
-        {"processes' await_ready", prepare_processes, run_await_ready, NULL},
-        {"processes' record_run", prepare_record, run_record_run, recorded_no_new_run_unless_ok},
-        {"processes' live_runs", prepare_processes, run_live_runs, kept_the_live_record},
-        {"processes' remove_runs", prepare_processes, run_remove_runs, removed_nothing_unless_ok}};
-    static const operation_case created_key = {"changes' json-key create", prepare_created_key, run_created_key,
-                                               created_no_file_unless_ok};
-    static const operation_case loader_cases[3] = {
-        {"loader's check", prepare_loader_check, run_loader_check, NULL},
-        {"loader's home", prepare_loader_home, run_loader_home, NULL},
-        {"loader's installed", prepare_path_application, run_loader_installed, NULL}};
-    static const operation_case hosts_cases[8] = {
-        {"hosts' register_host", prepare_register, run_register, NULL},
-        {"hosts' list", prepare_list, run_list, NULL},
-        {"hosts' remove", prepare_remove, run_remove, kept_the_registration_unless_removed},
-        {"hosts' provenance", prepare_provenance, run_provenance, NULL},
-        {"hosts' start", prepare_start, run_start, recorded_no_run_unless_applied},
-        {"hosts' start beside a session", prepare_start_beside_session, run_start_beside_session,
-         kept_the_session_run_unless_applied},
-        {"hosts' layer_start", prepare_layer_start, run_layer_start, NULL},
-        {"hosts' layer_start of a loader", prepare_loader_layer_start, run_layer_start, NULL}};
-    static const operation_case hold_start = {"processes' hold starting", prepare_hold_start, run_hold_start,
-                                              started_and_recorded_or_nothing};
-    const char *only = argc > 1 ? argv[1] : "";
-    uint64_t first = argc > 2 ? strtoull(argv[2], NULL, 10) : 1;
-    uint64_t last = argc > 3 ? strtoull(argv[3], NULL, 10) : 0;
+/**
+ * Runs every case, or with a label as the first argument that one, failing its allocations first to last when given;
+ * with `part <k> <n>` last only the cases and modes of that part.
+ */
+int main(int count, char **arguments) {
+    failure_part part = failure_part_named(&count, arguments, PARTS);
+    const char *only = count > 1 ? arguments[1] : NULL;
+    uint64_t first = count > 2 ? strtoull(arguments[2], NULL, 10) : 1;
+    uint64_t last = count > 3 ? strtoull(arguments[3], NULL, 10) : 0;
+    CHECK(first > 0);
+    every_case_is_in_a_part_and_every_part_has_one();
+    int found = 0;
     spisor_json_use_library_allocator();
     download_allow_plain_http(1);
     install = runtime_install_definition_of();
-    if (is_selected(only, entry.label) && strcmp(only, refused_entry.label) != 0 &&
-        strcmp(only, shrunk_entry.label) != 0) {
-        every_failure_of(&entry, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
-    if (is_selected(only, refused_entry.label)) {
-        every_failure_of(&refused_entry, SPISOR_REFUSED, first == 0 ? 1 : first, last);
-    }
-    if (is_selected(only, shrunk_entry.label)) {
-        every_failure_of(&shrunk_entry, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
-    if (is_selected(only, update.label) && strcmp(only, path_update.label) != 0) {
-        every_failure_of(&update, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
-    if (is_selected(only, path_update.label)) {
-        every_failure_of(&path_update, SPISOR_REFUSED, first == 0 ? 1 : first, last);
-    }
-    if (is_selected(only, found.label)) {
-        every_failure_of(&found, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
-    if (is_selected(only, staged.label)) {
-        pack_staged_archive();
-        every_failure_of(&staged, SPISOR_OK, first == 0 ? 1 : first, last);
-        release_staged_archive();
-    }
-    if (is_selected(only, registered.label)) {
-        every_failure_of(&registered, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
-    if (is_selected(only, applied.label)) {
-        every_failure_of(&applied, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
-    if (is_selected(only, rolled.label)) {
-        every_failure_answered = 1;
-        every_failure_of(&rolled, SPISOR_OK, first == 0 ? 1 : first, last);
-        every_failure_answered = 0;
-    }
-    if (is_selected(only, read.label)) {
-        every_failure_of(&read, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
-    for (size_t index = 0; index < 2; index++) {
-        const operation_case *each = index == 0 ? &checked : &ran;
-        if (is_selected(only, each->label)) {
-            every_failure_answered = 1;
-            every_failure_of(each, SPISOR_OK, first == 0 ? 1 : first, last);
-            every_failure_answered = 0;
+    pack_staged_archive();
+    for (size_t index = 0; index < sizeof CASES / sizeof *CASES; index++) {
+        if (only == NULL || strcmp(CASES[index].label, only) == 0) {
+            every_failure_of(&CASES[index], part, first, last);
+            found = 1;
         }
     }
-    for (size_t index = 0; index < 4; index++) {
-        if (is_selected(only, boot_cases[index].label)) {
-            every_failure_of(&boot_cases[index], SPISOR_OK, first == 0 ? 1 : first, last);
-        }
-    }
-    for (size_t index = 0; index < 8; index++) {
-        if (is_selected(only, processes_cases[index].label)) {
-            every_failure_of(&processes_cases[index], SPISOR_OK, first == 0 ? 1 : first, last);
-        }
-    }
-    if (is_selected(only, hold_start.label)) {
-        every_failure_of(&hold_start, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
-    for (size_t index = 0; index < sizeof hosts_cases / sizeof hosts_cases[0]; index++) {
-        if (is_selected(only, hosts_cases[index].label)) {
-            every_failure_of(&hosts_cases[index], SPISOR_OK, first == 0 ? 1 : first, last);
-        }
-    }
-    for (size_t index = 0; index < 3; index++) {
-        if (is_selected(only, loader_cases[index].label)) {
-            every_failure_of(&loader_cases[index], SPISOR_OK, first == 0 ? 1 : first, last);
-        }
-    }
-    if (is_selected(only, created_key.label)) {
-        every_failure_of(&created_key, SPISOR_OK, first == 0 ? 1 : first, last);
-    }
+    release_staged_archive();
+    CHECK(found);
     return check_summary("out_of_memory_install_operations_test");
 }

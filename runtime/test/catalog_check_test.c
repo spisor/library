@@ -15,10 +15,12 @@
 #include "catalog_hooks.h"
 #include "catalog_state.h"
 #include "check.h"
+#include "fetch_repeat.h"
 #include "http_fixture.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "cJSON.h"
+#include "directory_tree.h"
 #include "hooks.h"
 
 #if defined(_WIN32)
@@ -410,6 +412,40 @@ static void it_answers_a_missing_local_index_as_failed(void) {
     expect_kind(check_source("local", path, START), "failed", "missing");
 }
 
+static void it_goes_by_what_a_local_source_that_is_gone_listed_last(void) {
+    start_scratch("local-gone");
+    char *gone = write_local("gone.json", "2.0.0");
+    char *older = write_local("older.json", "1.0.0");
+    expect_kind(check_source("local", gone, START), "changed", "while it is there");
+    CHECK(runtime_remove_file_entry(gone) == RUNTIME_ENTRY_DONE);
+    expect_kind(check_source("local", gone, LATER_1), "failed", "once it is gone");
+    cJSON *sources = cJSON_CreateArray();
+    cJSON_AddItemToArray(sources, source_json("local", gone));
+    cJSON_AddItemToArray(sources, source_json("local", older));
+    cJSON *catalog = current_of(sources);
+    check_text(text_at(value_at(catalog, "items/a"), "latest"), "2.0.0", "the newer one still wins");
+    cJSON_Delete(catalog);
+    spisor_memory_release(older);
+    spisor_memory_release(gone);
+}
+
+static void it_goes_by_what_a_local_source_that_is_cut_listed_last(void) {
+    start_scratch("local-cut");
+    char *cut = write_local("cut.json", "2.0.0");
+    char *older = write_local("older.json", "1.0.0");
+    expect_kind(check_source("local", cut, START), "changed", "while it is whole");
+    CHECK(spisor_replace_file(cut, (const uint8_t *)"{", 1) == SPISOR_OK);
+    expect_kind(check_source("local", cut, LATER_1), "failed", "once it is cut");
+    cJSON *sources = cJSON_CreateArray();
+    cJSON_AddItemToArray(sources, source_json("local", cut));
+    cJSON_AddItemToArray(sources, source_json("local", older));
+    cJSON *catalog = current_of(sources);
+    check_text(text_at(value_at(catalog, "items/a"), "latest"), "2.0.0", "the newer one still wins");
+    cJSON_Delete(catalog);
+    spisor_memory_release(older);
+    spisor_memory_release(cut);
+}
+
 static void it_merges_every_readable_source_the_earlier_winning(void) {
     start_scratch("current-merge");
     char *first = write_local("first.json", "1.0.0");
@@ -454,6 +490,7 @@ static void it_refuses_an_unusable_argument(void) {
 
 int main(void) {
     download_allow_plain_http(1);
+    runtime_fetch_use_first_pause(1);
     it_makes_one_request_for_two_checks_inside_the_interval();
     it_keeps_the_index_its_etag_and_the_time_under_the_catalog_folder();
     it_asks_again_once_the_interval_has_passed_sending_the_etag();
@@ -466,6 +503,8 @@ int main(void) {
     it_keeps_an_https_index_without_its_byte_order_mark();
     it_reads_a_local_index_from_disk_every_time();
     it_answers_the_local_index_as_current_before_any_check();
+    it_goes_by_what_a_local_source_that_is_gone_listed_last();
+    it_goes_by_what_a_local_source_that_is_cut_listed_last();
     it_answers_a_missing_local_index_as_failed();
     it_merges_every_readable_source_the_earlier_winning();
     it_answers_an_empty_catalog_when_no_source_can_be_read();

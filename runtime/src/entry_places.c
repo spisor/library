@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "abandoned_writes.h"
 #include "allocation.h"
 #include "change_kinds.h"
 #include "directory_listing.h"
@@ -440,4 +441,15 @@ const char *runtime_entry_conflict(const cJSON *changes) {
         }
     }
     return NULL;
+}
+
+int runtime_remove_abandoned_writes_of(const cJSON *changes) {
+    const cJSON *change;
+    cJSON_ArrayForEach(change, changes) {
+        const char *place = runtime_entry_place(change);
+        if (place != NULL && !runtime_remove_abandoned_writes(place)) {
+            return 0;
+        }
+    }
+    return 1;
 }

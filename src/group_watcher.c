@@ -13,8 +13,11 @@
 #include <limits.h>
 #include <signal.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
+
+#include "group_end.h"
+#include "late_reap.h"
+#include "monotonic_clock.h"
 
 #if defined(__linux__)
 #include <sys/syscall.h>
@@ -90,9 +93,9 @@ static void watch(pid_t group, int pipe_end, int limit) {
     _exit(0);
 }
 
+/** Reaps a watcher whose pipe is closed, which ends it even where no signal reaches it. */
 static void reap(pid_t pid) {
-    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
-    }
+    (void)spisor_reap_by(pid, spisor_monotonic_milliseconds() + SPISOR_ENDING_MILLISECONDS);
 }
 
 int spisor_group_watcher_start(pid_t group, spisor_group_watcher *watcher) {
@@ -129,21 +132,24 @@ int spisor_group_watcher_start(pid_t group, spisor_group_watcher *watcher) {
 
 static void forget(spisor_group_watcher *watcher) {
     close(watcher->pipe);
-    reap(watcher->pid);
     watcher->pid = 0;
     watcher->pipe = -1;
 }
 
-void spisor_group_watcher_release(spisor_group_watcher *watcher) {
-    if (watcher->pid > 0) {
-        kill(-watcher->group, SIGKILL);
-        forget(watcher);
+int spisor_group_watcher_release(spisor_group_watcher *watcher, double until) {
+    if (watcher->pid <= 0) {
+        return 1;
     }
+    int has_ended = spisor_group_end(watcher->group, watcher->pid, until);
+    forget(watcher);
+    return has_ended;
 }
 
 void spisor_group_watcher_let_go(spisor_group_watcher *watcher) {
-    if (watcher->pid > 0) {
-        kill(watcher->pid, SIGKILL);
+    pid_t pid = watcher->pid;
+    if (pid > 0) {
+        kill(pid, SIGKILL);
         forget(watcher);
+        reap(pid);
     }
 }

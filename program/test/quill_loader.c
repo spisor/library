@@ -14,10 +14,15 @@
 #include "cli/refusal.h"
 #include "program/cache_files.h"
 #include "program/environment.h"
+#include "program/page_table.h"
+#include "program/pages.h"
 #include "program/program.h"
+#include "program/service_refusal.h"
 #include "runtime/changes.h"
 #include "runtime/hosts.h"
+#include "runtime/pages.h"
 #include "runtime/src/pause.h"
+#include "runtime/test/page_book.h"
 #include "spisor/allocation.h"
 
 #if defined(_WIN32)
@@ -27,9 +32,10 @@
 /**
  * @file
  * quill-loader <word>: `register` as an install starts it; `open` registers what is left, says so in the signals folder
- * and stays until it is released there; `pages` prints whether something draws; `action` runs one of a plugin's; `layers`
- * asks how its layers start; `files` prints where the files lie an entry may name; `signals` prints who takes a signal its
- * own thread holds back. Files in the signals folder tell it what has become of Quill, and where to wait or end.
+ * and stays until it is released there; `show` shows its pages and prints what came of them; `pages` prints whether something draws; `plugins` prints the page of its
+ * plugins; `action` runs one of a plugin's; `layers` asks how its layers start; `files` prints where the files lie an entry
+ * may name; `signals` prints who takes a signal its own thread holds back. Files in the signals folder tell it what has
+ * become of Quill, and where to wait or end.
  */
 
 #define OPENED_CODE 5
@@ -167,9 +173,9 @@ static int answer_install(spisor_program *program) {
         spisor_program_refuse(program, refused);
         return refuse(program, refused);
     }
-    spisor_program_say(program, "Quill\x1b[2J was looked for");
+    spisor_program_say(program, "Quill\x1b[2J was looked for", "say where Quill is");
     if (is_signalled("register.tells")) {
-        spisor_program_say(program, spisor_program_variable(spisor_program_environment(program), "SPISOR_STATE"));
+        spisor_program_say(program, spisor_program_variable(spisor_program_environment(program), "SPISOR_STATE"), NULL);
     }
     int is_done = is_signalled("quill.missing")
                       ? spisor_program_report_missing(program, "no Quill was found", "install Quill", &refusal)
@@ -187,7 +193,7 @@ static int stay_open(spisor_program *program) {
     if (hosts == NULL || !register_quill(program, 1, &refusal)) {
         return refuse(program, refusal);
     }
-    spisor_program_say(program, "Quill is open");
+    spisor_program_say(program, "Quill is open", NULL);
     give_signal("open.opened");
     wait_for("open.release");
     spisor_program_say_again(program);
@@ -254,6 +260,141 @@ static int show_pages(spisor_program *program) {
     return 0;
 }
 
+static spisor_status open_plugins(const spisor_program *program, const runtime_pages_definition *pages, page_book *book,
+                                  runtime_pages_handle **opened) {
+    runtime_pages_open_argument argument = SPISOR_INIT(runtime_pages_open_argument);
+    spisor_refusal why = SPISOR_INIT(spisor_refusal);
+    runtime_variable *variables =
+        spisor_program_variables(spisor_program_environment(program), &argument.environment_count);
+    argument.writer = &book->writer;
+    argument.prefix = "quill/";
+    argument.environment = variables;
+    argument.host_id = own_id;
+    spisor_status status = pages->open(pages->context, &argument, opened, &book->program, &why);
+    if (status != SPISOR_OK) {
+        fprintf(stderr, "%s\n", why.detail == NULL ? "out of memory" : why.detail);
+    }
+    pages->release_refusal(pages->context, &why);
+    spisor_memory_release(variables);
+    return status;
+}
+
+/** Prints the page of the program's plugins, made by the runtime it loaded. */
+static int show_plugins(spisor_program *program) {
+    static page_book book;
+    cJSON *refusal = NULL;
+    const runtime_pages_definition *pages = spisor_program_service(program, "pages.0", 1, &refusal);
+    runtime_pages_handle *opened = NULL;
+    if (pages == NULL) {
+        return refuse(program, refusal);
+    }
+    book_start(&book);
+    spisor_status status = open_plugins(program, pages, &book, &opened);
+    if (status == SPISOR_OK) {
+        book_open(&book, "quill/plugins");
+        fputs(book.sheet, stdout);
+        book_end(&book);
+        pages->close(pages->context, opened);
+    }
+    spisor_program_close(program);
+    return status == SPISOR_OK && check_failures == 0 ? 0 : 1;
+}
+
+/** Quill's own page `home` and those about its plugins, in one terminal. */
+typedef struct quill_pages {
+    spisor_program *program;
+    spisor_program_page_table table;
+    terminal_program own;
+    const terminal_writer *writer;
+    const runtime_pages_definition *service;
+    runtime_pages_handle *opened;
+} quill_pages;
+
+static spisor_status tell_home(void *context, const char *page) {
+    static const char *const ROWS[] = {"plugins", "write"};
+    const terminal_writer *writer = ((const quill_pages *)context)->writer;
+    (void)page;
+    for (size_t index = 0; index < sizeof ROWS / sizeof *ROWS; index++) {
+        terminal_row row = SPISOR_INIT(terminal_row);
+        row.id = ROWS[index];
+        row.label = ROWS[index];
+        writer->row(writer->context, &row);
+    }
+    return SPISOR_OK;
+}
+
+static spisor_status choose_home(void *context, const char *page, const char *row, const char *key) {
+    const quill_pages *pages = context;
+    (void)page, (void)key;
+    if (strcmp(row, "write") == 0) {
+        spisor_program_leave_pages(pages->program, OPENED_CODE);
+        return SPISOR_OK;
+    }
+    return pages->writer->go(pages->writer->context, "quill/plugins");
+}
+
+static spisor_status leave_home(void *context, const char *page) {
+    (void)context, (void)page;
+    return SPISOR_OK;
+}
+
+static const terminal_program *prepare_quill(void *context, cJSON **refusal) {
+    quill_pages *pages = context;
+    fputs("prepares, ", stdout);
+    const char *id = is_signalled("show.lacks") ? "quill.nothing" : "pages.0";
+    pages->service = spisor_program_service(pages->program, id, 1, refusal);
+    pages->own = (terminal_program){.size = sizeof pages->own, .context = pages, .tell = tell_home, .chosen = choose_home,
+                                    .left = leave_home};
+    spisor_program_start_page_table(&pages->table);
+    return pages->service == NULL ? NULL : &pages->table.program;
+}
+
+static int open_quill(void *context, const terminal_writer *writer, cJSON **refusal) {
+    quill_pages *pages = context;
+    const terminal_program *plugins = NULL;
+    runtime_pages_open_argument argument = SPISOR_INIT(runtime_pages_open_argument);
+    spisor_refusal why = SPISOR_INIT(spisor_refusal);
+    runtime_variable *variables =
+        spisor_program_variables(spisor_program_environment(pages->program), &argument.environment_count);
+    pages->writer = writer;
+    argument.writer = writer;
+    argument.prefix = "quill/";
+    argument.environment = variables;
+    argument.host_id = is_signalled("show.unnamed") ? NULL : own_id;
+    spisor_status status = pages->service->open(pages->service->context, &argument, &pages->opened, &plugins, &why);
+    *refusal = status == SPISOR_OK ? NULL : spisor_program_service_refusal("quill", status, &why);
+    pages->service->release_refusal(pages->service->context, &why);
+    spisor_memory_release(variables);
+    return status == SPISOR_OK &&
+           spisor_program_add_page_part(&pages->table, (spisor_program_page_part){"quill/", plugins}) &&
+           spisor_program_add_page_part(&pages->table, (spisor_program_page_part){"", &pages->own});
+}
+
+static void close_quill(void *context, int is_ended_by_signal) {
+    quill_pages *pages = context;
+    int is_terminal_open = pages->writer != NULL && pages->writer->changed(pages->writer->context) == SPISOR_OK;
+    if (pages->opened != NULL) {
+        pages->service->close(pages->service->context, pages->opened);
+    }
+    printf("closes %s%s, ", is_terminal_open ? "in the terminal" : "without a terminal",
+           is_ended_by_signal ? " by a signal" : "");
+}
+
+static int show_quill(spisor_program *program) {
+    quill_pages pages = {.program = program};
+    spisor_program_shown_pages shown = {"quill", "home", &pages, prepare_quill, open_quill, close_quill};
+    spisor_program_pages_ending ending;
+    cJSON *refusal = NULL;
+    spisor_program_pages_outcome outcome = spisor_program_show_pages(program, &shown, &ending, &refusal);
+    if (outcome == SPISOR_PROGRAM_PAGES_FAILED) {
+        return refuse(program, refusal);
+    }
+    puts(outcome == SPISOR_PROGRAM_PAGES_UNSEEN ? "unseen" : ending.is_asked ? "asked" : "ended");
+    spisor_program_leave_pages(program, 1);
+    spisor_program_close(program);
+    return ending.code;
+}
+
 #if !defined(_WIN32)
 static volatile sig_atomic_t is_taken;
 
@@ -305,6 +446,12 @@ static int run(int count, char **arguments) {
     }
     if (count > 1 && strcmp(arguments[1], "files") == 0) {
         return show_files(program);
+    }
+    if (count > 1 && strcmp(arguments[1], "plugins") == 0) {
+        return show_plugins(program);
+    }
+    if (count > 1 && strcmp(arguments[1], "show") == 0) {
+        return show_quill(program);
     }
 #if !defined(_WIN32)
     if (count > 1 && strcmp(arguments[1], "signals") == 0) {

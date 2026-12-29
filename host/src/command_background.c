@@ -21,7 +21,7 @@
 #endif
 
 static void stamp(void *context) {
-    host_stamp_own_run(context);
+    host_stamp_own_run_when_due(context);
 }
 
 /**
@@ -34,11 +34,11 @@ static int run_background(const host_context *context, const char *id) {
     if (start == NULL) {
         return cli_refuse(refusal);
     }
-    own_run run = {NULL, NULL, NULL};
+    own_run run = {0};
     if (HOST_REPLACING_KEEPS_THIS_PROCESS) {
         host_start_own_run(&run, context);
     }
-    cli_child_watch watch = {NULL, stamp, HOST_OWN_RUN_INTERVAL_MILLISECONDS, &run};
+    cli_child_watch watch = {NULL, stamp, HOST_OWN_RUN_LOOK_MILLISECONDS, &run};
     refusal = cli_replace_process(host_text(start, "executable"), cJSON_GetObjectItemCaseSensitive(start, "arguments"),
                                    run.record == NULL ? NULL : &watch);
     host_finish_own_run(&run);

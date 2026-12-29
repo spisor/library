@@ -714,7 +714,8 @@ cJSON *host_install_ecosystem(const host_ecosystem_call *call, cJSON **refusal) 
     argument.cache = call->cache;
     spisor_status status = take_parts(call, &parts, &argument, &hosts) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
     if (status == SPISOR_OK) {
-        status = runtime_install_ecosystem_with_hosts(&argument, &hosts, &report, &declined);
+        status = runtime_install_ecosystem_with_hosts(&argument, &hosts, call->are_sources_recorded, &report,
+                                                      &declined);
     }
     cJSON *json = status == SPISOR_OK ? ecosystem_json(&report, &hosts) : NULL;
     *refusal = status == SPISOR_OK ? NULL : host_refusal_json(&declined);

@@ -10,13 +10,19 @@
  * {message, fix}, or with it NULL when memory runs out. A NULL platform is this machine's.
  */
 
-/** What cache's install stores: the catalog item `id` as catalog.read answered it, at `version`, for `platform`. */
+/**
+ * What cache's install stores: the catalog item `id` as catalog.read answered it, at `version`, for `platform`,
+ * with what the call knows of the `servers` of its files, or NULL.
+ */
 typedef struct runtime_cache_install_request {
     const char *cache;
     const char *id;
     const cJSON *item;
     const char *version;
     const char *platform;
+    /** Has it end early, as runtime_cache_install_version says; NULL for none. */
+    download_cancel *stop;
+    runtime_failing_servers *servers;
 } runtime_cache_install_request;
 
 /**

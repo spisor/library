@@ -12,4 +12,10 @@
  */
 wchar_t *cli_windows_line(const char *executable, const cJSON *arguments, const cJSON *environment, cJSON **refusal);
 
+/** Whether Windows takes each of arguments, which it does of UTF-8 alone. */
+int cli_are_encoded(const cJSON *arguments);
+
+/** That executable was not started since an argument is no UTF-8, which is not repeated; NULL when memory runs out. */
+cJSON *cli_unencoded_refusal(const char *executable);
+
 #endif

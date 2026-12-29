@@ -23,8 +23,10 @@
 #include "pause.h"
 #include "paths.h"
 #include "prepared_undo.h"
+#include "stopping.h"
 
 #define FILE_CHUNK 65536
+#define STALL_STEP_MILLISECONDS 10u
 #define FILE_URL_READ_FIX "check that the local catalog's files are where its index says"
 #define FILE_UNWRITABLE_FIX "free the cached file or point SPISOR_CACHE at a writable directory, then try again"
 
@@ -163,7 +165,7 @@ static void refuse_unwritable(const char *path, download_answer *answer) {
 
 /** Copies the source into the open staging file, hashing it; 0 with the answer settled once it cannot go on. */
 static int copy_and_hash(FILE *source, FILE *target, const char *url, const char *staging, int limited,
-                         uint64_t max_bytes, download_answer *answer) {
+                         uint64_t max_bytes, download_cancel *stop, download_answer *answer) {
     uint8_t *chunk = spisor_memory_allocate(FILE_CHUNK);
     if (chunk == NULL) {
         file_out_of_memory(answer);
@@ -175,7 +177,10 @@ static int copy_and_hash(FILE *source, FILE *target, const char *url, const char
     size_t read;
     int copied = 1;
     while (copied && (read = fread(chunk, 1, FILE_CHUNK, source)) > 0) {
-        if (limited && read > max_bytes - bytes) {
+        if (runtime_is_stopped(stop)) {
+            answer->outcome = DOWNLOAD_CANCELLED;
+            copied = 0;
+        } else if (limited && read > max_bytes - bytes) {
             answer->outcome = DOWNLOAD_TOO_LARGE;
             copied = 0;
         } else if (fwrite(chunk, 1, read, target) != read) {
@@ -202,7 +207,7 @@ static int copy_and_hash(FILE *source, FILE *target, const char *url, const char
  * removed on any failure, the answer settled.
  */
 static void copy_to_staging(FILE *source, const char *url, const char *staging, const char *sha256, int limited,
-                            uint64_t max_bytes, download_answer *answer) {
+                            uint64_t max_bytes, download_cancel *stop, download_answer *answer) {
     int out_of_memory;
     FILE *target = runtime_open_file(staging, RUNTIME_FILE_CREATE_NEW, &out_of_memory);
     if (target == NULL) {
@@ -213,7 +218,7 @@ static void copy_to_staging(FILE *source, const char *url, const char *staging, 
         }
         return;
     }
-    int copied = copy_and_hash(source, target, url, staging, limited, max_bytes, answer);
+    int copied = copy_and_hash(source, target, url, staging, limited, max_bytes, stop, answer);
     int closed = fclose(target) == 0;
     if (copied && !closed) {
         refuse_unwritable(staging, answer);
@@ -239,26 +244,29 @@ void runtime_fetch_stall_file_urls(const char *containing, unsigned milliseconds
     stall_milliseconds = milliseconds;
 }
 
-static void stall_if_asked(const char *url) {
+static void stall_if_asked(const char *url, download_cancel *stop) {
     if (stalled_url_part == NULL || strstr(url, stalled_url_part) == NULL) {
         return;
     }
-    runtime_pause_milliseconds(stall_milliseconds);
+    for (unsigned waited = 0; waited < stall_milliseconds && !runtime_is_stopped(stop); waited += STALL_STEP_MILLISECONDS) {
+        runtime_pause_milliseconds(STALL_STEP_MILLISECONDS);
+    }
 }
 #else
-static void stall_if_asked(const char *url) {
+static void stall_if_asked(const char *url, download_cancel *stop) {
     (void)url;
+    (void)stop;
 }
 #endif
 
 void runtime_fetch_file_url(const char *url, const char *staging, const char *sha256, int limited,
-                            uint64_t max_bytes, download_answer *answer) {
+                            uint64_t max_bytes, download_cancel *stop, download_answer *answer) {
     const char *path = path_after_authority(url, answer);
     char *local = path == NULL ? NULL : local_path_of(url, path, answer);
     if (local == NULL) {
         return;
     }
-    stall_if_asked(url);
+    stall_if_asked(url, stop);
     int out_of_memory;
     FILE *source = runtime_open_file(local, RUNTIME_FILE_READ, &out_of_memory);
     spisor_memory_release(local);
@@ -270,6 +278,6 @@ void runtime_fetch_file_url(const char *url, const char *staging, const char *sh
         file_refuse(answer, FILE_URL_READ_FIX, "%s could not be read", url);
         return;
     }
-    copy_to_staging(source, url, staging, sha256, limited, max_bytes, answer);
+    copy_to_staging(source, url, staging, sha256, limited, max_bytes, stop, answer);
     fclose(source);
 }

@@ -21,6 +21,7 @@
 #include "cJSON.h"
 #include "check.h"
 #include "cli/quiet_run.h"
+#include "quiet_process.h"
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
 
@@ -164,6 +165,15 @@ static void refuses_a_program_that_is_not_there(void) {
     cli_quiet_run run = {.executable = SCRATCH_PATH "/no-tree.exe", .most_bytes = 1};
     expect_refusal(&run, "could not be started");
 }
+
+#if defined(_WIN32)
+static void refuses_an_argument_that_is_no_utf8(void) {
+    static const char *const WORDS[] = {"plum\xFF", NULL};
+    cli_quiet_run run = run_of(WORDS);
+    expect_refusal(&run, "one of its arguments is no valid UTF-8");
+    cJSON_Delete((cJSON *)run.arguments);
+}
+#endif
 
 /** The folder name below the scratch folder, emptied of the marks of a run before. */
 static char *fresh_folder(const char *name) {
@@ -418,6 +428,16 @@ static void answers_or_says_that_memory_ran_out(allocation_failure_mode mode) {
     cJSON_Delete((cJSON *)run.arguments);
 }
 
+static void says_of_a_program_not_started_that_it_may_still_run(void) {
+    char reason[SPISOR_QUIET_REASON_BYTES];
+    spisor_quiet_end end = {SPISOR_QUIET_NOT_STARTED, 0, 5, 1};
+    spisor_quiet_reason(&end, reason);
+    CHECK(strstr(reason, SPISOR_QUIET_MAY_STILL_RUN) != NULL);
+    end.may_still_run = 0;
+    spisor_quiet_reason(&end, reason);
+    CHECK(strstr(reason, SPISOR_QUIET_MAY_STILL_RUN) == NULL);
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     int64_t blocks = spisor_memory_live_blocks();
@@ -428,6 +448,10 @@ int main(void) {
     runs_in_the_folder_it_is_given();
     runs_under_the_environment_it_is_given();
     refuses_a_program_that_is_not_there();
+#if defined(_WIN32)
+    refuses_an_argument_that_is_no_utf8();
+#endif
+    says_of_a_program_not_started_that_it_may_still_run();
     in_every_failure_mode(answers_or_says_that_memory_ran_out);
 #if defined(_WIN32)
     opens_no_window();

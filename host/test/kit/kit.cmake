@@ -43,6 +43,18 @@ else()
     set(old_starter_path $<TARGET_FILE:old_starter>)
 endif()
 
+# What a program's pages are drawn by in a test, in place of a library that needs a terminal.
+add_library(stand_in_terminal SHARED ${host_test_directory}/stand_in_terminal.c)
+target_include_directories(stand_in_terminal PRIVATE ${host_test_directory} ${spisor_library_SOURCE_DIR}/include)
+target_compile_definitions(stand_in_terminal PRIVATE $<$<PLATFORM_ID:Windows>:_CRT_SECURE_NO_WARNINGS>)
+set_target_properties(stand_in_terminal PROPERTIES SPISOR_TEST_ONLY TRUE C_VISIBILITY_PRESET hidden)
+spisor_strict_warnings(stand_in_terminal)
+weivel_contract(stand_in_terminal terminal.pages.0 DEFINITION terminal_pages ANSWERED_BY terminal_pages_table
+    HEADERS ${spisor_library_SOURCE_DIR}/include/spisor/status.h ${spisor_library_SOURCE_DIR}/include/terminal/pages.h
+    STATUS spisor_status REFUSAL spisor_refusal)
+weivel_carry_contracts(stand_in_terminal FUNCTION terminal_pages_contracts
+    EXPORT STAND_IN_TERMINAL_API INCLUDE ${host_test_directory}/stand_in_terminal.h)
+
 # A C plugin links weivel/c's shared layer, which the c-host bundle carries beside weivel-host.
 add_library(c_fixture_plugin SHARED ${host_test_directory}/c_fixture_plugin.c)
 target_link_libraries(c_fixture_plugin PRIVATE weivel_c_shared)
@@ -100,18 +112,22 @@ set(host_proof_definitions SPISOR_HOST_PATH="$<TARGET_FILE:spisor_host_test>"
     LAYER_FIXTURE_PATH="$<TARGET_FILE:layer_fixture>" STAGED_BUNDLES_PATH="${host_test_bundles}"
     C_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_fixture_plugin>" RUNTIME_BINARY_NAME="$<TARGET_FILE_NAME:runtime>"
     STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>" PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}"
-    FIXTURE_LANGUAGE_HOSTS_PATH="${fixture_language_hosts}" OLD_STARTER_PATH="${old_starter_path}")
+    FIXTURE_LANGUAGE_HOSTS_PATH="${fixture_language_hosts}" OLD_STARTER_PATH="${old_starter_path}"
+    STAND_IN_TERMINAL_PATH="$<TARGET_FILE:stand_in_terminal>"
+    STAND_IN_TERMINAL_NAME="$<TARGET_FILE_NAME:stand_in_terminal>"
+    STAND_IN_TERMINAL_DECLARATION_PATH="${host_test_directory}/stand_in_terminal.json")
 if(WIN32)
     list(APPEND host_proof_definitions RUNTIME_LAUNCHER_PATH="$<TARGET_FILE:runtime_launcher>")
 endif()
 set_property(GLOBAL PROPERTY SPISOR_HOST_PROOF_DEFINITIONS "${host_proof_definitions}")
 set_property(GLOBAL PROPERTY SPISOR_HOST_PROOF_RUNTIME_OBJECTS "${host_test_runtime_objects}")
 
-# spisor_add_host_proof(NAME <target> [TEST_NAME <test>] SOURCES <file>... [ARGUMENTS <word>...]) builds a proof that
-# runs worlds through the kit's host, with the fixtures under host/test and runtime/test, the loopback server and proxies
-# among them, and registers it as TEST_NAME, else NAME, started with ARGUMENTS.
+# spisor_add_host_proof(NAME <target> [TEST_NAME <test>] SOURCES <file>... [ARGUMENTS <word>...]
+# [IN_PARTS <count>]) builds a proof that runs worlds through the kit's host, with the fixtures under host/test and
+# runtime/test, the loopback server and proxies among them, and registers it as TEST_NAME, else NAME, started with
+# ARGUMENTS, in as many parts as IN_PARTS says (cmake/failure_parts.cmake).
 function(spisor_add_host_proof)
-    cmake_parse_arguments(PARSE_ARGV 0 PROOF "" "NAME;TEST_NAME" "SOURCES;ARGUMENTS")
+    cmake_parse_arguments(PARSE_ARGV 0 PROOF "" "NAME;TEST_NAME;IN_PARTS" "SOURCES;ARGUMENTS")
     if(NOT PROOF_NAME OR NOT PROOF_SOURCES)
         message(FATAL_ERROR "spisor_add_host_proof needs NAME and SOURCES")
     endif()
@@ -121,7 +137,6 @@ function(spisor_add_host_proof)
     get_property(definitions GLOBAL PROPERTY SPISOR_HOST_PROOF_DEFINITIONS)
     get_property(runtime_objects GLOBAL PROPERTY SPISOR_HOST_PROOF_RUNTIME_OBJECTS)
     host_executable(${PROOF_NAME} ${PROOF_NAME} ${PROOF_SOURCES} ${spisor_library_SOURCE_DIR}/runtime/test/http_fixture.c
-        ${spisor_library_SOURCE_DIR}/runtime/test/process_image.c
         ${spisor_library_SOURCE_DIR}/runtime/test/known_process.c $<TARGET_OBJECTS:host_objects> ${runtime_objects})
     if(WIN32)
         target_link_libraries(${PROOF_NAME} PRIVATE Ws2_32)
@@ -134,10 +149,15 @@ function(spisor_add_host_proof)
     target_compile_definitions(${PROOF_NAME} PRIVATE ${definitions}
         RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}" TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
     add_dependencies(${PROOF_NAME} spisor_host_test spisor_boot fake_application layer_fixture
-        spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle spisor_fixture_languages)
+        spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle spisor_fixture_languages
+        stand_in_terminal)
     if(TARGET old_starter)
         add_dependencies(${PROOF_NAME} old_starter)
     endif()
-    add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME} ${PROOF_ARGUMENTS})
-    set_tests_properties(${PROOF_TEST_NAME} PROPERTIES SKIP_RETURN_CODE 77)
+    if(PROOF_IN_PARTS)
+        spisor_add_failure_parts(${PROOF_TEST_NAME} ${PROOF_NAME} "${PROOF_IN_PARTS}" ${PROOF_ARGUMENTS})
+    else()
+        add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME} ${PROOF_ARGUMENTS})
+        set_tests_properties(${PROOF_TEST_NAME} PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
 endfunction()

@@ -36,8 +36,6 @@
 #endif
 
 #define POLL_MILLISECONDS 20
-/** How long a run waits for the one before it to finish and give up its port and files, past which it ends it. */
-#define PREDECESSOR_MILLISECONDS 10000.0
 /** How long an ended process may take to be gone. */
 #define ENDING_MILLISECONDS 2000.0
 /** How many looks in a row a run that cannot do without a lost layer waits to hear that a launch repairs it. */
@@ -138,7 +136,7 @@ static int is_predecessor_gone(const runtime_host_run *run, double milliseconds,
 
 /** Waits for the run before this one to end, ending one that does not; 0 when memory runs out. */
 static int awaits_predecessor(const runtime_host_run *run) {
-    int gone = is_predecessor_gone(run, PREDECESSOR_MILLISECONDS, 1);
+    int gone = is_predecessor_gone(run, RUNTIME_LEAVING_MILLISECONDS, 1);
     return gone == 0 ? is_predecessor_gone(run, ENDING_MILLISECONDS, 0) >= 0 : gone > 0;
 }
 

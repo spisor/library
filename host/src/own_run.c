@@ -11,6 +11,7 @@
 #include "host_output.h"
 #include "install_run.h"
 #include "cache_place.h"
+#include "file_times.h"
 #include "cli/own_executable.h"
 #include "paths.h"
 #include "runtime/processes.h"
@@ -129,6 +130,7 @@ void host_start_own_run(own_run *run, const host_context *context) {
     run->record = NULL;
     run->version = own_version(context);
     run->record = run->version == NULL ? NULL : recorded(run, run->version);
+    run->stamped = runtime_now_milliseconds();
     if (run->version != NULL && run->record == NULL) {
         report(run->version, " could not be recorded as running");
     }
@@ -153,6 +155,14 @@ int host_is_own_run_current(const own_run *run, cJSON **refusal) {
 void host_stamp_own_run(own_run *run) {
     if (run->record != NULL) {
         spisor_memory_release(recorded(run, run->version));
+        run->stamped = runtime_now_milliseconds();
+    }
+}
+
+void host_stamp_own_run_when_due(own_run *run) {
+    double age = runtime_now_milliseconds() - run->stamped;
+    if (age < 0 || age >= HOST_OWN_RUN_INTERVAL_MILLISECONDS) {
+        host_stamp_own_run(run);
     }
 }
 

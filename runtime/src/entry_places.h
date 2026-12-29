@@ -42,6 +42,9 @@ int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON
 /** The file or folder a record or a change is about: what it makes, or the file it puts a member or a line into. */
 const char *runtime_entry_place(const cJSON *change);
 
+/** runtime_remove_abandoned_writes for the file each of changes, or of a host's records of them, is about. */
+int runtime_remove_abandoned_writes_of(const cJSON *changes);
+
 #define RUNTIME_ENTRY_CONFLICT_FIX                                                                                   \
     "have the entry want one thing at each path: write a file whole with everything in it, or only set members in it"
 

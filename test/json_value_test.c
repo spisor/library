@@ -4,6 +4,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "check.h"
+#include "failure_parts.h"
 #include "json_of.h"
 #include "spisor/json_value.h"
 
@@ -110,12 +111,17 @@ static void a_tree_that_is_not_empty_is_refused(void) {
 
 static void every_failed_allocation_leaves_the_tree_empty(allocation_failure_mode mode) {
     cJSON *json = parsed("{\"a\":[1,{\"b\":\"text\"}],\"c\":null}");
+    spisor_value_tree whole = SPISOR_INIT(spisor_value_tree);
+    spisor_memory_fail_at(0);
+    CHECK(spisor_value_of_json(json, &whole) == SPISOR_OK);
+    uint64_t allocations = spisor_memory_attempts();
+    spisor_value_release(&whole);
     for (uint64_t attempt = 1; attempt < 1000; attempt++) {
         spisor_value_tree tree = SPISOR_INIT(spisor_value_tree);
         spisor_status status;
         fail_allocation(mode, attempt);
         status = spisor_value_of_json(json, &tree);
-        if (!spisor_memory_failed()) {
+        if (ends_failure_loop("a tree of json", attempt, allocations, spisor_memory_failed())) {
             spisor_memory_fail_at(0);
             CHECK(status == SPISOR_OK);
             spisor_value_release(&tree);

@@ -1,7 +1,8 @@
 set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c src/remembered_settings.c src/log.c src/places.c src/user_home.c
     src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/change_kinds.c src/path_comparison.c src/same_place.c
-    src/changes.c src/entry_places.c src/abandoned_writes.c src/kept_beside.c src/process_alive.c
-    src/hosts_lock.c src/install.c src/json_span.c src/json_style.c src/json_edit.c src/json_key_change.c
+    src/changes.c src/changes_refusal.c src/entry_places.c src/abandoned_writes.c src/kept_beside.c src/process_alive.c
+    src/hosts_lock.c src/hosts_lock_wait.c src/lock_wait.c src/lock_file_removal.c src/process_name.c src/install.c
+    src/json_span.c src/json_with_comments.c src/json_style.c src/json_edit.c src/json_reread.c src/json_key_change.c
     src/sha256_file.c src/file_stream.c src/identity_id.c src/install_warnings.c src/import_name.c src/json_service.c src/catalog_answer.c src/marketplace_check.c
     src/definition_support.c src/answer_storage.c src/paths_definition.c src/places_definition.c
     src/secrets_definition.c src/config_conversion.c src/setting_value.c src/config_definition.c src/settings_definition.c
@@ -108,7 +109,7 @@ if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_target_properties(runtime_secret_store_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 endif()
 
-set(runtime_fetch_sources src/fetch.c src/fetch_file.c)
+set(runtime_fetch_sources src/fetch.c src/fetch_file.c src/fetch_many.c src/fetch_repeat.c)
 add_library(runtime_fetch OBJECT ${runtime_fetch_sources})
 target_include_directories(runtime_fetch PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(runtime_fetch PUBLIC runtime_objects)
@@ -197,7 +198,7 @@ set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/native_hos
     src/cache_store.c src/cache_sweep.c
     src/host_advice.c src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c
     src/run_records.c src/run_stamper.c src/kept_file.c src/record_head.c src/run_result.c src/runnable.c
-    src/alive_stamp.c src/definition_host_target.c)
+    src/alive_stamp.c src/definition_host_target.c src/process_image.c)
 add_library(runtime_cache OBJECT ${runtime_cache_sources})
 target_link_libraries(runtime_cache PUBLIC runtime_objects)
 target_include_directories(runtime_cache PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -211,7 +212,7 @@ target_compile_definitions(runtime_cache_test_hooks PRIVATE SPISOR_CACHE_TEST_HO
 spisor_strict_warnings(runtime_cache_test_hooks)
 set_target_properties(runtime_cache_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-    set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_session.c src/hosts_start.c src/action_manifest.c src/action_setting.c src/ready_entries.c src/exposed_input.c src/ready_inputs.c src/session_list.c src/session_open.c src/session_windows.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
+    set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_session.c src/hosts_start.c src/action_manifest.c src/action_setting.c src/action_stays.c src/ready_entries.c src/exposed_input.c src/ready_inputs.c src/session_list.c src/session_open.c src/session_windows.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
     src/front_door_choices.c src/front_door_listing.c src/front_door_models.c src/front_door_window.c
     src/active_versions.c src/updates.c src/updates_apply.c src/updates_catalog.c src/updates_check.c
     src/updates_recorded.c src/updates_rollback.c src/version_map.c)
@@ -268,10 +269,19 @@ target_include_directories(runtime_ui PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_ui PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_ui)
 
+set(runtime_pages_sources src/pages/open.c src/pages/plugins.c src/pages/plugin.c src/pages/action.c src/pages/action_form.c
+    src/pages/action_run.c src/pages/run.c src/pages/offer.c src/pages/take.c src/pages/field.c src/pages/settings_form.c src/pages/settings_run.c src/pages/paint.c
+    src/pages/untold.c)
+add_library(runtime_pages OBJECT ${runtime_pages_sources})
+target_link_libraries(runtime_pages PUBLIC runtime_objects)
+target_include_directories(runtime_pages PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_target_properties(runtime_pages PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+spisor_strict_warnings(runtime_pages)
+
 set(runtime_install_sources src/boot_place.c src/install_application.c src/install_applications.c
     src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/library_form.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
     src/install_draft.c src/install_finish.c src/install_in_use.c src/install_native_hosts.c src/install_references.c
-    src/install_required.c src/install_register_native.c src/native_answer.c src/host_plugins.c src/hosts_native.c
+    src/install_required.c src/install_register_native.c src/native_answer.c src/host_plugins.c src/own_settings.c src/hosts_native.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c
     src/action_cancel.c src/process_run.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
 add_library(runtime_install OBJECT ${runtime_install_sources})
@@ -287,7 +297,7 @@ target_compile_definitions(runtime_install_test_hooks PRIVATE SPISOR_INSTALL_TES
 spisor_strict_warnings(runtime_install_test_hooks)
 set_target_properties(runtime_install_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c src/own_contracts.c
+set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c src/open_scopes.c src/own_contracts.c
     src/scope_config.c src/scope_secrets.c src/scope_paths.c src/scope_log.c src/log_queue.c src/log_writer.c
     src/standard_scope.c src/scope_http.c src/scope_routes.c src/scope_session.c src/session_teller.c src/http_access.c
     src/access_setting.c src/http_transfer.c)
@@ -306,6 +316,8 @@ target_link_libraries(runtime_text PUBLIC runtime_objects weivel_standard)
 set_target_properties(runtime_text PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 file(GLOB runtime_described_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
 list(SORT runtime_described_headers)
+# The pages nest a contract of another library, which no other service's description knows.
+list(FILTER runtime_described_headers EXCLUDE REGEX "/pages[.]h$")
 set(spisor_contract_roles STATUS spisor_status REFUSAL spisor_refusal VALUE spisor_value TREE spisor_value_tree)
 foreach(service IN ITEMS paths identity marketplace places config settings log secrets registry changes commands install
         fetch catalog cache updates boot processes hosts loader detect lists ui)
@@ -313,6 +325,12 @@ foreach(service IN ITEMS paths identity marketplace places config settings log s
         ANSWERED_BY runtime_${service}_definition_of
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers} ${spisor_contract_roles})
 endforeach()
+weivel_contract(runtime_text pages.0 DEFINITION runtime_pages_definition
+    ANSWERED_BY runtime_pages_definition_of
+    HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/terminal/pages.h
+    ${PROJECT_SOURCE_DIR}/include/runtime/environment.h ${PROJECT_SOURCE_DIR}/include/runtime/pages.h
+    TEXT_OF ${PROJECT_SOURCE_DIR}/include/terminal/pages.contracts
+    ${spisor_contract_roles})
 foreach(service IN ITEMS http routes session)
     weivel_contract(runtime_text spisor.${service} DEFINITION runtime_${service} MADE_AT_RUN_TIME
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/${service}.h
@@ -337,7 +355,7 @@ set_target_properties(runtime_standard_test_hooks PROPERTIES SPISOR_TEST_ONLY TR
 
 function(runtime_standard_host_objects target)
     add_library(${target} OBJECT src/crossing_check.c src/host_run.c src/host_run_progress.c
-        src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
+        src/host_run_leaving.c src/stop_signals.c src/host_run_log.c src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
         src/standard_host.c)
     target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -357,7 +375,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(runtime_shipped_object_libraries runtime_objects runtime_change_reversal runtime_commands runtime_path_entry runtime_secret_store
     runtime_fetch runtime_identity runtime_install_by_id runtime_marketplace_build
     runtime_marketplace_reading runtime_catalog runtime_catalog_refresh runtime_cache runtime_updates runtime_processes
-    runtime_hosts runtime_hosts_definition runtime_processes_definition runtime_ui runtime_install runtime_text runtime_standard
+    runtime_hosts runtime_hosts_definition runtime_processes_definition runtime_ui runtime_pages runtime_install runtime_text runtime_standard
     runtime_standard_host)
 set(runtime_shipped_objects "")
 foreach(library IN LISTS runtime_shipped_object_libraries)

@@ -19,7 +19,9 @@ typedef struct spisor_lock spisor_lock;
  * @implNote An OS file lock (LockFileEx on Windows, flock on POSIX) on an open handle, never the
  * presence of a file, so a crash cannot leave it held: the OS releases it when the process exits.
  * flock rather than fcntl because fcntl locks belong to the process and would not exclude two
- * threads. The file stays after the unlock and holds nothing.
+ * threads. The file stays after the unlock and holds nothing. One that path no longer leads to after the wait
+ * is not taken: the wait begins anew on the file that is there then. Windows denies a file on its way out as it does one
+ * nobody may open, so there SPISOR_REFUSED for a denied file comes after a second.
  */
 spisor_status spisor_lock_file(const char *path, spisor_lock **lock);
 

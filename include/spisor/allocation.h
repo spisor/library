@@ -19,6 +19,8 @@ void *spisor_memory_reallocate(void *block, size_t bytes);
 void *spisor_memory_allocate_zeroed(size_t count, size_t size);
 /** A copy of text, NULL only when memory runs out. */
 char *spisor_memory_duplicate_text(const char *text);
+/** The count parts one after another as one text, "" for none; NULL only when memory runs out. */
+char *spisor_joined_text(const char *const *parts, size_t count);
 
 #ifdef __cplusplus
 }

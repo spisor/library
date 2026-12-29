@@ -203,8 +203,7 @@ int spisor_is_link(const char *path, int *out_of_memory) {
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
 }
 
-/** The file a write to path lands in, freed: path itself, or the final target of a link; NULL when none. */
-static char *write_target_of(const char *path, int *out_of_memory) {
+char *spisor_write_target_of(const char *path, int *out_of_memory) {
     *out_of_memory = 0;
     if (!spisor_is_convertible_path(path)) {
         return NULL;
@@ -345,8 +344,7 @@ static char *resolved_link(const char *path, int *out_of_memory) {
     return copy;
 }
 
-/** The file a write to path lands in, freed: path itself, or the final target of a link; NULL when none. */
-static char *write_target_of(const char *path, int *out_of_memory) {
+char *spisor_write_target_of(const char *path, int *out_of_memory) {
     if (spisor_is_link(path, out_of_memory)) {
         return resolved_link(path, out_of_memory);
     }
@@ -515,7 +513,7 @@ static spisor_status replace_resolved_file(const char *target, const uint8_t *by
 
 spisor_status spisor_replace_file(const char *path, const uint8_t *bytes, size_t length) {
     int out_of_memory;
-    char *target = write_target_of(path, &out_of_memory);
+    char *target = spisor_write_target_of(path, &out_of_memory);
     if (target == NULL) {
         return refused_unless_out_of_memory(out_of_memory);
     }

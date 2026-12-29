@@ -49,7 +49,8 @@ const char *runtime_front_door_of(const runtime_host_run *run);
  * cannot be read or written, which the front door's own start refuses. 0 when memory runs out.
  *
  * @implNote Written to the application layer, since the portable one can be another machine's too, where the port is
- * free. A front door this run replaces ended before the run was planned, so the port it had is free again.
+ * free. A front door this run replaces ended before the run was planned, so the port it had is free again. One that ended
+ * itself as it hung (host_run_leaving.h) may still hold it for a moment, so a taken port is given 2 seconds to be let go.
  */
 int runtime_settle_front_door_port(const runtime_host_run *run, char **notice);
 

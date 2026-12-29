@@ -172,6 +172,19 @@ static void the_records_and_their_locks_stay_where_every_version_looks(void) {
     runtime_remove_tree(STATE);
 }
 
+/** Memory for a path is taken by its length, so an install would otherwise take more or less the later it comes. */
+static void a_later_install_s_hold_has_as_long_a_name(void) {
+    char *first = runtime_hold_path(STATE);
+    size_t length = first == NULL ? 0 : strlen(first);
+    CHECK(length > 0);
+    for (int later = 0; later < 1000; later++) {
+        char *hold = runtime_hold_path(STATE);
+        CHECK(hold != NULL && strlen(hold) == length && strcmp(hold, first) != 0);
+        spisor_memory_release(hold);
+    }
+    spisor_memory_release(first);
+}
+
 #if defined(_WIN32) || defined(__APPLE__)
 #define DAY_MILLISECONDS 86400000.0
 
@@ -243,8 +256,10 @@ static void what_a_gone_newer_process_left_blocks_nobody(void) {
         CHECK(spisor_replace_file(FILES[index], (const uint8_t *)left, sizeof left - 1) == SPISOR_OK);
     }
     CHECK(runtime_is_newer_session_running(STATE, HOST, &refusal) == 0 && refusal == NULL);
-    cJSON *running = runtime_running_hosts(STATE, runtime_now_milliseconds());
-    CHECK(cJSON_GetArraySize(running) == 0);
+    cJSON *processes = NULL;
+    cJSON *running = runtime_running_hosts(STATE, runtime_now_milliseconds(), &processes);
+    CHECK(cJSON_GetArraySize(running) == 0 && processes != NULL && processes->child == NULL);
+    cJSON_Delete(processes);
     cJSON *held = runtime_held_versions(STATE, runtime_now_milliseconds(), &has_newer);
     CHECK(cJSON_GetArraySize(held) == 0 && !has_newer);
     CHECK(spisor_probe_file(FILES[0]) == SPISOR_FILE_MISSING && spisor_probe_file(FILES[1]) == SPISOR_FILE_MISSING);
@@ -261,6 +276,7 @@ static void what_a_gone_newer_process_left_blocks_nobody(void) {
 int main(void) {
     every_record_of_a_running_process_begins_with_the_head();
     the_records_and_their_locks_stay_where_every_version_looks();
+    a_later_install_s_hold_has_as_long_a_name();
 #if defined(_WIN32) || defined(__APPLE__)
     a_process_s_start_is_counted_in_microseconds_since_1970();
 #endif

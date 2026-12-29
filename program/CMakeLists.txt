@@ -2,11 +2,12 @@
 # libraries and registers itself. A program links spisor_program and one allocator, in any order, and includes
 # "program/<name>.h", "cli/<name>.h" and "runtime/<name>.h". naula comes last of what the frame hands on, since a linker
 # that reads each archive once has to have met every use of it.
-set(program_sources action.c answer.c cache_files.c environment.c layer_json.c open_libraries.c own_place.c own_run.c program.c register.c
-    secret_answers.c take_back.c)
+set(program_sources action.c answer.c asker.c cache_files.c command_answer.c environment.c layer_json.c open_libraries.c own_place.c own_run.c page_table.c pages.c program.c register.c running_process.c said_lines.c
+    secret_answers.c service_refusal.c take_back.c)
 # An archive hands a program the objects it needs and no other, so naming a whole group of them costs it nothing.
 set(program_runtime_objects)
-foreach(group objects cache catalog catalog_refresh fetch install processes secret_store updates)
+foreach(group objects cache catalog catalog_refresh change_reversal commands fetch hosts identity install install_by_id
+        path_entry processes secret_store updates)
     list(APPEND program_runtime_objects $<TARGET_OBJECTS:runtime_${group}>)
 endforeach()
 
@@ -34,6 +35,12 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR OR SPISOR_HOST_PROOF_KIT)
     target_sources(spisor_program_test_hooks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/test/stop_at_step.c)
     target_compile_definitions(spisor_program_test_hooks PRIVATE SPISOR_PROGRAM_TEST_HOOKS)
     set_target_properties(spisor_program_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
+
+    # The application a loader's tests ask, which answers what a test wrote down for it.
+    add_executable(told_application ${CMAKE_CURRENT_SOURCE_DIR}/test/told_application.c)
+    target_compile_definitions(told_application PRIVATE $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+    set_target_properties(told_application PROPERTIES SPISOR_TEST_ONLY TRUE)
+    spisor_strict_warnings(told_application)
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)

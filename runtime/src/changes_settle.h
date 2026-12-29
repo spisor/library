@@ -6,7 +6,7 @@
 #include "entry_leftovers.h"
 
 /**
- * A host's whole entry on its way onto the disk. The caller zeroes it, fills the first four, and holds
+ * A host's whole entry on its way onto the disk. The caller zeroes it, fills the first five, and holds
  * runtime_hosts_lock from runtime_changes_settle_start to runtime_changes_settle_end. `root` is NULL to sweep nothing.
  */
 typedef struct runtime_changes_settling {
@@ -14,8 +14,12 @@ typedef struct runtime_changes_settling {
     const char *host;
     const char *root;
     const cJSON *changes;
+    /** As the journal's. */
+    int is_asked_for;
     runtime_changes_journal journal;
     cJSON *sequences;
+    /** 1 once an undo left something on the disk, with its record. */
+    int is_left;
     /** What the user is told of beside what stayed. */
     runtime_changes_named named;
     runtime_entry_leftovers leftovers;

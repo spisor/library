@@ -44,7 +44,7 @@ typedef struct scratch {
 
 typedef changes_result answer;
 
-static const char *const claude_json_before = "{\n"
+static const char *const acme_json_before = "{\n"
                                               "  \"theme\": \"dark\",\n"
                                               "  \"projects\": {\n"
                                               "    \"other\": {\n"
@@ -249,7 +249,7 @@ static cJSON *file_named_change(const char *kind, const scratch *place, const ch
 }
 
 static cJSON *json_key_change(const scratch *place, const char *key_json, const char *value_json) {
-    cJSON *change = file_named_change("json-key", place, ".claude.json");
+    cJSON *change = file_named_change("json-key", place, ".acme.json");
     cJSON_AddItemToObject(change, "key", cJSON_Parse(key_json));
     cJSON_AddItemToObject(change, "value", cJSON_Parse(value_json));
     return change;
@@ -299,7 +299,7 @@ static int forgets(const scratch *place, const char *host) {
 }
 
 static void seed_home(const scratch *place) {
-    write_home_file(place, ".claude.json", claude_json_before);
+    write_home_file(place, ".acme.json", acme_json_before);
     write_home_file(place, ".bashrc", "export A=1\n");
     write_home_file(place, ".zshrc", "alias ll='ls -l'");
 }
@@ -331,7 +331,7 @@ static void apply_every_kind(const scratch *place) {
 static void check_every_kind_applied(const scratch *place) {
     home_file_is(place, "tools/hello", "#!/bin/sh\necho hi\n");
     CHECK(is_owner_executable(place, "tools/hello"));
-    home_file_is(place, ".claude.json",
+    home_file_is(place, ".acme.json",
                  "{\n  \"theme\": \"light\",\n  \"projects\": {\n    \"other\": {\n      \"allowedTools\": []\n"
                  "    },\n    \"x\": {\n      \"allowedTools\": [\n        \"Bash\"\n      ]\n    }\n  },\n"
                  "  \"fresh\": {\n    \"deep\": {\n      \"a\": 1\n    }\n  }\n}\n");
@@ -359,7 +359,7 @@ static void each_kind_reverses_to_the_bytes_before(void) {
     spisor_memory_release(after);
 }
 
-static const char *const user_edited_claude_json = "{\n"
+static const char *const user_edited_acme_json = "{\n"
                                                    "  \"theme\": \"dark\",\n"
                                                    "  \"projects\": {\n"
                                                    "    \"other\": {\n"
@@ -389,12 +389,12 @@ static void a_key_the_user_changed_is_left_and_reported(void) {
     seed_home(&place);
     CHECK(applied_sequence(&place, "alpha",
                            json_key_change(&place, "[\"projects\",\"x\",\"allowedTools\"]", "[\"Bash\"]")) == 1);
-    write_home_file(&place, ".claude.json", user_edited_claude_json);
+    write_home_file(&place, ".acme.json", user_edited_acme_json);
     cJSON *result = reverse_host(&place, "alpha");
     CHECK(reversed_count(result) == 1 && drift_count(result) == 1);
     check_drift_report(result);
     cJSON_Delete(result);
-    home_file_is(&place, ".claude.json", user_edited_claude_json);
+    home_file_is(&place, ".acme.json", user_edited_acme_json);
     CHECK(is_change_reversed(&place, "alpha", 1) == 1);
 }
 
@@ -446,15 +446,15 @@ static void an_unreadable_json_file_is_refused_and_untouched(void) {
     scratch place;
     fresh_scratch(&place, "unreadable");
     register_host(&place, "alpha");
-    write_home_file(&place, ".claude.json", "{ not json");
+    write_home_file(&place, ".acme.json", "{ not json");
     CHECK(apply_refused(&place, "alpha", json_key_change(&place, "[\"theme\"]", "\"light\"")));
-    home_file_is(&place, ".claude.json", "{ not json");
-    write_home_file(&place, ".claude.json", "[1, 2]\n");
+    home_file_is(&place, ".acme.json", "{ not json");
+    write_home_file(&place, ".acme.json", "[1, 2]\n");
     CHECK(apply_refused(&place, "alpha", json_key_change(&place, "[\"theme\"]", "\"light\"")));
-    home_file_is(&place, ".claude.json", "[1, 2]\n");
-    write_home_file(&place, ".claude.json", "{\"theme\": 3}\n");
+    home_file_is(&place, ".acme.json", "[1, 2]\n");
+    write_home_file(&place, ".acme.json", "{\"theme\": 3}\n");
     CHECK(apply_refused(&place, "alpha", json_key_change(&place, "[\"theme\",\"name\"]", "\"light\"")));
-    home_file_is(&place, ".claude.json", "{\"theme\": 3}\n");
+    home_file_is(&place, ".acme.json", "{\"theme\": 3}\n");
     CHECK(change_count(&place, "alpha") == 0);
 }
 
@@ -540,7 +540,7 @@ static void what_the_user_already_has_is_not_recorded(void) {
     CHECK(reverse_counts(&place, "alpha", 0, 0));
     CHECK(home_entry_exists(&place, "existing"));
     home_file_is(&place, ".bashrc", "export A=1\n");
-    home_file_is(&place, ".claude.json", claude_json_before);
+    home_file_is(&place, ".acme.json", acme_json_before);
 }
 
 static void a_sequence_is_never_handed_out_twice(void) {
@@ -770,7 +770,7 @@ static void a_repeated_change_answers_its_record_and_records_nothing(void) {
     scratch place;
     fresh_scratch(&place, "repeat");
     register_host(&place, "alpha");
-    write_home_file(&place, ".claude.json", claude_json_before);
+    write_home_file(&place, ".acme.json", acme_json_before);
     write_home_file(&place, ".bashrc", "# bash\n");
     char *before = snapshot_of(&place);
     CHECK(applied_sequence(&place, "alpha", directory_change(&place, "tools")) == 1);
@@ -839,6 +839,44 @@ static void the_c_entry_point_records_like_the_json_one(void) {
     CHECK(!home_entry_exists(&place, "bin"));
 }
 
+/** Applies change, which is refused, and expects its fix to be start, relative in the home if it is one, and ending. */
+static void expect_fix(const scratch *place, const char *host, cJSON *change, const char *start, const char *relative,
+                       const char *ending) {
+    char path[1400] = "";
+    char expected[2048];
+    if (relative != NULL) {
+        char written[1400];
+        in_home(place, relative, written, sizeof written);
+        char *normal = runtime_change_normal_path(written);
+        snprintf(path, sizeof path, "%s", normal);
+        spisor_memory_release(normal);
+    }
+    snprintf(expected, sizeof expected, "%s%s%s", start, path, ending);
+    answer result = apply_change(place, host, change);
+    CHECK(result.status == SPISOR_REFUSED);
+    CHECK(check_text(result.fix, expected, "the fix of a refused change"));
+    cJSON_Delete(result.tree);
+}
+
+static void a_refused_change_says_what_to_do(void) {
+    scratch place;
+    fresh_scratch(&place, "fixes");
+    register_host(&place, "alpha");
+    write_home_file(&place, "taken", "a stranger's");
+    write_home_file(&place, ".acme.json", "no json");
+    expect_fix(&place, "alpha", file_change(&place, "taken", "the host's", 0), "move ", "taken",
+               " to another folder, then install again");
+    expect_fix(&place, "alpha", directory_change(&place, "taken"), "move ", "taken",
+               " to another folder, then install again");
+    expect_fix(&place, "alpha", json_key_change(&place, "[\"theme\"]", "\"light\""), "repair ", ".acme.json",
+               ", or move it away, then try again");
+    expect_fix(&place, "alpha", file_change(&place, "no-such-directory/file", "x", 0), "make sure ",
+               "no-such-directory/file", " can be written, then try again");
+    expect_fix(&place, "nobody", directory_change(&place, "tools"), "register the host, then make the change again",
+               NULL, "");
+    CHECK(home_file_is(&place, "taken", "a stranger's"));
+}
+
 static void a_link_left_where_a_file_was_is_removed_never_followed(void) {
     scratch place;
     fresh_scratch(&place, "link");
@@ -858,6 +896,26 @@ static void a_link_left_where_a_file_was_is_removed_never_followed(void) {
     char *kept = read_text(sentinel);
     check_text(kept, "outside the home", "link target");
     spisor_memory_release(kept);
+}
+
+static void a_link_to_a_profile_the_host_created_stays_without_the_line(void) {
+    scratch place;
+    fresh_scratch(&place, "linked-profile");
+    register_host(&place, "alpha");
+    char profile[1400];
+    char kept[1400];
+    in_home(&place, ".zprofile", profile, sizeof profile);
+    in_home(&place, "kept-profile", kept, sizeof kept);
+    cJSON *change = profile_line_change(&place, ".zprofile", path_line);
+    cJSON_AddTrueToObject(change, "create");
+    CHECK(applied_sequence(&place, "alpha", change) == 1);
+    CHECK(rename(profile, kept) == 0);
+    if (!create_link_or_skip(profile, kept)) {
+        return;
+    }
+    CHECK(reverse_counts(&place, "alpha", 1, 0));
+    CHECK(is_link(profile));
+    home_file_is(&place, "kept-profile", "");
 }
 
 static void an_appended_line_is_crlf_only_when_every_line_of_the_profile_is(void) {
@@ -1080,7 +1138,9 @@ int main(void) {
     a_repeated_change_answers_its_record_and_records_nothing();
     a_file_asked_for_new_content_is_rewritten_under_its_record();
     the_c_entry_point_records_like_the_json_one();
+    a_refused_change_says_what_to_do();
     a_link_left_where_a_file_was_is_removed_never_followed();
+    a_link_to_a_profile_the_host_created_stays_without_the_line();
     an_appended_line_is_crlf_only_when_every_line_of_the_profile_is();
     return summary_with_links("changes_test");
 }

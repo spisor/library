@@ -91,11 +91,6 @@ static void drop_references(const spisor_program *program, spisor_text *said) {
     spisor_memory_release(problem);
 }
 
-static int needs_plugins(const spisor_program *program) {
-    return runtime_json_text(program->manifest, "frontDoor") != NULL ||
-           cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(program->manifest, "requires")) > 0;
-}
-
 static void take_back(spisor_program *program, const char *label, spisor_text *said) {
     cJSON *refusal = NULL;
     spisor_text kept;
@@ -110,9 +105,6 @@ static void take_back(spisor_program *program, const char *label, spisor_text *s
     if (refusal != NULL) {
         spisor_text_add(said, ": ");
         spisor_text_add(said, runtime_json_text(refusal, "message"));
-    }
-    if (is_taken_back && needs_plugins(program)) {
-        spisor_text_add(said, ", but for the settings of its plugins");
     }
     char *rest = spisor_text_finish(&kept);
     spisor_text_add(said, rest == NULL ? "" : rest);

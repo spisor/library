@@ -72,7 +72,7 @@ session_numbers_library(session_numbers_later session/numbers_later.h)
 add_library(session_numbers_plugin SHARED session/numbers_plugin.c ${PROJECT_SOURCE_DIR}/runtime/src/process_alive.c
     ${PROJECT_SOURCE_DIR}/runtime/src/thread.c)
 target_link_libraries(session_numbers_plugin PRIVATE spisor_library spisor_allocator weivel_c_shared)
-target_include_directories(session_numbers_plugin PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+target_include_directories(session_numbers_plugin PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(session_numbers_plugin PROPERTIES C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
 spisor_strict_warnings(session_numbers_plugin)
 if(WIN32)
@@ -121,7 +121,7 @@ target_compile_definitions(session_keeper_test PRIVATE
 add_dependencies(session_keeper_test keeping_application)
 
 # What installs a world per case or waits out a layer's time is a run of its own.
-foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung leaving last_moment last_answer late unstartable unreached answers unjoined stranger)
+foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung leaving unwatched last_moment last_answer late unstartable unreached answers unjoined stranger)
     add_test(NAME host_session_${part}_test COMMAND session_repair_test ${part})
     set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endforeach()
@@ -247,8 +247,8 @@ host_test(open_command_test)
 host_test(hook_test)
 host_test(install_command_test)
 host_test(boot_stub_test)
-host_test(starter_replaced_test)
-host_test(lifecycle_command_test)
+host_test(starter_replaced_test IN_PARTS 2)
+host_test(lifecycle_command_test IN_PARTS 4)
 host_test(native_host_install_test)
 # It runs some thirty installs, 170 s under the sanitizer on Linux, and a Mac is slower.
 set_tests_properties(host_native_host_install_test PROPERTIES TIMEOUT 900)
@@ -326,6 +326,14 @@ host_executable(variables_json_test variables_json_test variables_json_test.c $<
     ${host_test_runtime_objects})
 target_include_directories(variables_json_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 add_test(NAME host_variables_json_test COMMAND variables_json_test)
+
+# The files that time a launch, built with clocks the test sets; the objects they are linked with read the real ones.
+host_executable(sleeping_machine_test sleeping_machine_test sleeping_machine_test.c
+    ${PROJECT_SOURCE_DIR}/host/src/own_run.c ${PROJECT_SOURCE_DIR}/host/src/session_hanging.c ${host_test_runtime_objects})
+target_include_directories(sleeping_machine_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
+target_compile_definitions(sleeping_machine_test PRIVATE runtime_now_milliseconds=set_wall_milliseconds
+    runtime_clock_milliseconds=set_awake_milliseconds SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}/sleeping-machine")
+add_test(NAME host_sleeping_machine_test COMMAND sleeping_machine_test)
 
 host_executable(application_environment_test application_environment_test application_environment_test.c
     $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})

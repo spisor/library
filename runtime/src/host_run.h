@@ -6,6 +6,7 @@
 
 #include "cJSON.h"
 #include "catalog_time.h"
+#include "download/cancel.h"
 #include "spisor/status.h"
 #include "thread.h"
 
@@ -30,8 +31,8 @@ typedef struct runtime_host_timers {
 
 /**
  * An update check made beside a run's ticks, on a thread of its own: whether one was started and not yet joined, when it
- * was due, as `now` and as the text `at`, and under the lock whether it `finished`, and how, and whether the run is
- * `ending`, which it then does not outlast.
+ * was due, as `now` and as the text `at`, under the lock whether it `finished`, and how, and what `stop` ends it by, for the
+ * run not to outlast its own end by it.
  *
  * @implNote A check waits on the network and reads every installed file, and a tick that waited for it would leave the
  * run blind to a layer it lost, in the way of the one that takes its place, and without a word that it lives, for which
@@ -44,9 +45,28 @@ typedef struct runtime_update_check {
     char at[RUNTIME_CATALOG_TIME_SIZE];
     spisor_mutex lock;
     int finished;
-    int ending;
+    download_cancel *stop;
     spisor_status status;
 } runtime_update_check;
+
+/**
+ * The time a run has to leave (host_run_leaving.h): whether a thread `is_running` that watches for it, with one more
+ * that `clears` up after the run when it did not; and under the lock whether the time `has_begun`; when the log's
+ * session began, `log_start`, empty for none; whether it `is_over`, the run having left, or `is_up`, and whether then
+ * all `is_cleared`.
+ */
+typedef struct runtime_leaving_time {
+    runtime_thread thread;
+    runtime_thread clears;
+    int is_running;
+    char log_start[RUNTIME_CATALOG_TIME_SIZE];
+    spisor_mutex lock;
+    runtime_condition changed;
+    int has_begun;
+    int is_over;
+    int is_up;
+    int is_cleared;
+} runtime_leaving_time;
 
 /**
  * One run of a loader's plugins as `weivel.host`'s start decided it, held until its stop: the `mode`, a
@@ -64,7 +84,8 @@ typedef struct runtime_update_check {
  * ACTION run `result_path`, the file its action's result is written to, NULL for none; and for a run that crosses into
  * other layers `uncrossed`, 1 when its program is too old to carry the crossings, all of which it can do without; and
  * `update_check`, the check beside its ticks; and `notice`, what its start tells the user, NULL for nothing; and
- * `unstarted`, why the plugin of an ACTION run did not start, NULL for one that did.
+ * `unstarted`, why the plugin of an ACTION run did not start, NULL for one that did; and `leaving`, the time it has
+ * once it ended.
  */
 typedef struct runtime_host_run {
     uint32_t mode;
@@ -84,6 +105,7 @@ typedef struct runtime_host_run {
     runtime_update_check update_check;
     char *notice;
     char *unstarted;
+    runtime_leaving_time leaving;
 } runtime_host_run;
 
 /**

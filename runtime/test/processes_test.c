@@ -13,6 +13,7 @@
 #include "child_process.h"
 #include "directory_listing.h"
 #include "directory_tree.h"
+#include "alive_stamp.h"
 #include "file_times.h"
 #include "holders.h"
 #include "holders_lock.h"
@@ -639,9 +640,21 @@ static void expect_kept(double running) {
     cJSON_Delete(answer.tree);
 }
 
+/** Whether the stamp of the record on the disk counts until limit milliseconds after it and no longer. */
+static void expect_stamp_counts_for(double limit) {
+    runtime_holders_record record = read_record();
+    double stamp = record.alive_awake;
+    CHECK(runtime_is_stamp_fresh(record.pid, stamp, record.check_milliseconds, stamp + limit));
+    CHECK(!runtime_is_stamp_fresh(record.pid, stamp, record.check_milliseconds, stamp + limit + 1));
+    runtime_free_holders(&record);
+}
+
 static void it_keeps_a_live_pid_stamped_within_three_of_its_checks(void) {
+    double stamp = floor(runtime_now_milliseconds());
     fresh_state("running-fresh");
-    write_record(number_text(self_pid()), number_text(runtime_now_milliseconds() - 5500), "2000", "[]");
+    write_record(number_text(self_pid()), number_text(stamp), "2000", "[]");
+    expect_stamp_counts_for(6000);
+    write_record(number_text(self_pid()), number_text(stamp), number_text(DAY_MILLISECONDS), "[]");
     expect_kept(self_pid());
     finish_case();
 }
@@ -668,9 +681,10 @@ static void it_starts_a_host_for_a_dead_pid_and_for_a_record_never_stamped(void)
 }
 
 static void it_judges_a_host_that_has_not_checked_yet_by_the_default_interval(void) {
+    double stamp = floor(runtime_now_milliseconds());
     fresh_state("running-default");
-    write_record(number_text(self_pid()), number_text(runtime_now_milliseconds() - 14000), "null", "[]");
-    expect_kept(self_pid());
+    write_record(number_text(self_pid()), number_text(stamp), "null", "[]");
+    expect_stamp_counts_for(15000);
     finish_case();
 }
 
@@ -1347,6 +1361,39 @@ static void it_prunes_a_run_whose_process_stopped_stamping(void) {
     finish_case();
 }
 
+static void write_run_started(const char *name, double pid, double started, double alive_at, const char *run) {
+    char rest[256];
+    char text[256];
+    snprintf(rest, sizeof rest, "bundles/runs/fixture-loader/%s", name);
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"pid\":%.0f,\"started\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"run\":%s}\n", pid,
+             started, alive_at, run);
+    write_text(rest, text);
+}
+
+/** A machine that slept, or a window that hangs, stamps nothing for a while and still runs what it ran. */
+static void it_keeps_a_run_whose_process_lives_however_old_its_stamp_is(void) {
+    fresh_state("runs-slept");
+    write_run_started("slept.json", self_pid(), runtime_process_start(self_pid()), runtime_now_milliseconds() - 60000,
+                      "{\"a\":\"1.0.0\"}");
+    expect_runs("[{\"a\":\"1.0.0\"}]");
+    CHECK(present("bundles/runs/fixture-loader/slept.json"));
+    finish_case();
+}
+
+static void it_prunes_a_freshly_stamped_run_whose_process_is_gone_or_another(void) {
+    fresh_state("runs-given-out-again");
+    child_process dead = exited_child();
+    double start = runtime_process_start(self_pid());
+    write_run_started("dead.json", (double)dead.pid, start, runtime_now_milliseconds(), "{\"a\":\"1.0.0\"}");
+    write_run_started("another.json", self_pid(), start - 1000000, runtime_now_milliseconds(), "{\"a\":\"2.0.0\"}");
+    expect_runs("[]");
+    CHECK(!present("bundles/runs/fixture-loader/dead.json"));
+    CHECK(!present("bundles/runs/fixture-loader/another.json"));
+    release_child(&dead);
+    finish_case();
+}
+
 static catalog_answer remove_runs(const char *record) {
     cJSON *argument = host_argument("fixture-loader");
     if (record != NULL) {
@@ -1683,6 +1730,8 @@ int main(void) {
     it_refuses_to_stamp_a_record_that_is_no_run_record_of_the_host();
     it_answers_live_runs_and_prunes_one_whose_process_is_gone();
     it_prunes_a_run_whose_process_stopped_stamping();
+    it_keeps_a_run_whose_process_lives_however_old_its_stamp_is();
+    it_prunes_a_freshly_stamped_run_whose_process_is_gone_or_another();
     it_removes_one_run_record_or_every_run_of_the_host();
     return check_summary("processes_test");
 }

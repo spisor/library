@@ -1500,6 +1500,44 @@ static void the_note_of_a_remembered_setting_follows_whatever_writes_it(void) {
     }
 }
 
+/** The set is stored by then, so it is answered, and the user told that its note is not what it should be. */
+static void a_note_that_cannot_be_written_is_told_with_what_was_stored(void) {
+    scratch_home home;
+    char path[1200];
+    char *told = NULL;
+    int secret = 0;
+    cJSON *previous = NULL;
+    spisor_lock *held = NULL;
+    fresh_home(&home, "map-unnoted");
+    set_door(&home, "routes.map", CHOSEN_MAP);
+    CHECK((size_t)snprintf(path, sizeof path, "%s/.settings.lock", home.portable) < sizeof path);
+    CHECK(spisor_lock_file(path, &held) == SPISOR_OK);
+    const runtime_lock_wait wait = runtime_wait_for_no_lock(NULL);
+    const runtime_config_terms terms = {NULL, &wait};
+    runtime_config_request request = runtime_config_request_of(home.path, home.portable);
+    cJSON *settings = cJSON_Parse(MAP_IN("portable"));
+    cJSON *nothing = cJSON_CreateObject();
+    request.plugin = "door";
+    request.settings = settings;
+    request.key = "routes.map";
+    request.value = nothing;
+    request.note = &told;
+    request.terms = &terms;
+    CHECK(runtime_config_set_value(&request, &previous, &secret, NULL) == SPISOR_OK);
+    check_text(told,
+               "it is saved, but the note that it was set could not be brought up to date, so it may be said to be missing: "
+               "the settings folder is locked by another program; wait until it is done or close it, then try again",
+               "what is told of the note");
+    spisor_unlock(held);
+    expect_note_stands(&home, 1, "while its file was held");
+    set_door(&home, "routes.map", "{}");
+    expect_note_stands(&home, 0, "after the next set");
+    spisor_memory_release(told);
+    cJSON_Delete(previous);
+    cJSON_Delete(nothing);
+    cJSON_Delete(settings);
+}
+
 /** A value that is not stored leaves no note, and one whose note cannot be read is not stored. */
 static void a_refused_set_leaves_the_note_as_it_was(void) {
     scratch_home home;
@@ -1721,6 +1759,7 @@ int main(void) {
     homes_that_share_a_remembered_setting_share_its_note();
     a_remembered_setting_of_one_application_is_noted_in_its_own_layer();
     the_note_of_a_remembered_setting_follows_whatever_writes_it();
+    a_note_that_cannot_be_written_is_told_with_what_was_stored();
     a_note_follows_its_own_layer_and_not_the_one_beside_it();
     an_own_empty_value_over_a_shared_one_is_no_loss();
     a_launch_notes_every_layer_that_holds_the_value();

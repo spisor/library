@@ -4,12 +4,19 @@
 
 #include "child_start_fixture.h"
 
+#if !defined(_WIN32)
+#include <errno.h>
+#include <signal.h>
+#include <sys/resource.h>
+#endif
+
 #include "atomic.h"
 #include "child_process.h"
 #include "known_process.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "spisor/definition.h"
+#include "spisor/json_value.h"
 #include "spisor/lock.h"
 #include "process_run.h"
 #include "text_copy.h"
@@ -24,6 +31,10 @@
 #define STARTED_MILLISECONDS 20000.0
 #define STOPPED_MILLISECONDS 20000.0
 #define GONE_MILLISECONDS 10000.0
+/** The five seconds a run waits for a lock, and what a busy machine takes on top. */
+#define GIVEN_UP_MILLISECONDS 15000.0
+/** Longer than any of these waits, so that a run waiting without a limit fails its test and does not hang it. */
+#define HELD_MILLISECONDS 20000
 
 /**
  * @file
@@ -532,8 +543,9 @@ static void an_environment_value_that_is_no_text_is_refused(void) {
     char *errors = NULL;
     char *problem = NULL;
     int cancelled = 0;
+    int may_still_run = 0;
     runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL, NULL, 0};
-    CHECK(!runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem));
+    CHECK(!runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &may_still_run, &problem));
     CHECK(problem != NULL && strstr(problem, "no text") != NULL && errors == NULL && !cancelled);
     CHECK(!exists_in(scratch, "report.json"));
     spisor_memory_release(problem);
@@ -747,10 +759,16 @@ static void stop_left_over(background_run *background) {
     }
 }
 
-static void check_cancelled(const run_answer *ran) {
+static void check_stopped(const run_answer *ran) {
     CHECK(ran->status == SPISOR_OK && ran->answer.cancelled == 1 && ran->answer.result == NULL);
     CHECK(ran->answer.exit_code == CANCELLED_EXIT_CODE);
-    check_text(ran->answer.failure, "the action was cancelled before it finished", "a cancelled run's failure");
+}
+
+#define CANCELLED "the action was cancelled before it finished"
+
+static void check_cancelled(const run_answer *ran) {
+    check_stopped(ran);
+    check_text(ran->answer.failure, CANCELLED, "a cancelled run's failure");
 }
 
 /**
@@ -782,6 +800,165 @@ static void a_cancel_stops_a_hung_action_and_its_child(void) {
     finish_killed_world();
 }
 
+/** The process a run is asked to stop: on Windows its handle, since its exit code stands before it has ended. */
+typedef struct stopped_process {
+    runtime_processes_cancel *cancel;
+    void (*request)(runtime_processes_cancel *cancel);
+    double pid;
+#if defined(_WIN32)
+    HANDLE process;
+#endif
+} stopped_process;
+
+static void cancel_once_both_stand(void *asked) {
+    stopped_process *stopped = asked;
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    stopped->pid = pid_written("grandchild");
+#if defined(_WIN32)
+    stopped->process = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)stopped->pid);
+    CHECK(stopped->process != NULL);
+#endif
+    stopped->request(stopped->cancel);
+}
+
+static void request_cancel(runtime_processes_cancel *cancel) {
+    CHECK(processes()->request_cancel(NULL, cancel, NULL) == SPISOR_OK);
+}
+
+#if !defined(_WIN32)
+/** Leaves the run without a free descriptor for its first looks at what it stopped. */
+static void request_cancel_without_descriptors(runtime_processes_cancel *cancel) {
+    struct rlimit before;
+    CHECK(getrlimit(RLIMIT_NOFILE, &before) == 0);
+    struct rlimit none = {3, before.rlim_max};
+    CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+    request_cancel(cancel);
+    runtime_pause_milliseconds(200);
+    CHECK(setrlimit(RLIMIT_NOFILE, &before) == 0);
+}
+#endif
+
+static int has_ended(stopped_process *stopped) {
+#if defined(_WIN32)
+    int ended = WaitForSingleObject(stopped->process, 0) == WAIT_OBJECT_0;
+    CloseHandle(stopped->process);
+    return ended;
+#else
+    return !runtime_process_is_alive(stopped->pid);
+#endif
+}
+
+/** A kill only asks for a process's end, and one that holds much memory is a while in ending. */
+static void a_run_answers_once_its_grandchild_has_ended(const char *action, void (*request)(runtime_processes_cancel *)) {
+    start_child_world(action);
+    runtime_processes_run_action_argument argument = action_argument(action);
+    argument.environment = hang_environment(&argument.environment_count);
+    stopped_process stopped = {.cancel = open_cancel(), .request = request};
+    argument.cancel = stopped.cancel;
+    runtime_thread canceller;
+    CHECK(runtime_thread_start(&canceller, cancel_once_both_stand, &stopped));
+    run_answer ran = run(&argument);
+    int ended = has_ended(&stopped);
+    runtime_thread_join(&canceller);
+    if (!ended) {
+        fprintf(stderr, "%s: the run answered before its grandchild had ended\n", action);
+        check_failures++;
+    }
+    check_cancelled(&ran);
+    release_run(&ran);
+    processes()->release_cancel(NULL, stopped.cancel);
+    finish_killed_world();
+}
+
+#if defined(_WIN32)
+static int is_grandchild_noted(const void *unused) {
+    (void)unused;
+    return exists_in(pids, "grandchild");
+}
+
+/** Gives up the privilege that opens every process, which an elevated shell may hand on. */
+static void give_up_debugging(void) {
+    HANDLE token = NULL;
+    TOKEN_PRIVILEGES given = {.PrivilegeCount = 1};
+    CHECK(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token));
+    CHECK(LookupPrivilegeValueW(NULL, L"SeDebugPrivilege", &given.Privileges[0].Luid));
+    CHECK(AdjustTokenPrivileges(token, FALSE, &given, 0, NULL, NULL));
+    CloseHandle(token);
+}
+
+static int may_open_grandchild(void) {
+    char *text = text_in(pids, "grandchild");
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, strtoul(text, NULL, 10));
+    spisor_memory_release(text);
+    if (process != NULL) {
+        CloseHandle(process);
+    }
+    return process != NULL || GetLastError() != ERROR_ACCESS_DENIED;
+}
+
+/** One that lets nobody open it ends with its job all the same, which then is all there is to know of it. */
+static void a_grandchild_nobody_may_open_is_not_said_to_run_on(void) {
+    start_child_world("hang-closed");
+    give_up_debugging();
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument("hang-closed");
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(is_grandchild_noted, NULL, STARTED_MILLISECONDS));
+    CHECK(!may_open_grandchild());
+    request_cancel(background.argument.cancel);
+    runtime_thread_join(&background.thread);
+    check_cancelled(&background.ran);
+    release_run(&background.ran);
+    processes()->release_cancel(NULL, background.argument.cancel);
+    finish_killed_world();
+}
+#endif
+
+#if !defined(__APPLE__)
+#define ENDING_MILLISECONDS 5000.0
+#define MAY_STILL_RUN                                                                             \
+    CANCELLED ". But something it started may still run, since it did not end in five seconds; look for it and end it yourself"
+
+/** @implNote Asks the system itself, for which one nobody has reaped still has its id. */
+static int has_no_process(const void *pid) {
+#if defined(_WIN32)
+    return is_gone(pid);
+#else
+    return kill((pid_t)*(const double *)pid, 0) != 0 && errno == ESRCH;
+#endif
+}
+
+/** A child the system holds is waited for as long as anything else, and leaves nothing behind once it is let go. */
+static void a_child_that_cannot_end_holds_no_run_for_ever(void) {
+    start_child_world("hang-held");
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument("hang-held");
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    double child = pid_written("child");
+    double holder = pid_written("grandchild");
+    double asked = runtime_now_milliseconds();
+    request_cancel(background.argument.cancel);
+    CHECK(wait_until(has_finished, &background, STOPPED_MILLISECONDS));
+    double took = runtime_now_milliseconds() - asked;
+    kill_pid((long)holder);
+    runtime_thread_join(&background.thread);
+    CHECK(took >= ENDING_MILLISECONDS && took < 1.5 * ENDING_MILLISECONDS);
+    check_stopped(&background.ran);
+    check_text(background.ran.answer.failure, MAY_STILL_RUN, "the failure of a run whose child could not end");
+    CHECK(wait_until(has_no_process, &child, STOPPED_MILLISECONDS));
+    release_run(&background.ran);
+    processes()->release_cancel(NULL, background.argument.cancel);
+    finish_killed_world();
+}
+#endif
+
 /** A cancel requested before its run starts stays requested, so the run is stopped as soon as its child starts. */
 static void a_cancel_requested_first_stops_the_run_at_its_start(void) {
     start_child_world("cancelled-first");
@@ -800,6 +977,259 @@ static void a_cancel_requested_first_stops_the_run_at_its_start(void) {
     CHECK(results_left() == 0);
     release_run(&background.ran);
     processes()->release_cancel(NULL, cancel);
+    finish_killed_world();
+}
+
+/** The lock of the settings that places stand in, held from hold_the_places to let_go_of_the_places. */
+typedef struct held_places {
+    spisor_lock *lock;
+    spisor_mutex guard;
+    runtime_thread thread;
+    volatile long is_let_go;
+} held_places;
+
+static void unlock_places(held_places *held) {
+    spisor_mutex_lock(&held->guard);
+    spisor_unlock(held->lock);
+    held->lock = NULL;
+    spisor_mutex_unlock(&held->guard);
+}
+
+static int is_let_go(const void *held) {
+    return ((const held_places *)held)->is_let_go != 0;
+}
+
+static void let_go_in_the_end(void *held) {
+    wait_until(is_let_go, held, HELD_MILLISECONDS);
+    unlock_places(held);
+}
+
+static void hold_the_places(held_places *held) {
+    char *path = runtime_joined(portable, "access/.settings.lock");
+    char *folder = runtime_joined(portable, "access");
+    memset(held, 0, sizeof *held);
+    held->guard = (spisor_mutex)SPISOR_MUTEX_INIT;
+    CHECK(spisor_make_directories(folder) == SPISOR_OK && spisor_lock_file(path, &held->lock) == SPISOR_OK);
+    CHECK(runtime_thread_start(&held->thread, let_go_in_the_end, held));
+    spisor_memory_release(folder);
+    spisor_memory_release(path);
+}
+
+static void let_go_of_the_places(held_places *held) {
+    unlock_places(held);
+    runtime_atomic_increment(&held->is_let_go);
+    runtime_thread_join(&held->thread);
+}
+
+static void a_run_waits_for_the_settings_no_longer_than_it_says(void) {
+    held_places held;
+    start_child_world("setting-held");
+    hold_the_places(&held);
+    double started = runtime_now_milliseconds();
+    CHECK(runs_with("add-place", ADD_NEAR, "the settings folder is locked by another program"));
+    CHECK(runtime_now_milliseconds() - started < GIVEN_UP_MILLISECONDS);
+    let_go_of_the_places(&held);
+    CHECK(!exists_in(scratch, "report.json"));
+    expect_places("null", "the places nobody could write");
+    finish_base();
+}
+
+/** What a killed run may reach still stands for the plugin, so none of its actions runs before that is out. */
+static void nothing_runs_beside_what_a_killed_run_left(void) {
+    held_places held;
+    start_child_world("setting-left-held");
+    write_in(portable, "access/" PLUGIN ".json", "{\"asked\":" LOOKED_AT "}");
+    hold_the_places(&held);
+    CHECK(runs_with("greet", "{}", "the settings folder is locked by another program"));
+    let_go_of_the_places(&held);
+    CHECK(!exists_in(scratch, "report.json"));
+    CHECK(runs_with("greet", "{}", NULL));
+    expect_stored("asked", "[]", "what a killed run left");
+    finish_base();
+}
+
+static background_run background_of(const char *action) {
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument(action);
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    background.argument.input = ADD_NEAR;
+    background.argument.approved_reach = "https://a.test";
+    return background;
+}
+
+static void end_background(background_run *background) {
+    processes()->release_cancel(NULL, background->argument.cancel);
+    release_run(&background->ran);
+}
+
+static void a_cancel_ends_the_wait_for_the_settings(void) {
+    held_places held;
+    start_child_world("setting-cancelled");
+    background_run background = background_of("add-place");
+    hold_the_places(&held);
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    runtime_pause_milliseconds(500);
+    double started = runtime_now_milliseconds();
+    CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
+    runtime_thread_join(&background.thread);
+    CHECK(runtime_now_milliseconds() - started < 3000);
+    let_go_of_the_places(&held);
+    check_cancelled(&background.ran);
+    expect_places("null", "the places of a run that was cancelled first");
+    end_background(&background);
+    finish_base();
+}
+
+/** A right the user gave for one run stays when the settings cannot be written after it, which the run then says. */
+static void a_stopped_run_says_what_it_could_not_take_back(void) {
+    held_places held;
+    start_child_world("setting-kept");
+    background_run background = background_of("hang-place");
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    hold_the_places(&held);
+    CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
+    stop_left_over(&background);
+    let_go_of_the_places(&held);
+    check_stopped(&background.ran);
+    check_text(background.ran.answer.failure,
+               CANCELLED ". But what it added to the setting places stays there, since the settings folder is locked by "
+                         "another program; take it out of that setting yourself",
+               "a stopped run that could not take something back");
+    expect_places("[" NEAR_PLACE "]", "the places nobody could write");
+    end_background(&background);
+    finish_killed_world();
+}
+
+#define STAYS "what it added to the setting asked stays there, since "
+#define TAKE_IT_OUT "take it out of that setting yourself"
+
+/** How often text says what stays, each time with what the user can do. */
+static int times_told(const char *text) {
+    int times = 0;
+    for (const char *at = text; at != NULL && (at = strstr(at, STAYS)) != NULL; at++) {
+        times += strstr(at, TAKE_IT_OUT) != NULL;
+    }
+    return times;
+}
+
+/** Runs spoil-place, whose right for the run cannot be taken back, so that it ends as `ending` says. */
+static run_answer run_that_spoils(const char *ending) {
+    static char input[200];
+    runtime_processes_run_action_argument argument = action_argument("spoil-place");
+    snprintf(input, sizeof input, "{\"name\":\"%s\",\"url\":\"https://a.test\"}", ending);
+    argument.input = input;
+    argument.approved_reach = "https://a.test";
+    char *store = runtime_joined(portable, "access/" PLUGIN ".json");
+    remove(store);
+    spisor_memory_release(store);
+    return run(&argument);
+}
+
+/** The text a caller shows of a run that succeeded: the member of its result, or of its question, named shown. */
+static const char *shown_text(const cJSON *result, const char *shown) {
+    const cJSON *question = cJSON_GetObjectItemCaseSensitive(result, "ask");
+    return shown == NULL ? cJSON_GetStringValue(result) : text_at(question == NULL ? result : question, shown);
+}
+
+static void expect_told_with(const char *ending, const char *shown, const char *before) {
+    run_answer ran = run_that_spoils(ending);
+    cJSON *result = NULL;
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 0 && ran.answer.failure == NULL);
+    CHECK(ran.answer.result != NULL && spisor_json_of_value(ran.answer.result, &result) == SPISOR_OK);
+    const char *text = shown_text(result, shown);
+    if (text == NULL || strncmp(text, before, strlen(before)) != 0 ||
+        strncmp(text + strlen(before), STAYS, strlen(STAYS)) != 0 || times_told(text) != 1) {
+        fprintf(stderr, "a run ending with %s: expected \"%s%s\", got \"%s\"\n", ending, before, STAYS,
+                text == NULL ? "" : text);
+        check_failures++;
+    }
+    cJSON_Delete(result);
+    release_run(&ran);
+}
+
+static void a_run_that_succeeded_says_what_it_could_not_take_back(void) {
+    start_child_world("setting-stays-succeeded");
+    expect_told_with("told", "said", "It answers. But ");
+    expect_told_with("untold", "said", "Done. But ");
+    expect_told_with("line", "said", "Saved. But ");
+    expect_told_with("loose-line", "said", "saved. But ");
+    expect_told_with("blank", "said", "");
+    expect_told_with("nothing", "said", "Done. But ");
+    expect_told_with("list", "said", "Done. But ");
+    expect_told_with("text", NULL, "taken. But ");
+    expect_told_with("question", "say", "Which tags? But ");
+    finish_base();
+}
+
+static void what_a_run_answered_stands_beside_what_it_could_not_take_back(void) {
+    static const char *const ENDINGS[][3] = {{"told", "count", "2"}, {"untold", "count", "2"}, {"list", "answer", "[1,2]"}};
+    start_child_world("setting-stays-beside");
+    for (size_t index = 0; index < 3; index++) {
+        run_answer ran = run_that_spoils(ENDINGS[index][0]);
+        cJSON *result = NULL;
+        CHECK(ran.answer.result != NULL && spisor_json_of_value(ran.answer.result, &result) == SPISOR_OK);
+        char *text = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(result, ENDINGS[index][1]));
+        check_text(text, ENDINGS[index][2], "what the run answered");
+        cJSON_free(text);
+        cJSON_Delete(result);
+        release_run(&ran);
+    }
+    finish_base();
+}
+
+static void a_run_that_failed_says_what_it_could_not_take_back(void) {
+    static const char FAILED_WITH[] = "the place could not be reached. But " STAYS;
+    start_child_world("setting-stays-failed");
+    run_answer ran = run_that_spoils("fail");
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3 && ran.answer.failure != NULL);
+    CHECK(ran.answer.failure != NULL && strncmp(ran.answer.failure, FAILED_WITH, strlen(FAILED_WITH)) == 0);
+    CHECK(times_told(ran.answer.failure) == 1);
+    release_run(&ran);
+    finish_base();
+}
+
+static void a_refused_run_says_what_it_could_not_take_back(void) {
+    start_child_world("setting-stays-refused");
+    run_answer ran = run_that_spoils("garbage");
+    CHECK(ran.status == SPISOR_REFUSED && ran.refusal.detail != NULL && strstr(ran.refusal.detail, STAYS) != NULL);
+    check_text(ran.refusal.fix, TAKE_IT_OUT, "what the user can do");
+    release_run(&ran);
+    finish_base();
+}
+
+/** What a run would only have been given is named by nobody when it never began. */
+static void a_run_that_never_began_leaves_nothing_to_say(void) {
+    held_places held;
+    start_child_world("setting-stays-unbegun");
+    hold_the_places(&held);
+    run_answer ran = run_that_spoils("told");
+    let_go_of_the_places(&held);
+    CHECK(ran.status == SPISOR_REFUSED && strstr(ran.refusal.detail, "locked by another program") != NULL);
+    CHECK(strstr(ran.refusal.detail, STAYS) == NULL);
+    CHECK(!exists_in(scratch, "report.json"));
+    release_run(&ran);
+    finish_base();
+}
+
+/** So a stop that is there from the start still leaves the undoing its own time. */
+static void a_cancel_does_not_end_the_wait_that_takes_back(void) {
+    held_places held;
+    start_child_world("setting-undone-late");
+    background_run background = background_of("hang-place");
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    hold_the_places(&held);
+    CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
+    runtime_pause_milliseconds(1000);
+    CHECK(!has_finished(&background));
+    let_go_of_the_places(&held);
+    stop_left_over(&background);
+    check_cancelled(&background.ran);
+    expect_places("[]", "the places after a late undoing");
+    end_background(&background);
     finish_killed_world();
 }
 
@@ -1090,7 +1520,28 @@ int main(int count, char **arguments) {
     places_the_environment_does_not_resolve_to_are_refused();
     an_argument_out_of_shape_is_malformed();
     a_cancel_stops_a_hung_action_and_its_child();
+    a_run_answers_once_its_grandchild_has_ended("hang-large", request_cancel);
+    a_run_answers_once_its_grandchild_has_ended("hang-threads", request_cancel);
+#if !defined(_WIN32)
+    a_run_answers_once_its_grandchild_has_ended("hang-large", request_cancel_without_descriptors);
+#endif
+#if defined(_WIN32)
+    a_grandchild_nobody_may_open_is_not_said_to_run_on();
+#endif
+#if !defined(__APPLE__)
+    a_child_that_cannot_end_holds_no_run_for_ever();
+#endif
     a_cancel_requested_first_stops_the_run_at_its_start();
+    a_run_waits_for_the_settings_no_longer_than_it_says();
+    nothing_runs_beside_what_a_killed_run_left();
+    a_cancel_ends_the_wait_for_the_settings();
+    a_stopped_run_says_what_it_could_not_take_back();
+    a_run_that_succeeded_says_what_it_could_not_take_back();
+    what_a_run_answered_stands_beside_what_it_could_not_take_back();
+    a_run_that_failed_says_what_it_could_not_take_back();
+    a_refused_run_says_what_it_could_not_take_back();
+    a_run_that_never_began_leaves_nothing_to_say();
+    a_cancel_does_not_end_the_wait_that_takes_back();
     a_cancel_never_requested_changes_nothing();
     a_cancel_after_the_child_exited_keeps_its_result();
     a_descendant_may_leave_the_cancels_group_on_every_os();

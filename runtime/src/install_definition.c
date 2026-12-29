@@ -1235,8 +1235,8 @@ static spisor_status ecosystem_call(const runtime_install_ecosystem_argument *ar
 }
 
 /** Serves ecosystem, its answer filled before the running versions are recorded, the install's last write. */
-static spisor_status serve_ecosystem(cJSON *call, const char *platform, ecosystem_filling *filling,
-                                     spisor_refusal *refusal) {
+static spisor_status serve_ecosystem(cJSON *call, const char *platform, int are_sources_recorded,
+                                     ecosystem_filling *filling, spisor_refusal *refusal) {
     cJSON *operation_refusal = NULL;
     runtime_install_ecosystem_request request = {cJSON_GetObjectItemCaseSensitive(call, "sources"),
                                                  cJSON_GetObjectItemCaseSensitive(call, "places"),
@@ -1246,7 +1246,8 @@ static spisor_status serve_ecosystem(cJSON *call, const char *platform, ecosyste
                                                  cJSON_GetObjectItemCaseSensitive(call, "requested"),
                                                  platform,
                                                  cJSON_GetObjectItemCaseSensitive(call, "approvedCommands"),
-                                                 cJSON_GetObjectItemCaseSensitive(call, "hosts")};
+                                                 cJSON_GetObjectItemCaseSensitive(call, "hosts"),
+                                                 are_sources_recorded};
     cJSON *answered = runtime_install_ecosystem(&request, fill_ecosystem, filling, &operation_refusal);
     spisor_status status = SPISOR_OK;
     cJSON_Delete(call);
@@ -1264,7 +1265,7 @@ static spisor_status serve_ecosystem(cJSON *call, const char *platform, ecosyste
 }
 
 spisor_status runtime_install_ecosystem_with_hosts(const runtime_install_ecosystem_argument *argument,
-                                                   runtime_install_host_choice *hosts,
+                                                   runtime_install_host_choice *hosts, int are_sources_recorded,
                                                    runtime_install_ecosystem_answer *answer, spisor_refusal *refusal) {
     ecosystem_filling filling = {answer, hosts};
     static const char *const names[3] = {"portable", "state", "cache"};
@@ -1295,14 +1296,16 @@ spisor_status runtime_install_ecosystem_with_hosts(const runtime_install_ecosyst
         cJSON_Delete(call);
         status = SPISOR_OUT_OF_MEMORY;
     }
-    return status != SPISOR_OK ? status : serve_ecosystem(call, argument->platform, &filling, refusal);
+    return status != SPISOR_OK
+               ? status
+               : serve_ecosystem(call, argument->platform, are_sources_recorded, &filling, refusal);
 }
 
 static spisor_status ecosystem(void *context, const runtime_install_ecosystem_argument *argument,
                                runtime_install_ecosystem_answer *answer, spisor_refusal *refusal) {
     runtime_install_host_choice hosts = {NULL, 0, NULL, 0};
     (void)context;
-    return runtime_install_ecosystem_with_hosts(argument, &hosts, answer, refusal);
+    return runtime_install_ecosystem_with_hosts(argument, &hosts, 0, answer, refusal);
 }
 
 static spisor_status fill_plugins(const cJSON *report, void *filled) {
@@ -1397,7 +1400,7 @@ static spisor_status plugins(void *context, const runtime_install_plugins_argume
     }
     runtime_install_plugins_request request = {member_of(call, "places"), member_of(call, "environment"),
                                                argument->host == NULL ? RUNTIME_ECOSYSTEM_HOST_ID : argument->host,
-                                               member_of(call, "plugins")};
+                                               member_of(call, "plugins"), NULL, NULL};
     cJSON *answered = runtime_install_plugins(&request, &operation_refusal);
     return serve_over(call, answered, &operation_refusal, fill_plugins, answer, PLUGINS_ANSWER_SHAPE, refusal);
 }

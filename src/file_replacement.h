@@ -11,6 +11,12 @@
 #define SPISOR_REPLACEMENT_SUFFIX_PATTERN L".????????????????.tmp"
 #define SPISOR_REPLACEMENT_SUFFIX_LENGTH (sizeof SPISOR_REPLACEMENT_SUFFIX_PATTERN / sizeof(wchar_t) - 1)
 
+/**
+ * The file a write to path lands in, freed: path itself, or the final target of a link; NULL when there is none, or with
+ * *out_of_memory set to 1 when memory ran out asking.
+ */
+char *spisor_write_target_of(const char *path, int *out_of_memory);
+
 /** A free temporary name beside path, freed; NULL when memory ran out for it. */
 char *spisor_temporary_path_for(const char *path);
 

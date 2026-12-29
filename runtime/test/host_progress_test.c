@@ -1,3 +1,8 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#include <signal.h>
+#endif
+
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE
 #elif !defined(_WIN32)
@@ -9,17 +14,29 @@
 #include "directory_listing.h"
 #include "held_port.h"
 
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#endif
+
+#include "atomic.h"
 #include "json_of.h"
 #include "host_fixture.h"
 #include "standard_input.h"
+#include "stop_signals.h"
 #include "config.h"
 #include "front_door_models.h"
 #include "host_run_hooks.h"
 #include "loopback_port.h"
+#include "scope_host.h"
 #include "session_entry.h"
 #include "session_list.h"
 #include "session_windows.h"
 #include "session_teller.h"
+#include "thread.h"
 
 #include "child_process.h"
 #include "links.h"
@@ -38,6 +55,9 @@
 #define TURN 5000LL
 #define CHECK_INTERVAL 3600000LL
 #define FAILURES_BEFORE_EXIT 6
+/** What a run that ends is given to leave where a test waits for it. */
+#define LEAVING 1000.0
+#define ENDED_ALLOWANCE 10000
 
 static const char *const serve_arguments[2] = {LAYER_LANGUAGE, LOADER};
 static const char *const in_process_arguments[3] = {LAYER_LANGUAGE, LOADER, "in-process"};
@@ -203,11 +223,11 @@ static void a_serve_run_started_publishes_that_it_is_ready(void) {
 }
 
 #define PROXY_STANDARD                                                                                           \
-    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"ANTHROPIC_BASE_URL\", "        \
+    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"CALENDULA_BASE_URL\", "        \
     "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
-    "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 34567, "                                     \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 0, "                                         \
     "\"placeholderAuthorization\": \"Bearer sk-ant-loader-proxy\"}}}, "                                       \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:proxy.placeholderAuthorization\"}, "             \
     "\"access\": [{\"kind\": \"network\", \"target\": \"example.com\", \"mode\": \"connect\"}, "                \
@@ -282,7 +302,7 @@ static void expect_front_door_environment(const char *manifest, const char *labe
     started_run run = serving_front_door(label, manifest);
     cJSON *record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                ported("{\"CALENDULA_BASE_URL\": \"http://127.0.0.1:43123\", "
                        "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 label);
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
@@ -345,7 +365,7 @@ static void a_front_door_whose_port_is_taken_gets_a_free_one(void) {
     started_run run = serving_front_door_set("front-door-port-taken", LISTENING_MANIFEST, settings);
     cJSON *record = ready_record();
     const char *base_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
-        cJSON_GetObjectItemCaseSensitive(record, "environment"), "ANTHROPIC_BASE_URL"));
+        cJSON_GetObjectItemCaseSensitive(record, "environment"), "CALENDULA_BASE_URL"));
     const char *told = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(record, "warnings"), 0));
     snprintf(address, sizeof address, "http://127.0.0.1:%d", port);
     CHECK(base_url != NULL && strcmp(base_url, address) != 0);
@@ -356,6 +376,34 @@ static void a_front_door_whose_port_is_taken_gets_a_free_one(void) {
     stop_expecting(0, "a front door whose port is taken");
     finish_base();
     release_port(listener);
+}
+
+static void let_the_port_go_soon(void *listener) {
+    runtime_pause_milliseconds(500);
+    release_port(*(held_port *)listener);
+}
+
+/** A front door before it that was ended lets its port go only once its process is gone. */
+static void a_front_door_waits_for_a_port_that_is_being_let_go(void) {
+    char settings[64];
+    char address[64];
+    held_port listener;
+    runtime_thread letting_go;
+    int port = taken_port(&listener);
+    snprintf(settings, sizeof settings, "{\"proxy\": {\"port\": %d}}", port);
+    CHECK(runtime_thread_start(&letting_go, let_the_port_go_soon, &listener));
+    started_run run = serving_front_door_set("front-door-port-let-go", LISTENING_MANIFEST, settings);
+    runtime_thread_join(&letting_go);
+    cJSON *record = ready_record();
+    const char *base_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(record, "environment"), "CALENDULA_BASE_URL"));
+    snprintf(address, sizeof address, "http://127.0.0.1:%d", port);
+    check_text(base_url, address, "the address of a front door whose port was being let go");
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "warnings") == NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, "a front door whose port was being let go");
+    finish_base();
 }
 
 /**
@@ -484,7 +532,7 @@ static void a_front_door_hands_the_standard_its_start_read(void) {
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                ported("{\"CALENDULA_BASE_URL\": \"http://127.0.0.1:43123\", "
                        "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 "the standard the start read");
     cJSON_Delete(record);
@@ -527,7 +575,7 @@ static void a_front_door_port_is_never_one_its_plugin_wrote(void) {
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                ported("{\"CALENDULA_BASE_URL\": \"http://127.0.0.1:43123\", "
                        "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 "a port the home sets over the portable one");
     cJSON_Delete(record);
@@ -555,7 +603,7 @@ static void expect_placeholder_handed(const char *settings, const char *standard
 static void a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed(void) {
     expect_placeholder_handed("{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer sk-ant-changed\"}}",
                               PROXY_STANDARD,
-                              "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                              "{\"CALENDULA_BASE_URL\": \"http://127.0.0.1:43123\", "
                               "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-changed\"}",
                               "a placeholder the user changed");
     expect_placeholder_handed(PORT_SETTING,
@@ -1390,10 +1438,12 @@ static void an_action_runs_on_when_another_plugin_was_not_activated(void) {
     finish_base();
 }
 
-/** The loader's one log file of the day NOW falls on, or NULL when there is none. */
-static char *loader_log_of_now(void) {
+/** The loader's one log file of day, or NULL when there is none. */
+static char *loader_log_of(const char *day) {
+    char name[64];
+    snprintf(name, sizeof name, "logs/%s", day);
     spisor_directory_listing listing = {NULL, 0};
-    char *directory = runtime_joined(application_home, "logs/2023-11-14");
+    char *directory = runtime_joined(application_home, name);
     char *path = NULL;
     char *text = NULL;
     size_t length = 0;
@@ -1406,6 +1456,11 @@ static char *loader_log_of_now(void) {
     spisor_memory_release(directory);
     spisor_free_directory_listing(&listing);
     return text;
+}
+
+/** loader_log_of the day NOW falls on. */
+static char *loader_log_of_now(void) {
+    return loader_log_of("2023-11-14");
 }
 
 static void a_tick_acts_on_each_timer_when_it_is_due(void) {
@@ -1923,11 +1978,435 @@ static void a_record_naming_a_live_pid_with_a_stale_stamp_lets_a_serve_run_keep_
     release_child(&unrelated);
 }
 
+static volatile long ended_runs;
+
+static void note_ended_run(void) {
+    runtime_atomic_increment(&ended_runs);
+}
+
+/** A SERVE run told its plugin was activated, one that ends given LEAVING milliseconds to leave. */
+static started_run serving_briefly(const char *label) {
+    ended_runs = 0;
+    runtime_host_run_leaves_within(LEAVING, note_ended_run);
+    return serving(label);
+}
+
+static int is_ended_within(double milliseconds) {
+    double since = runtime_now_milliseconds();
+    while (ended_runs == 0 && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(5);
+    }
+    return ended_runs == 1;
+}
+
+/** The loader's one log file of today, or NULL when there is none. */
+static char *loader_log_of_today(void) {
+    char today[RUNTIME_CATALOG_TIME_SIZE];
+    CHECK(runtime_catalog_format_time(runtime_now_milliseconds(), today));
+    today[strlen("2023-11-14")] = 0;
+    return loader_log_of(today);
+}
+
+static void a_run_that_does_not_get_done_leaving_is_ended_without_a_trace(void) {
+    const weivel_standard_scopes *scopes = runtime_standard_scope_definition_of();
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    started_run run = serving_briefly("hangs-leaving");
+    cJSON *ready = ready_record();
+    CHECK(ready != NULL && run_record_count() == 1);
+    cJSON_Delete(ready);
+    CHECK(scopes->open(scopes->context, run.plan.plugins[0].manifest, &scope, NULL) == WEIVEL_STATUS_OK);
+    record_the_host(current_process_id(), NOW, "[]");
+    expect_tick_refused(NOW, "no holder of " LOADER " is alive", "a tick no holder keeps");
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    ready = ready_record();
+    CHECK(ready == NULL && run_record_count() == 0);
+    cJSON_Delete(ready);
+    char *log = loader_log_of_today();
+    CHECK(log != NULL && strstr(log, "[WARN] " LOADER " did not end within 10 seconds, so its process is ended: "
+                                    "a has not left") != NULL);
+    spisor_memory_release(log);
+    scopes->release_scope(scopes->context, &scope);
+    release_run(&run);
+    stop_expecting(0, "a serve run whose plugin hung as it left");
+    finish_base();
+}
+
+static volatile long is_log_held;
+
+static void hold_the_log(void) {
+    while (is_log_held) {
+        runtime_pause_milliseconds(5);
+    }
+}
+
+static void a_log_that_blocks_keeps_no_run_that_does_not_get_done_leaving(void) {
+    started_run run = serving_briefly("hangs-leaving-unlogged");
+    is_log_held = 1;
+    runtime_host_run_holds_last_line(hold_the_log);
+    record_the_host(current_process_id(), NOW, "[]");
+    expect_tick_refused(NOW, "no holder of " LOADER " is alive", "a tick no holder keeps");
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    is_log_held = 0;
+    release_run(&run);
+    stop_expecting(0, "a serve run whose log blocked");
+    runtime_host_run_holds_last_line(NULL);
+    finish_base();
+}
+
+/** As its stop hangs after the scopes ended, which is where the log's session is told. */
+static void a_run_that_hangs_once_its_scopes_ended_is_logged_too(void) {
+    started_run run = serving_briefly("hangs-stopping");
+    record_the_host(current_process_id(), NOW, "[]");
+    expect_tick_refused(NOW, "no holder of " LOADER " is alive", "a tick no holder keeps");
+    runtime_scopes_end();
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    char *log = loader_log_of_today();
+    CHECK(log != NULL && strstr(log, "so its process is ended: its plugins left, but it did not") != NULL);
+    spisor_memory_release(log);
+    release_run(&run);
+    stop_expecting(0, "a serve run that hung as it stopped");
+    finish_base();
+}
+
+static void a_run_that_left_in_time_is_not_ended(void) {
+    started_run run = serving_briefly("leaves-in-time");
+    record_the_host(current_process_id(), NOW, "[]");
+    expect_tick_refused(NOW, "no holder of " LOADER " is alive", "a tick no holder keeps");
+    release_run(&run);
+    stop_expecting(0, "a serve run that left in time");
+    CHECK(!is_ended_within(2 * LEAVING));
+    finish_base();
+}
+
+/** Its last holder let go and another joined before the run looked, so it never began to leave. */
+static void a_run_a_new_holder_takes_back_goes_on(void) {
+    started_run run = serving_briefly("taken-back");
+    expect_tick(NOW, NOW + TURN, "a held turn");
+    record_the_host(current_process_id(), NOW, "[]");
+    hold_the_loader();
+    expect_tick(NOW + TURN, NOW + 2 * TURN, "a turn after another holder joined");
+    CHECK(!is_ended_within(2 * LEAVING));
+    expect_tick(NOW + 2 * TURN, NOW + 3 * TURN, "the turn after that");
+    release_run(&run);
+    stop_expecting(0, "a serve run taken back");
+    finish_base();
+}
+
+#if defined(_WIN32)
+/** @implNote A control event would reach every program on the console, so the test counts one itself. */
+static void ask_the_program_to_stop(void) {
+    runtime_host_run_hears_stop();
+}
+#else
+static void hear_nothing(int number) {
+    (void)number;
+}
+
+static void ask_the_program_to_stop(void) {
+    CHECK(raise(SIGTERM) == 0);
+}
+#endif
+
+/** The program hears the terminate signals, as each does before it starts a run. */
+static started_run serving_a_program_that_can_be_asked(const char *label) {
+#if !defined(_WIN32)
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+#endif
+    return serving_briefly(label);
+}
+
+/** The run is told of the request only by its stop, which a plugin that hangs keeps away. */
+static void a_run_asked_to_stop_that_does_not_get_done_leaving_is_ended_without_a_trace(void) {
+    started_run run = serving_a_program_that_can_be_asked("hangs-asked");
+    ask_the_program_to_stop();
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    cJSON *ready = ready_record();
+    CHECK(ready == NULL && run_record_count() == 0);
+    cJSON_Delete(ready);
+    char *log = loader_log_of_today();
+    CHECK(log != NULL && strstr(log, "[WARN] " LOADER " did not end within 10 seconds, so its process is ended: ") != NULL);
+    spisor_memory_release(log);
+    release_run(&run);
+    stop_expecting(0, "a serve run asked to stop whose plugin hung");
+    finish_base();
+}
+
+/** The request comes before there is a run, whose plugin then hangs. */
+static void a_run_asked_to_stop_while_it_starts_is_ended_too(void) {
+    runtime_host_run_starts_with(ask_the_program_to_stop);
+    started_run run = serving_a_program_that_can_be_asked("asked-starting");
+    runtime_host_run_starts_with(NULL);
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    char *log = loader_log_of_today();
+    CHECK(log != NULL && strstr(log, " did not end within 10 seconds, so its process is ended: ") != NULL);
+    spisor_memory_release(log);
+    release_run(&run);
+    stop_expecting(0, "a serve run asked to stop while it started");
+    finish_base();
+}
+
+static void a_run_asked_to_stop_that_left_in_time_is_not_ended(void) {
+    started_run run = serving_a_program_that_can_be_asked("asked-in-time");
+    ask_the_program_to_stop();
+    release_run(&run);
+    stop_expecting(0, "a serve run asked to stop that left in time");
+    CHECK(!is_ended_within(2 * LEAVING));
+    finish_base();
+}
+
+#if !defined(_WIN32)
+static int hears(void (*handler)(int number)) {
+    struct sigaction now;
+    return sigaction(SIGTERM, NULL, &now) == 0 && now.sa_handler == handler;
+}
+
+static volatile long woken;
+
+static void await_one(void *unused) {
+    (void)unused;
+    runtime_await_stop_signal();
+    runtime_atomic_increment(&woken);
+}
+
+/** As a program does that closes every file it did not open itself, but for its three streams. */
+static void close_every_pipe(int closes_what_writes) {
+    struct stat found;
+    for (int file = 3; file < 256; file++) {
+        int is_pipe = fstat(file, &found) == 0 && S_ISFIFO(found.st_mode);
+        if (is_pipe && (closes_what_writes || (fcntl(file, F_GETFL) & O_ACCMODE) == O_RDONLY)) {
+            close(file);
+        }
+    }
+}
+
+/** A write to a pipe nobody reads would end this process. */
+static void a_signal_that_finds_half_a_pipe_ends_no_program(void) {
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    CHECK(runtime_hear_stop_signals());
+    close_every_pipe(0);
+    CHECK(raise(SIGTERM) == 0);
+    runtime_await_stop_signal();
+    CHECK(runtime_stop_signals() == 1);
+    runtime_forget_stop_signals();
+}
+
+/** The end of the only pipe there is that is opened for access. */
+static int end_of_the_pipe(int access) {
+    struct stat found;
+    for (int file = 3; file < 256; file++) {
+        if (fstat(file, &found) == 0 && S_ISFIFO(found.st_mode) && (fcntl(file, F_GETFL) & O_ACCMODE) == access) {
+            return file;
+        }
+    }
+    return -1;
+}
+
+/** The copies wake the wait for the old pipe once another one, which holds a byte, has its place. */
+static void a_wait_reads_nothing_of_a_file_that_took_the_place_of_the_pipe(void) {
+    runtime_thread waits;
+    int other[2];
+    char kept = 0;
+    close_every_pipe(1);
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    CHECK(runtime_hear_stop_signals());
+    int place = end_of_the_pipe(O_RDONLY);
+    int wakes = end_of_the_pipe(O_WRONLY);
+    int reads = dup(place);
+    CHECK(place >= 0 && wakes >= 0 && reads >= 0);
+    CHECK(pipe(other) == 0 && write(other[1], "k", 1) == 1);
+    CHECK(runtime_thread_start(&waits, await_one, NULL));
+    runtime_pause_milliseconds(200);
+    CHECK(dup2(other[0], place) == place && write(wakes, "", 1) == 1);
+    runtime_thread_join(&waits);
+    CHECK(fcntl(other[0], F_SETFL, O_NONBLOCK) == 0 && read(other[0], &kept, 1) == 1 && kept == 'k');
+    runtime_forget_stop_signals();
+    close_every_pipe(1);
+}
+
+static void hear_and_stay(int number) {
+    CHECK(signal(number, hear_and_stay) != SIG_ERR);
+}
+
+/** Whether the program sets it again before the next run or it sets itself again. */
+static void a_handler_for_one_signal_is_heard_in_the_next_run_too(void (*handler)(int number)) {
+    struct sigaction once;
+    memset(&once, 0, sizeof once);
+    once.sa_handler = handler;
+    once.sa_flags = (int)SA_RESETHAND;
+    for (int run = 0; run < 2; run++) {
+        CHECK(sigaction(SIGTERM, &once, NULL) == 0);
+        CHECK(runtime_hear_stop_signals());
+        CHECK(raise(SIGTERM) == 0);
+        CHECK(runtime_stop_signals() == 1);
+        runtime_forget_stop_signals();
+    }
+}
+
+/** The child holds the pipe's ends on, so closing them here ends no wait for it. */
+static void a_wait_ends_though_a_child_keeps_the_pipe(void) {
+    runtime_thread waits;
+    int status = 0;
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    CHECK(runtime_hear_stop_signals());
+    runtime_end_stop_signal_wait();
+    runtime_await_stop_signal();
+    woken = 0;
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(60);
+        for (;;) {
+            pause();
+        }
+    }
+    CHECK(child > 0 && runtime_thread_start(&waits, await_one, NULL));
+    runtime_pause_milliseconds(100);
+    close_every_pipe(1);
+    for (int waited = 0; woken == 0 && waited < ENDED_ALLOWANCE; waited += 10) {
+        runtime_pause_milliseconds(10);
+    }
+    CHECK(woken == 1);
+    CHECK(kill(child, SIGKILL) == 0 && waitpid(child, &status, 0) == child);
+    runtime_thread_join(&waits);
+    runtime_forget_stop_signals();
+}
+
+/** Its numbers then name other files, to which no signal is written. */
+static void a_run_whose_program_closes_its_files_hears_the_request_all_the_same(void) {
+    enum { FILES = 4 };
+    int files[FILES];
+    struct stat written;
+    started_run run = serving_a_program_that_can_be_asked("closes-files");
+    char path[sizeof portable + sizeof "/reused.txt"];
+    snprintf(path, sizeof path, "%s/reused.txt", portable);
+    close_every_pipe(1);
+    for (int index = 0; index < FILES; index++) {
+        files[index] = open(path, O_RDWR | O_CREAT | O_APPEND, 0600);
+        CHECK(files[index] >= 0);
+    }
+    clock_t used = clock();
+    runtime_pause_milliseconds(LEAVING);
+    CHECK((double)(clock() - used) * 1000.0 / CLOCKS_PER_SEC < LEAVING / 2);
+    ask_the_program_to_stop();
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    CHECK(fstat(files[0], &written) == 0 && written.st_size == 0);
+    for (int index = 0; index < FILES; index++) {
+        close(files[index]);
+    }
+    release_run(&run);
+    stop_expecting(0, "a serve run whose program closed its files");
+    finish_base();
+}
+
+/** The child runs on without exec, so it has what the parent waits with. A wait nothing ends lasts a second. */
+static void a_child_that_hears_for_itself_wakes_no_one_else(void) {
+    int status = 0;
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    CHECK(runtime_hear_stop_signals());
+    runtime_end_stop_signal_wait();
+    runtime_await_stop_signal();
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(60);
+        CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+        int is_heard = runtime_hear_stop_signals() && raise(SIGTERM) == 0;
+        runtime_await_stop_signal();
+        runtime_end_stop_signal_wait();
+        _exit(is_heard && runtime_stop_signals() == 1 ? 0 : 1);
+    }
+    CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    double since = runtime_clock_milliseconds();
+    runtime_await_stop_signal();
+    CHECK(runtime_clock_milliseconds() - since > 500.0);
+    CHECK(runtime_stop_signals() == 0);
+    runtime_forget_stop_signals();
+}
+
+static void a_start_that_is_refused_hands_the_signal_back(void) {
+    CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
+    start_held_host_world("refused-hands-back");
+    write_loader_standard("{\"plugins\": [\"z\"]}");
+    started_run run = start_with(serve_arguments, 2);
+    CHECK(run.status == WEIVEL_STATUS_REFUSED);
+    CHECK(hears(hear_nothing));
+    release_run(&run);
+    finish_base();
+}
+
+/** @implNote The flag of the handler with three arguments may stand beside SIG_IGN, which is no address to call. */
+static void a_signal_the_program_ignores_stays_ignored(void) {
+    struct sigaction ignored;
+    memset(&ignored, 0, sizeof ignored);
+    ignored.sa_handler = SIG_IGN;
+    ignored.sa_flags = SA_SIGINFO;
+    CHECK(sigaction(SIGTERM, &ignored, NULL) == 0);
+    started_run run = serving_briefly("ignores");
+    CHECK(raise(SIGTERM) == 0);
+    CHECK(!is_ended_within(2 * LEAVING));
+    release_run(&run);
+    stop_expecting(0, "a serve run whose program ignores the signal");
+    CHECK(hears(SIG_IGN));
+    finish_base();
+}
+
+static volatile sig_atomic_t taken_signals;
+
+static void take_signal(int number) {
+    (void)number;
+    taken_signals++;
+}
+
+/** While the program's own thread holds a signal back it waits for that thread, as no thread of the run takes it. */
+static void a_run_takes_no_signal_of_the_programs(void) {
+    sigset_t held;
+    sigset_t before;
+    sigset_t waiting;
+    taken_signals = 0;
+    CHECK(signal(SIGUSR1, take_signal) != SIG_ERR);
+    started_run run = serving_briefly("beside-signals");
+    sigemptyset(&held);
+    sigaddset(&held, SIGUSR1);
+    CHECK(pthread_sigmask(SIG_BLOCK, &held, &before) == 0);
+    CHECK(kill(getpid(), SIGUSR1) == 0);
+    runtime_pause_milliseconds(200);
+    CHECK(taken_signals == 0);
+    CHECK(sigpending(&waiting) == 0 && sigismember(&waiting, SIGUSR1) == 1);
+    CHECK(pthread_sigmask(SIG_SETMASK, &before, NULL) == 0);
+    CHECK(taken_signals == 1);
+    release_run(&run);
+    stop_expecting(0, "a serve run beside a program that waits for signals");
+    finish_base();
+}
+
+static void a_run_that_left_hands_the_signal_back(void) {
+    started_run run = serving_a_program_that_can_be_asked("hands-back");
+    release_run(&run);
+    stop_expecting(0, "a serve run that left");
+    CHECK(hears(hear_nothing));
+    finish_base();
+}
+#endif
+
+/** Its end would be the application's, whatever its plugins do. */
+static void a_run_inside_an_application_never_ends_it(void) {
+    ended_runs = 0;
+    runtime_host_run_leaves_within(LEAVING, note_ended_run);
+    start_host_world("inside-leaving");
+    started_run run = start_one(in_process_arguments, 3);
+    weivel_standard_host_outcome outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_REFUSED);
+    CHECK(!is_ended_within(2 * LEAVING));
+    release_run(&run);
+    stop_expecting(1, "a failed in-process run");
+    finish_base();
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     a_serve_run_started_publishes_that_it_is_ready();
     a_front_door_serve_run_publishes_its_applications_variables();
     a_front_door_whose_port_is_taken_gets_a_free_one();
+    a_front_door_waits_for_a_port_that_is_being_let_go();
     a_front_door_with_no_port_to_hand_publishes_a_refusal();
     a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member();
     a_serve_start_whose_required_front_door_is_not_installed_is_refused();
@@ -1995,5 +2474,27 @@ int main(void) {
     a_serve_run_no_holder_keeps_ends_with_exit_code_zero();
     failed_prunes_end_the_run_only_once_enough_fail_in_a_row();
     a_now_no_check_can_carry_fails_the_run();
+    a_run_that_does_not_get_done_leaving_is_ended_without_a_trace();
+    a_log_that_blocks_keeps_no_run_that_does_not_get_done_leaving();
+    a_run_that_hangs_once_its_scopes_ended_is_logged_too();
+    a_run_that_left_in_time_is_not_ended();
+    a_run_asked_to_stop_that_does_not_get_done_leaving_is_ended_without_a_trace();
+    a_run_asked_to_stop_while_it_starts_is_ended_too();
+    a_run_asked_to_stop_that_left_in_time_is_not_ended();
+#if !defined(_WIN32)
+    a_run_that_left_hands_the_signal_back();
+    a_wait_ends_though_a_child_keeps_the_pipe();
+    a_wait_reads_nothing_of_a_file_that_took_the_place_of_the_pipe();
+    a_run_whose_program_closes_its_files_hears_the_request_all_the_same();
+    a_handler_for_one_signal_is_heard_in_the_next_run_too(hear_nothing);
+    a_handler_for_one_signal_is_heard_in_the_next_run_too(hear_and_stay);
+    a_child_that_hears_for_itself_wakes_no_one_else();
+    a_run_takes_no_signal_of_the_programs();
+    a_start_that_is_refused_hands_the_signal_back();
+    a_signal_the_program_ignores_stays_ignored();
+    a_signal_that_finds_half_a_pipe_ends_no_program();
+#endif
+    a_run_a_new_holder_takes_back_goes_on();
+    a_run_inside_an_application_never_ends_it();
     return summary_with_links("host_progress_test");
 }
