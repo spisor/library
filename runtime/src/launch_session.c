@@ -11,10 +11,6 @@
 #include "session_hanging.h"
 #include "session_repair.h"
 
-#if !defined(_WIN32)
-#include <signal.h>
-#endif
-
 #define HOLD_FIX "nothing is needed now; the application runs, and holding its layers is tried again"
 
 #define KEPT_HOLD_FIX "end the program that held it, since the layer runs for as long as that does"
