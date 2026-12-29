@@ -2,7 +2,7 @@
 # libraries and registers itself. A program links spisor_program and one allocator, in any order, and includes
 # "program/<name>.h", "cli/<name>.h" and "runtime/<name>.h". naula comes last of what the frame hands on, since a linker
 # that reads each archive once has to have met every use of it.
-set(program_sources action.c answer.c cache_files.c environment.c layer_json.c open_libraries.c own_place.c own_run.c page_table.c pages.c program.c register.c running_process.c said_lines.c
+set(program_sources action.c answer.c asker.c cache_files.c environment.c layer_json.c open_libraries.c own_place.c own_run.c page_table.c pages.c program.c register.c running_process.c said_lines.c
     secret_answers.c service_refusal.c take_back.c)
 # An archive hands a program the objects it needs and no other, so naming a whole group of them costs it nothing.
 set(program_runtime_objects)

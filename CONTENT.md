@@ -1764,6 +1764,10 @@ name, is linked from its every object without `runtime`, so what needs more does
 - **Stops** (`cli/stops.h`): Ctrl+C, a closed terminal and a request to end are taken as a question a program asks when it
   is ready to end, so it can put away what it opened first.
 
+On quiet runs stands the asker of a page (`program/asker.h`), which needs `runtime`'s threads: a command of an application
+is asked while the page stands, its answer comes with its time, the one before is kept as what it is, and a page that is
+left ends the question but never a change.
+
 Below both is one silent run, `src/quiet_process.h`, which `runtime` uses for `tar`, a runtime's `--version`, an action's
 layer and a native host's `register`.
 

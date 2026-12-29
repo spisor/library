@@ -17,7 +17,7 @@ quill_loader(quill_loader_stopped spisor_program_test_hooks)
 quill_loader(quill_loader_drawn spisor_program)
 target_sources(quill_loader_drawn PRIVATE $<TARGET_OBJECTS:cli_terminal_attached_test_hook>)
 
-foreach(name environment_test answer_test running_process_test said_lines_test page_table_test service_refusal_test
+foreach(name environment_test answer_test asker_test running_process_test said_lines_test page_table_test service_refusal_test
         shown_pages_test)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE spisor_program spisor_allocator_counting)
@@ -31,6 +31,8 @@ foreach(name environment_test answer_test running_process_test said_lines_test p
 endforeach()
 
 target_sources(shown_pages_test PRIVATE $<TARGET_OBJECTS:cli_terminal_attached_test_hook>)
+target_compile_definitions(asker_test PRIVATE GRAFT_PATH="$<TARGET_FILE:graft>")
+add_dependencies(asker_test graft)
 
 # In parts, since every case installs a whole world: under the sanitizers one install takes 20 seconds.
 spisor_add_host_proof(NAME program_test TEST_NAME program_test_1 SOURCES program_test.c ARGUMENTS 1/8)
