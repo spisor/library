@@ -3,7 +3,7 @@
 
 /**
  * @file
- * runtime's `processes` service: the background hosts kept alive while a holder process lives, recorded under
+ * runtime's `processes.2` service: the background hosts kept alive while a holder process lives, recorded under
  * state/processes/, the readiness a session host publishes there, and the run records under state/bundles/runs/ that
  * name what every live start runs, and the child that runs one declared action. A size-prefixed struct is read only up
  * to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for the call; what an answer or a refusal
@@ -254,7 +254,7 @@ typedef struct runtime_processes_run_action_answer {
  * record of a live process and never starts a second host. The answer arguments are required and the refusal may be
  * NULL for none. First shape ends at `release_refusal`.
  *
- * @revision 2
+ * @revision 1
  */
 typedef struct runtime_processes_definition {
     uint32_t size;

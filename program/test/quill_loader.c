@@ -189,7 +189,7 @@ static int answer_install(spisor_program *program) {
 
 static int stay_open(spisor_program *program) {
     cJSON *refusal = NULL;
-    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts", 1, &refusal);
+    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts.2", 1, &refusal);
     if (hosts == NULL || !register_quill(program, 1, &refusal)) {
         return refuse(program, refusal);
     }
@@ -204,7 +204,7 @@ static int stay_open(spisor_program *program) {
 /** Prints how many layers of the program's plugins start, as a layer that is started again by itself asks. */
 static int show_layers(spisor_program *program) {
     cJSON *refusal = NULL;
-    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts", 1, &refusal);
+    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts.2", 1, &refusal);
     if (hosts == NULL) {
         return refuse(program, refusal);
     }
