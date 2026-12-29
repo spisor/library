@@ -1164,8 +1164,8 @@ objects it has to create) in that object's own indentation, line ending and spac
 one line when the object is on one line or nothing in the file shows a style. A `file` is refused
 over anything that already exists, a `json-key` over a file that is not a readable JSON object or
 is missing unless it asks to `create` it (made as `JSON.stringify(document, null, 2)` and a newline), a `profile-line` over a missing file unless it asks to `create` it, and a kind runtime does not know
-is refused before anything is written. A `directory` or `profile-line` the user already has, or a
-`json-key` already holding its value, is not recorded (`recorded: false`). Exactly three kinds are
+is refused before anything is written. A `directory` or `profile-line` the user already has, a link to a
+folder in the place of a `directory`, or a `json-key` already holding its value, is not recorded (`recorded: false`). Exactly three kinds are
 reference-counted across every registration: `profile-line`, `directory` and `path-entry`. One held
 by another unreversed record, of this host or another, is recorded again and stays until the last
 holder is reversed; a registration that cannot be read counts as a holder. A `json-key` and a `file`
@@ -1215,7 +1215,7 @@ and "made" are said of the disk and of the record alike.
 |---|---|---|---|---|
 | nothing | a file | made; refused where another stands | | |
 | nothing | a member or line | set, what else is in the file stays; a missing file is made with `create`, else refused | | |
-| nothing | a folder | made; one that stands is the user's and not recorded; refused over a file | | |
+| nothing | a folder | made; one that stands is the user's and not recorded, nor is a link that leads to one; refused over a file | | |
 | a file | nothing | goes | stays and is named | the record goes |
 | a file | the same | stays | stays, theirs | made anew |
 | a file | other content | written over | theirs is kept beside it as `<name>.yours` and named, then written over; a link of theirs in its place is named and left alone, and so is what it points to | made anew |

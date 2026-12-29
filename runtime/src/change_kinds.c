@@ -708,17 +708,32 @@ static runtime_change_reversal reverse_moved_file(const cJSON *record, runtime_c
     return RUNTIME_CHANGE_REVERSED;
 }
 
+/**
+ * What stands at path for a host that wants a folder there: DIRECTORY for a real one, and *is_linked set where it is a
+ * link that leads to one.
+ *
+ * @implNote That link is the user's way to their folder, which every program follows, so it is never recorded: an undo
+ * would else have to take away a link nobody here made.
+ */
+static runtime_entry_kind probe_folder(const char *path, int *is_linked) {
+    runtime_entry_kind itself = runtime_probe_entry(path);
+    runtime_entry_kind followed = itself == RUNTIME_ENTRY_OTHER ? runtime_probe_followed(path) : itself;
+    *is_linked = itself == RUNTIME_ENTRY_OTHER && followed == RUNTIME_ENTRY_DIRECTORY;
+    return *is_linked || followed == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? followed : itself;
+}
+
 static runtime_change_step prepare_directory(const cJSON *change, const cJSON *holder, cJSON **record,
                                              runtime_change_note *note) {
     const char *path = runtime_json_text(change, "path");
-    runtime_entry_kind found = runtime_probe_entry(path);
+    int is_linked = 0;
+    runtime_entry_kind found = probe_folder(path, &is_linked);
     if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
         return runtime_change_out_of_memory(note);
     }
     if (found == RUNTIME_ENTRY_OTHER || found == RUNTIME_ENTRY_UNKNOWN) {
         return refuse(note, "something that is not a directory already exists there; it was left unchanged", path);
     }
-    if (found == RUNTIME_ENTRY_DIRECTORY && holder == NULL) {
+    if (is_linked || (found == RUNTIME_ENTRY_DIRECTORY && holder == NULL)) {
         return RUNTIME_CHANGE_UNNEEDED;
     }
     static const char *const members[] = {"path"};
