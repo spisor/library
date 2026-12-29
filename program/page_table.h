@@ -11,7 +11,7 @@ typedef struct spisor_program_page_part {
     const terminal_program *program;
 } spisor_program_page_part;
 
-#define SPISOR_PROGRAM_MOST_PAGE_PARTS 4
+#define SPISOR_PROGRAM_MOST_PAGE_PARTS 16
 
 /** What a terminal is given for the pages of several makers. Its parts are asked in their order. */
 typedef struct spisor_program_page_table {
