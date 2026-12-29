@@ -5,6 +5,7 @@
 
 #define TEXT_SIZE 1024
 #define PART_SIZE 512
+#define PLACE_SIZE 64
 
 #define TRUST_FIX "if you trust its issuer, install the issuer's certificate in the system's certificate store"
 
@@ -118,7 +119,7 @@ static void write_proxy_fix(const runtime_http_fault *fault, const char *place, 
 }
 
 static spisor_status refuse_proxy(const runtime_http_fault *fault, const char *origin, spisor_refusal *refusal) {
-    char place[PART_SIZE];
+    char place[PLACE_SIZE];
     char detail[TEXT_SIZE];
     char fix[PART_SIZE];
     int tells_address = !fault->is_routed && fault->proxy[0] != '\0';
