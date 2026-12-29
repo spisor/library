@@ -74,9 +74,9 @@ static void check_none(char *answer, const char *label) {
 static void posix_finds_an_executable_file(void) {
     path_scratch place;
     fresh(&place, "executable");
-    char *binary = touch_file(place.second, "claude", "", 0755);
+    char *binary = touch_file(place.second, "quill", "", 0755);
     char *search = search_of(&place, ':');
-    check_found(found(0, "claude", environment_of("PATH", search, NULL)), binary, "an executable file");
+    check_found(found(0, "quill", environment_of("PATH", search, NULL)), binary, "an executable file");
     spisor_memory_release(search);
     spisor_memory_release(binary);
     discard(&place);
@@ -85,10 +85,10 @@ static void posix_finds_an_executable_file(void) {
 static void posix_skips_a_same_named_file_without_an_execute_bit(void) {
     path_scratch place;
     fresh(&place, "skips");
-    spisor_memory_release(touch_file(place.first, "claude", "", 0644));
-    char *executable = touch_file(place.second, "claude", "", 0755);
+    spisor_memory_release(touch_file(place.first, "quill", "", 0644));
+    char *executable = touch_file(place.second, "quill", "", 0755);
     char *search = search_of(&place, ':');
-    check_found(found(0, "claude", environment_of("PATH", search, NULL)), executable, "the executable one");
+    check_found(found(0, "quill", environment_of("PATH", search, NULL)), executable, "the executable one");
     spisor_memory_release(search);
     spisor_memory_release(executable);
     discard(&place);
@@ -97,9 +97,9 @@ static void posix_skips_a_same_named_file_without_an_execute_bit(void) {
 static void posix_answers_nothing_when_only_a_non_executable_file_matches(void) {
     path_scratch place;
     fresh(&place, "plain");
-    spisor_memory_release(touch_file(place.first, "claude", "", 0644));
+    spisor_memory_release(touch_file(place.first, "quill", "", 0644));
     char *search = search_of(&place, ':');
-    check_none(found(0, "claude", environment_of("PATH", search, NULL)), "a non-executable file");
+    check_none(found(0, "quill", environment_of("PATH", search, NULL)), "a non-executable file");
     spisor_memory_release(search);
     discard(&place);
 }
@@ -108,9 +108,9 @@ static void posix_answers_nothing_when_only_a_non_executable_file_matches(void) 
 static void posix_does_not_treat_a_directory_as_an_executable(void) {
     path_scratch place;
     fresh(&place, "directory");
-    make_directory_in(place.first, "claude");
+    make_directory_in(place.first, "quill");
     char *search = search_of(&place, ':');
-    check_none(found(0, "claude", environment_of("PATH", search, NULL)), "a directory");
+    check_none(found(0, "quill", environment_of("PATH", search, NULL)), "a directory");
     spisor_memory_release(search);
     discard(&place);
 }
@@ -119,17 +119,17 @@ static void posix_ignores_a_path_entry_that_does_not_exist(void) {
     path_scratch place;
     fresh(&place, "missing");
     char *missing = joined_path(place.base, "missing");
-    check_none(found(0, "claude", environment_of("PATH", missing, NULL)), "a missing entry");
+    check_none(found(0, "quill", environment_of("PATH", missing, NULL)), "a missing entry");
     spisor_memory_release(missing);
     discard(&place);
 }
 
-static void windows_finds_claude_cmd_through_pathext(void) {
+static void windows_finds_quill_cmd_through_pathext(void) {
     path_scratch place;
     fresh(&place, "pathext");
-    char *binary = touch_file(place.first, "claude.cmd", "", 0644);
+    char *binary = touch_file(place.first, "quill.cmd", "", 0644);
     char *search = search_of(&place, ';');
-    check_found(found(1, "claude", environment_of("Path", search, ".EXE;.CMD")), binary, "claude.cmd");
+    check_found(found(1, "quill", environment_of("Path", search, ".EXE;.CMD")), binary, "quill.cmd");
     spisor_memory_release(search);
     spisor_memory_release(binary);
     discard(&place);
@@ -138,9 +138,9 @@ static void windows_finds_claude_cmd_through_pathext(void) {
 static void windows_matches_the_name_and_the_extension_ignoring_case(void) {
     path_scratch place;
     fresh(&place, "case");
-    char *binary = touch_file(place.first, "CLAUDE.Exe", "", 0644);
+    char *binary = touch_file(place.first, "QUILL.Exe", "", 0644);
     char *search = search_of(&place, ';');
-    check_found(found(1, "claude", environment_of("PATH", search, ".exe")), binary, "CLAUDE.Exe");
+    check_found(found(1, "quill", environment_of("PATH", search, ".exe")), binary, "QUILL.Exe");
     spisor_memory_release(search);
     spisor_memory_release(binary);
     discard(&place);
@@ -149,9 +149,9 @@ static void windows_matches_the_name_and_the_extension_ignoring_case(void) {
 static void windows_defaults_pathext_when_it_is_unset(void) {
     path_scratch place;
     fresh(&place, "default");
-    char *binary = touch_file(place.second, "claude.bat", "", 0644);
+    char *binary = touch_file(place.second, "quill.bat", "", 0644);
     char *search = search_of(&place, ';');
-    check_found(found(1, "claude", environment_of("PATH", search, NULL)), binary, "claude.bat");
+    check_found(found(1, "quill", environment_of("PATH", search, NULL)), binary, "quill.bat");
     spisor_memory_release(search);
     spisor_memory_release(binary);
     discard(&place);
@@ -160,9 +160,9 @@ static void windows_defaults_pathext_when_it_is_unset(void) {
 static void windows_does_not_take_an_extension_pathext_does_not_list(void) {
     path_scratch place;
     fresh(&place, "unlisted");
-    spisor_memory_release(touch_file(place.first, "claude.ps1", "", 0644));
+    spisor_memory_release(touch_file(place.first, "quill.ps1", "", 0644));
     char *search = search_of(&place, ';');
-    check_none(found(1, "claude", environment_of("PATH", search, ".EXE;.CMD")), "claude.ps1");
+    check_none(found(1, "quill", environment_of("PATH", search, ".EXE;.CMD")), "quill.ps1");
     spisor_memory_release(search);
     discard(&place);
 }
@@ -170,11 +170,11 @@ static void windows_does_not_take_an_extension_pathext_does_not_list(void) {
 static void windows_prefers_a_pathext_match_over_the_bare_name_in_pathext_order(void) {
     path_scratch place;
     fresh(&place, "order");
-    spisor_memory_release(touch_file(place.first, "claude", "", 0644));
-    spisor_memory_release(touch_file(place.first, "claude.exe", "", 0644));
-    char *binary = touch_file(place.first, "claude.cmd", "", 0644);
+    spisor_memory_release(touch_file(place.first, "quill", "", 0644));
+    spisor_memory_release(touch_file(place.first, "quill.exe", "", 0644));
+    char *binary = touch_file(place.first, "quill.cmd", "", 0644);
     char *search = search_of(&place, ';');
-    check_found(found(1, "claude", environment_of("PATH", search, ".CMD;.EXE")), binary, "PATHEXT order");
+    check_found(found(1, "quill", environment_of("PATH", search, ".CMD;.EXE")), binary, "PATHEXT order");
     spisor_memory_release(search);
     spisor_memory_release(binary);
     discard(&place);
@@ -183,9 +183,9 @@ static void windows_prefers_a_pathext_match_over_the_bare_name_in_pathext_order(
 static void windows_takes_the_bare_name_too(void) {
     path_scratch place;
     fresh(&place, "bare");
-    char *binary = touch_file(place.first, "claude", "", 0644);
+    char *binary = touch_file(place.first, "quill", "", 0644);
     char *search = search_of(&place, ';');
-    check_found(found(1, "claude", environment_of("PATH", search, NULL)), binary, "the bare name");
+    check_found(found(1, "quill", environment_of("PATH", search, NULL)), binary, "the bare name");
     spisor_memory_release(search);
     spisor_memory_release(binary);
     discard(&place);
@@ -211,7 +211,7 @@ static on_path_call on_path_through(const char *binary, const runtime_variable *
 
 static on_path_call on_path(const char *search) {
     runtime_variable environment[] = {{"PATH", search}, {"PATHEXT", ".EXE;.CMD"}};
-    return on_path_through("claude", environment, 2);
+    return on_path_through("quill", environment, 2);
 }
 
 static void release_call(on_path_call *call) {
@@ -221,10 +221,10 @@ static void release_call(on_path_call *call) {
 }
 
 #if defined(_WIN32)
-#define MARKING_PROGRAM_NAME "claude.cmd"
+#define MARKING_PROGRAM_NAME "quill.cmd"
 #define MARKING_PROGRAM_FORMAT "@echo ran> \"%s\"\r\n"
 #else
-#define MARKING_PROGRAM_NAME "claude"
+#define MARKING_PROGRAM_NAME "quill"
 #define MARKING_PROGRAM_FORMAT "#!/bin/sh\necho ran > '%s'\n"
 #endif
 
@@ -258,16 +258,16 @@ static void the_service_refuses_an_argument_without_a_binary_or_a_whole_environm
     call = on_path_through("", NULL, 0);
     check_refused(call.status, SPISOR_MALFORMED, &call.refusal, "binary", "an empty binary");
     release_call(&call);
-    call = on_path_through("claude", unnamed, 1);
+    call = on_path_through("quill", unnamed, 1);
     check_refused(call.status, SPISOR_MALFORMED, &call.refusal, "environment variable", "a variable without a name");
     release_call(&call);
-    call = on_path_through("claude", NULL, 1);
+    call = on_path_through("quill", NULL, 1);
     check_refused(call.status, SPISOR_MALFORMED, &call.refusal, "environment variable", "a count without variables");
     release_call(&call);
 }
 
 static void the_service_reads_no_path_as_nothing_found(void) {
-    on_path_call call = on_path_through("claude", NULL, 0);
+    on_path_call call = on_path_through("quill", NULL, 0);
     CHECK(call.status == SPISOR_NONE);
     release_call(&call);
 }
@@ -280,7 +280,7 @@ int main(void) {
 #endif
     posix_does_not_treat_a_directory_as_an_executable();
     posix_ignores_a_path_entry_that_does_not_exist();
-    windows_finds_claude_cmd_through_pathext();
+    windows_finds_quill_cmd_through_pathext();
     windows_matches_the_name_and_the_extension_ignoring_case();
     windows_defaults_pathext_when_it_is_unset();
     windows_does_not_take_an_extension_pathext_does_not_list();

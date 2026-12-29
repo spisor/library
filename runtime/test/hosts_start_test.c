@@ -551,7 +551,7 @@ static cJSON *start_in_process(void) {
 }
 
 /**
- * A second in-process host in one home, as a second OpenCode starts, reuses the run the first recorded while the
+ * A second in-process host in one home, as a second Plum starts, reuses the run the first recorded while the
  * first's run record is live, whatever the set in use holds by then.
  */
 static void a_second_in_process_start_reuses_the_live_run_beside_a_newer_set(void) {
@@ -709,7 +709,7 @@ static void a_front_door_no_loader_requires_runs_nowhere(void) {
 }
 
 static void a_run_identity_may_carry_its_layer_after_a_dot(void) {
-    CHECK(runtime_is_plain_host_id("claude-code-loader.fixture-one"));
+    CHECK(runtime_is_plain_host_id("quill-loader.fixture-one"));
 }
 
 static void each_layer_plans_only_the_plugins_of_its_language(void) {
@@ -1945,7 +1945,7 @@ static void an_action_of_a_consumer_whose_provider_runs_in_another_layer_is_refu
     finish_base();
 }
 
-/** OpenCode runs the front door's layer inside its own process, before anything formed a session for it to join. */
+/** Plum runs the front door's layer inside its own process, before anything formed a session for it to join. */
 static void an_in_process_start_of_a_consumer_whose_provider_runs_in_another_layer_is_refused(void) {
     lay_out_crossing_world("start-crossing-in-process", PROVIDER_CONTRACT);
     cJSON *refusal = NULL;

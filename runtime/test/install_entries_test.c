@@ -75,7 +75,7 @@ static cJSON *declared_entry(const char *application) {
 
 static const char *const HAND_WRITTEN_SETTINGS =
     "{\n"
-    "    \"model\":\"opus\",  \"ratio\": 1.50,\n"
+    "    \"model\":\"prime\",  \"ratio\": 1.50,\n"
     "    \"hooks\": {\"SessionStart\": [ {\"hooks\": [{\"type\": \"command\", \"command\": \"echo \\u00e9\"}]} ]},\n"
     "    \"enabledPlugins\": {\n"
     "        \"other@market\": true\n"
@@ -217,7 +217,7 @@ static void adds_only_its_two_members_to_a_hand_written_settings_json_and_gives_
     char expected[4096];
     snprintf(expected, sizeof expected,
              "{\n"
-             "    \"model\":\"opus\",  \"ratio\": 1.50,\n"
+             "    \"model\":\"prime\",  \"ratio\": 1.50,\n"
              "    \"hooks\": {\"SessionStart\": [ {\"hooks\": [{\"type\": \"command\", \"command\": \"echo \\u00e9\"}]} ]},\n"
              "    \"enabledPlugins\": {\n"
              "        \"other@market\": true,\n"
@@ -463,7 +463,7 @@ static void names_the_earlier_files_that_lie_there_and_touches_none(void) {
     start_install_base(&base, "entries", "earlier");
     char *home = home_of(&base, "earlier");
     register_loader(&base, "earlier", home);
-    write_in(home, "opencode.json", "{}");
+    write_in(home, "plum.json", "{}");
     catalog_answer without = write_entry(&base, "earlier", home);
     CHECK(cJSON_IsTrue(value_at(without.tree, "written")) && text_at(without.tree, "message") == NULL);
     write_in(home, "plugin/old.js", "old");

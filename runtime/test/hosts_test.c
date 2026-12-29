@@ -786,7 +786,7 @@ static catalog_answer provenance_answer(const hosts_scratch *place, const char *
                                         int with_now) {
     cJSON *request = cJSON_CreateObject();
     cJSON_AddItemToObject(request, "origin", parsed(origin));
-    cJSON_AddItemToObject(request, "application", parsed("{\"binary\": \"claude\"}"));
+    cJSON_AddItemToObject(request, "application", parsed("{\"binary\": \"quill\"}"));
     cJSON_AddStringToObject(request, "home", place->user);
     cJSON_AddItemToObject(request, "environment", environment);
     if (with_now) {
@@ -796,9 +796,9 @@ static catalog_answer provenance_answer(const hosts_scratch *place, const char *
 }
 
 #if defined(_WIN32)
-#define PROGRAM_NAME "claude.cmd"
+#define PROGRAM_NAME "quill.cmd"
 #else
-#define PROGRAM_NAME "claude"
+#define PROGRAM_NAME "quill"
 #endif
 
 static void check_platform(const cJSON *provenance) {
@@ -815,12 +815,12 @@ static void locates_an_application_at_its_binary_on_path(void) {
     cJSON *environment = environment_of(&place);
     cJSON_AddStringToObject(environment, "PATHEXT", ".EXE;.CMD");
     catalog_answer answer = provenance_answer(
-        &place, "{\"method\": \"npm\", \"package\": \"@x/claude\", \"options\": {\"global\": true}, \"version\": \"2.0.0\"}",
+        &place, "{\"method\": \"npm\", \"package\": \"@x/quill\", \"options\": {\"global\": true}, \"version\": \"2.0.0\"}",
         environment, 1);
     CHECK(answer.status == SPISOR_OK);
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "location")), binary, "the location");
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "method")), "npm", "the method");
-    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "package")), "@x/claude", "the package");
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "package")), "@x/quill", "the package");
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "version")), "2.0.0", "the version");
     cJSON *options = parsed("{\"global\": true}");
     check_same(cJSON_GetObjectItemCaseSensitive(answer.tree, "options"), options, "the options");

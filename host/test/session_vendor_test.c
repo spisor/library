@@ -120,10 +120,10 @@ static void expect_own_login_told(const char *slots, const char *expected, const
 }
 
 static void a_window_says_that_the_login_a_model_is_set_to_is_missing(void) {
-    expect_own_login_told("{\"opus\": true}",
-                          "opus is set to your own login, but Acme has none: sign in to Acme itself, then start it again", "one");
-    expect_own_login_told("{\"opus\": true, \"default\": true}",
-                          "opus, default are set to your own login, but Acme has none: sign in to Acme itself, then start it again",
+    expect_own_login_told("{\"prime\": true}",
+                          "prime is set to your own login, but Acme has none: sign in to Acme itself, then start it again", "one");
+    expect_own_login_told("{\"prime\": true, \"default\": true}",
+                          "prime, default are set to your own login, but Acme has none: sign in to Acme itself, then start it again",
                           "two");
     expect_own_login_told("{}", "nothing", "no model set to it");
 }

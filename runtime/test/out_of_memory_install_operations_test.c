@@ -40,8 +40,8 @@
 #include "hooks.h"
 
 #define ENTRY_LOADER "entry-loader"
-#define CLAUDE_LOADER "claude-loader"
-#define BINARY "claude-binary"
+#define QUILL_LOADER "quill-loader"
+#define BINARY "quill-binary"
 #define UNREACHABLE_VERSION "99.0.0"
 #define UNREACHABLE_SHA256 "0000000000000000000000000000000000000000000000000000000000000000"
 #define WRONG_RUN ((spisor_status)99)
@@ -273,12 +273,12 @@ static int next_entry_leaves_what_a_clean_run_does(void) {
     return finished;
 }
 
-/** The catalog's claude loader installed through the ecosystem, claude found on PATH or installed through fake. */
-static void install_claude(const char *packages_json, const char *choices_json) {
+/** The catalog's quill loader installed through the ecosystem, quill found on PATH or installed through fake. */
+static void install_quill(const char *packages_json, const char *choices_json) {
     list_foundation(&base);
-    list_loader(&base, CLAUDE_LOADER, "1.0.0", application_json("claude", BINARY, packages_json), "[]", 0, "[]");
+    list_loader(&base, QUILL_LOADER, "1.0.0", application_json("quill", BINARY, packages_json), "[]", 0, "[]");
     write_catalog(&base);
-    char *homes = runtime_joined(base.user, "homes/claude");
+    char *homes = runtime_joined(base.user, "homes/quill");
     CHECK(spisor_make_directories(homes) == SPISOR_OK);
     spisor_memory_release(homes);
     char extra[256];
@@ -291,13 +291,13 @@ static void prepare_path_application(void) {
     char *directory = runtime_joined(base.root, "bin");
     path_directory = place_binary(directory);
     spisor_memory_release(directory);
-    install_claude("{}", "{}");
+    install_quill("{}", "{}");
 }
 
 static void prepare_fake_application(void) {
     start_install_base(&base, "operations", "fake-application");
     path_directory = spisor_copy_text(base.path);
-    install_claude("{\"fake\": \"claude-pkg\"}", "{\"claude\": \"fake\"}");
+    install_quill("{\"fake\": \"quill-pkg\"}", "{\"quill\": \"fake\"}");
 }
 
 static spisor_status run_update(void) {
@@ -308,7 +308,7 @@ static spisor_status run_update(void) {
     argument.portable = base.portable;
     argument.state = base.state;
     argument.cache = base.cache;
-    argument.loader = CLAUDE_LOADER;
+    argument.loader = QUILL_LOADER;
     argument.operation = RUNTIME_INSTALL_UPDATE;
     spisor_status status = install->application(install->context, &argument, &answer, &refusal);
     status = empty_unless_answered(status, &answer, sizeof answer);
@@ -343,7 +343,7 @@ static spisor_status run_register_loader(void) {
     argument.cache = base.cache;
     argument.environment = environment;
     argument.environment_count = PATH_ENVIRONMENT_COUNT;
-    argument.id = CLAUDE_LOADER;
+    argument.id = QUILL_LOADER;
     argument.version = "1.0.0";
     spisor_status status = install->register_loader(install->context, &argument, &answer, &refusal);
     status = empty_unless_answered(status, &answer, sizeof answer);
@@ -1650,7 +1650,7 @@ static spisor_status run_loader_home(void) {
 }
 
 static spisor_status run_loader_installed(void) {
-    static const runtime_item_version installed = {CLAUDE_LOADER, "1.0.0"};
+    static const runtime_item_version installed = {QUILL_LOADER, "1.0.0"};
     const runtime_loader_definition *loader = loader_service();
     runtime_loader_installed_argument argument = SPISOR_INIT(runtime_loader_installed_argument);
     runtime_loader_installed_answer answer;

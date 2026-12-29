@@ -13,7 +13,7 @@
 #include "file_times.h"
 #include "updates_catalog.h"
 
-#define LOADER "claude-loader"
+#define LOADER "quill-loader"
 #define DOOR "door"
 #if defined(_WIN32)
 #define STARTER "spisor-boot.exe"
@@ -23,9 +23,9 @@
 
 static void place_application(const install_base *base) {
 #if defined(_WIN32)
-    write_in(base->path, "claude.cmd", "@echo off\r\n");
+    write_in(base->path, "quill.cmd", "@echo off\r\n");
 #else
-    char *path = runtime_joined(base->path, "claude");
+    char *path = runtime_joined(base->path, "quill");
     write_file(path, "#!/bin/sh\n");
     CHECK(chmod(path, 0755) == 0);
     spisor_memory_release(path);
@@ -53,8 +53,8 @@ static void expect_starter(const install_base *base, const char *version, const 
  * The set at version: a loader asking for the command fx and the plugin door, that plugin, its host and the libraries.
  */
 static void list_set(install_base *base, const char *version) {
-    cJSON *application = application_with_hook_entry("claude", "claude", "{}");
-    cJSON_ReplaceItemInObjectCaseSensitive(application, "label", cJSON_CreateString("Claude Code"));
+    cJSON *application = application_with_hook_entry("quill", "quill", "{}");
+    cJSON_ReplaceItemInObjectCaseSensitive(application, "label", cJSON_CreateString("Quill"));
     list_loader_requiring(base, LOADER, version, application, "[\"fx\"]", 0, "[]", "[\"" DOOR "\"]");
     list_plugin(base, DOOR, version, "fixture-one");
     list_plugin(base, "announcer", version, "fixture-one");
@@ -105,7 +105,7 @@ static void expect_registered(const install_base *base, const char *version, con
 
 /** What a start of the loader would run, whose own home names no catalog source. */
 static void expect_started(const install_base *base, const char *expected_json, const char *label) {
-    char *home = runtime_joined(base->user, "homes/claude");
+    char *home = runtime_joined(base->user, "homes/quill");
     int failed = 0;
     cJSON *catalog = NULL;
     cJSON *refusal = NULL;
@@ -367,7 +367,7 @@ static void refuses_beside_an_open_window_without_a_record_it_can_read(void) {
         open_window(&base);
         catalog_answer answer = install_with(&base, "{\"defaults\": [\"announcer\"]}", NULL);
         const char *message = text_at(answer.tree, "message");
-        CHECK(message != NULL && strstr(message, "an open window of Claude Code still runs") != NULL);
+        CHECK(message != NULL && strstr(message, "an open window of Quill still runs") != NULL);
         cJSON_Delete(answer.tree);
         char *after = text_in(base.cache, "hosts/spisor-host.json");
         CHECK(texts[index] == NULL ? after == NULL : after != NULL && strcmp(after, texts[index]) == 0);
@@ -471,9 +471,9 @@ static void stays_when_a_window_opened_while_it_stored(void) {
     CHECK(runtime_switch_to_draft(&run, unfinished) == RUNTIME_STAYED);
     cJSON_Delete(unfinished);
     const cJSON *row = value_at(run.report, "unavailable")->child;
-    check_text(text_at(row, "message"), "an open window of Claude Code still runs what this install replaces", "why");
+    check_text(text_at(row, "message"), "an open window of Quill still runs what this install replaces", "why");
     const char *fix = text_at(row, "fix");
-    CHECK(fix != NULL && strstr(fix, "close every Claude Code window, wait a few seconds, then try again") == fix);
+    CHECK(fix != NULL && strstr(fix, "close every Quill window, wait a few seconds, then try again") == fix);
     char *after = text_in(base.cache, "hosts/spisor-host.json");
     check_text(after, record, "the record");
     expect_starter(&base, "1.0.0", "the starter beside the window");

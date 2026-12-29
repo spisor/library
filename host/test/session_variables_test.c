@@ -142,7 +142,7 @@ static void expect_limits(const char *model_json, const char *own, const char *e
 
 /** The variable for the reply would hold for the application's own model on the user's login too. */
 static void the_own_login_is_told_of_no_shorter_reply(void) {
-    cJSON *own_login = cJSON_Parse("{\"haiku\": []}");
+    cJSON *own_login = cJSON_Parse("{\"little\": []}");
     cJSON *listing = cJSON_Parse("{\"data\": [{\"id\": \"m\", \"size\": 50000, \"reply\": 9000}]}");
     char standard_json[1024];
     snprintf(standard_json, sizeof standard_json, STANDARD, "false");
@@ -323,23 +323,23 @@ static void expect_shortened(const char *own_login_json, const char *environment
 }
 
 static void a_conversation_on_the_own_login_stays_short_enough_for_who_takes_over(void) {
-    expect_shortened("{\"opus\": [\"even\"]}", "{}", "170000 none", TOLD("even", "137000"));
-    expect_shortened("{\"opus\": [\"brief\"]}", "{}", "142880 none", TOLD("brief", "109000"));
-    expect_shortened("{\"opus\": [\"small\"]}", "{}", "100000 45", TOLD("small", "36000"));
-    expect_shortened("{\"opus\": [\"huge\", \"even\"], \"sonnet\": [\"brief\"]}", "{}", "142880 none", TOLD("brief", "109000"));
-    expect_shortened("{\"opus\": [\"tiny\"]}", "{}", "100000 1", TOLD("tiny", "1"));
+    expect_shortened("{\"prime\": [\"even\"]}", "{}", "170000 none", TOLD("even", "137000"));
+    expect_shortened("{\"prime\": [\"brief\"]}", "{}", "142880 none", TOLD("brief", "109000"));
+    expect_shortened("{\"prime\": [\"small\"]}", "{}", "100000 45", TOLD("small", "36000"));
+    expect_shortened("{\"prime\": [\"huge\", \"even\"], \"swift\": [\"brief\"]}", "{}", "142880 none", TOLD("brief", "109000"));
+    expect_shortened("{\"prime\": [\"tiny\"]}", "{}", "100000 1", TOLD("tiny", "1"));
 }
 
 static void nothing_shortens_a_conversation_that_needs_it_not(void) {
     expect_shortened("{}", "{}", "none none", "nothing");
-    expect_shortened("{\"opus\": []}", "{}", "none none", "nothing");
-    expect_shortened("{\"opus\": [\"huge\"]}", "{}", "none none", "nothing");
-    expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_SHORTEN\": \"900000\"}", "900000 none", "nothing");
-    expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_PERCENT\": \"30\"}", "100000 30", TOLD("small", "24000"));
-    expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_PERCENT\": \"70\"}", "100000 70",
+    expect_shortened("{\"prime\": []}", "{}", "none none", "nothing");
+    expect_shortened("{\"prime\": [\"huge\"]}", "{}", "none none", "nothing");
+    expect_shortened("{\"prime\": [\"small\"]}", "{\"ACME_SHORTEN\": \"900000\"}", "900000 none", "nothing");
+    expect_shortened("{\"prime\": [\"small\"]}", "{\"ACME_PERCENT\": \"30\"}", "100000 30", TOLD("small", "24000"));
+    expect_shortened("{\"prime\": [\"small\"]}", "{\"ACME_PERCENT\": \"70\"}", "100000 70",
                      "a conversation on your own login can outgrow small, which then cannot take over from it, as you set "
                      "ACME_PERCENT: set it to 45 or less, or put a model with a larger context there");
-    expect_shortened("{\"opus\": [\"even\"]}", "{\"ACME_PERCENT\": \"50\"}", "170000 50", TOLD("even", "75000"));
+    expect_shortened("{\"prime\": [\"even\"]}", "{\"ACME_PERCENT\": \"50\"}", "170000 50", TOLD("even", "75000"));
 }
 
 /** The application told of no front door would send each prompt to its own service, whatever the user chose. */

@@ -96,10 +96,10 @@ static cJSON *choose(const char *missing_json, const char *const *answers, scrip
 static void numbers_the_offered_methods_and_skip_and_installs_the_one_chosen_by_number(void) {
     const char *answers[] = {"1", NULL};
     scripted_answers script;
-    cJSON *choices = choose("[{\"application\":\"claude\",\"methods\":[\"fake\",\"npm\"]}]", answers, &script);
-    expect_json(choices, "{\"claude\":\"fake\"}", "chosen by number");
+    cJSON *choices = choose("[{\"application\":\"quill\",\"methods\":[\"fake\",\"npm\"]}]", answers, &script);
+    expect_json(choices, "{\"quill\":\"fake\"}", "chosen by number");
     check_text(script.questions,
-               "claude is not installed and was not found. Install it through:\n  1) fake\n  2) npm\n  3) skip\nChoose 1-3: ",
+               "quill is not installed and was not found. Install it through:\n  1) fake\n  2) npm\n  3) skip\nChoose 1-3: ",
                "numbered question");
     cJSON_Delete(choices);
 }
@@ -111,8 +111,8 @@ static void skips_for_skip_typed_by_name_or_number_or_an_empty_answer(void) {
     const char *const *cases[] = {by_name, by_number, empty};
     for (size_t index = 0; index < 3; index++) {
         scripted_answers script;
-        cJSON *choices = choose("[{\"application\":\"claude\",\"methods\":[\"fake\"]}]", cases[index], &script);
-        expect_json(choices, "{\"claude\":\"skip\"}", "skipped");
+        cJSON *choices = choose("[{\"application\":\"quill\",\"methods\":[\"fake\"]}]", cases[index], &script);
+        expect_json(choices, "{\"quill\":\"skip\"}", "skipped");
         cJSON_Delete(choices);
     }
 }
@@ -120,12 +120,12 @@ static void skips_for_skip_typed_by_name_or_number_or_an_empty_answer(void) {
 static void picks_a_method_typed_by_name_and_skips_after_three_answers_that_name_none(void) {
     const char *by_name[] = {"fake", NULL};
     scripted_answers script;
-    cJSON *named = choose("[{\"application\":\"claude\",\"methods\":[\"fake\"]}]", by_name, &script);
-    expect_json(named, "{\"claude\":\"fake\"}", "by name");
+    cJSON *named = choose("[{\"application\":\"quill\",\"methods\":[\"fake\"]}]", by_name, &script);
+    expect_json(named, "{\"quill\":\"fake\"}", "by name");
     cJSON_Delete(named);
     const char *wrong[] = {"9", "brew", "x", "fake", NULL};
-    cJSON *gave_up = choose("[{\"application\":\"claude\",\"methods\":[\"fake\"]}]", wrong, &script);
-    expect_json(gave_up, "{\"claude\":\"skip\"}", "three wrong answers");
+    cJSON *gave_up = choose("[{\"application\":\"quill\",\"methods\":[\"fake\"]}]", wrong, &script);
+    expect_json(gave_up, "{\"quill\":\"skip\"}", "three wrong answers");
     CHECK(script.asked == 3);
     cJSON_Delete(gave_up);
 }
@@ -133,10 +133,10 @@ static void picks_a_method_typed_by_name_and_skips_after_three_answers_that_name
 static void asks_about_no_further_application_once_the_terminal_answers_nothing(void) {
     const char *none[] = {NULL};
     scripted_answers script;
-    cJSON *choices = choose("[{\"application\":\"claude\",\"methods\":[\"fake\"]},{\"application\":\"opencode\",\"methods\":[\"fake\"]}]",
+    cJSON *choices = choose("[{\"application\":\"quill\",\"methods\":[\"fake\"]},{\"application\":\"plum\",\"methods\":[\"fake\"]}]",
                             none, &script);
     expect_json(choices, "{}", "nothing chosen");
-    CHECK(strstr(script.questions, "opencode") == NULL);
+    CHECK(strstr(script.questions, "plum") == NULL);
     cJSON_Delete(choices);
 }
 
@@ -231,8 +231,8 @@ static void expect_shim(const char *text, const char *interpreter, const char *o
 }
 
 static void reads_the_program_and_target_of_the_shims_npm_writes(void) {
-    expect_shim(SHIM_HEAD "\"%dp0%\\node_modules\\@opencode\\cli\\bin\\opencode.exe\"   %*\r\n", NULL, "[]",
-                "node_modules\\@opencode\\cli\\bin\\opencode.exe");
+    expect_shim(SHIM_HEAD "\"%dp0%\\node_modules\\@plum\\cli\\bin\\plum.exe\"   %*\r\n", NULL, "[]",
+                "node_modules\\@plum\\cli\\bin\\plum.exe");
     expect_shim(SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START " " SHIM_TARGET " %*\r\n", "node", "[]",
                 "node_modules\\npm\\bin\\npm-cli.js");
     expect_shim(SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START "--no-warnings --stack-size=9 " SHIM_TARGET " %*",
@@ -337,17 +337,17 @@ static void expect_absence(const char *row_json, const char *message, const char
 }
 
 static void says_why_an_application_is_absent_and_nothing_of_one_that_is_there_or_skipped(void) {
-    expect_absence("{\"id\":\"claude\",\"state\":\"missing\",\"flag\":\"--application claude=npm\"}",
-                   "claude is not installed and was not found",
-                   "install it yourself, or run install again with --application claude=npm");
-    expect_absence("{\"id\":\"claude\",\"state\":\"unavailable\"}", "claude is not installed, and nothing here can install it",
+    expect_absence("{\"id\":\"quill\",\"state\":\"missing\",\"flag\":\"--application quill=npm\"}",
+                   "quill is not installed and was not found",
+                   "install it yourself, or run install again with --application quill=npm");
+    expect_absence("{\"id\":\"quill\",\"state\":\"unavailable\"}", "quill is not installed, and nothing here can install it",
                    "install it yourself, then run install again");
-    expect_absence("{\"id\":\"claude\",\"state\":\"failed\",\"unavailable\":[{\"method\":\"npm\",\"message\":\"npm said no\","
+    expect_absence("{\"id\":\"quill\",\"state\":\"failed\",\"unavailable\":[{\"method\":\"npm\",\"message\":\"npm said no\","
                    "\"fix\":\"ask npm\"}]}",
-                   "claude could not be installed: npm said no", "ask npm");
-    expect_absence("{\"id\":\"claude\",\"state\":\"skipped\"}", NULL, NULL);
-    expect_absence("{\"id\":\"claude\",\"state\":\"detected\"}", NULL, NULL);
-    expect_absence("{\"id\":\"claude\",\"state\":\"installed\"}", NULL, NULL);
+                   "quill could not be installed: npm said no", "ask npm");
+    expect_absence("{\"id\":\"quill\",\"state\":\"skipped\"}", NULL, NULL);
+    expect_absence("{\"id\":\"quill\",\"state\":\"detected\"}", NULL, NULL);
+    expect_absence("{\"id\":\"quill\",\"state\":\"installed\"}", NULL, NULL);
 }
 
 static void reads_options_given_both_ways_and_refuses_an_unknown_one_or_a_missing_value(void) {

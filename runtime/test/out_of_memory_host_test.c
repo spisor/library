@@ -47,7 +47,7 @@ typedef enum crossing_case {
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
     "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 0, "                                         \
-    "\"placeholderAuthorization\": \"Bearer sk-ant-loader-proxy\"}}}, "                                       \
+    "\"placeholderAuthorization\": \"Bearer sk-loader-proxy\"}}}, "                                           \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:proxy.placeholderAuthorization\"}, "             \
     "\"access\": [{\"kind\": \"port\", \"target\": \"setting:proxy.port\", \"mode\": \"listen\"}]}"
 #define ANY_PORT_MANIFEST                                                                                         \

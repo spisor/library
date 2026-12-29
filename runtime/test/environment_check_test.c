@@ -54,7 +54,7 @@ static spisor_status call_detect(const refused_environment *environment, spisor_
     const runtime_detect_definition *detect = runtime_detect_definition_of();
     runtime_detect_on_path_argument argument = SPISOR_INIT(runtime_detect_on_path_argument);
     runtime_detect_on_path_answer answer = SPISOR_INIT(runtime_detect_on_path_answer);
-    argument.binary = "claude";
+    argument.binary = "quill";
     argument.environment = environment->variables;
     argument.environment_count = environment->count;
     return detect->on_path(detect->context, &argument, &answer, refusal);

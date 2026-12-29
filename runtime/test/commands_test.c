@@ -688,13 +688,13 @@ static void a_user_rename_survives_the_next_request(void) {
     fresh_scratch(&place, "rename");
     register_host(&place, "alpha", 1);
     CHECK(requests(&place, "alpha", "cc", "cc"));
-    CHECK(succeeds(rename_command(&place, "alpha", "cc", "claude"), "rename"));
-    CHECK(lacks_shim(&place, "cc") && has_shim(&place, "claude"));
-    CHECK(requests(&place, "alpha", "cc", "claude"));
-    CHECK(entry_is(&place, "alpha", "cc", "claude", "user", "active"));
-    CHECK(lacks_shim(&place, "cc") && has_shim(&place, "claude"));
+    CHECK(succeeds(rename_command(&place, "alpha", "cc", "quill"), "rename"));
+    CHECK(lacks_shim(&place, "cc") && has_shim(&place, "quill"));
+    CHECK(requests(&place, "alpha", "cc", "quill"));
+    CHECK(entry_is(&place, "alpha", "cc", "quill", "user", "active"));
+    CHECK(lacks_shim(&place, "cc") && has_shim(&place, "quill"));
     CHECK(reverse_host(&place, "alpha"));
-    CHECK(lacks_shim(&place, "claude"));
+    CHECK(lacks_shim(&place, "quill"));
 }
 
 static void a_user_delete_is_not_undone_by_the_next_request(void) {
@@ -1222,20 +1222,20 @@ static void a_rerequest_rewrites_the_held_command_and_reversal_restores_the_mach
     CHECK(shim_delivers(&place, "cc", output, caller_arguments, CALLER_ARGUMENT_COUNT, 2,
                         "second\nand more\n" CALLER_LINES));
     CHECK(file_record_count(&place, "alpha") == records);
-    CHECK(succeeds(rename_command(&place, "alpha", "cc", "claude"), "rename"));
+    CHECK(succeeds(rename_command(&place, "alpha", "cc", "quill"), "rename"));
     output_path(&place, "third", output, sizeof output);
     const char *const third_arguments[] = {output, "3"};
     assigned = request_argued(&place, "alpha", "cc", first, third_arguments, 2);
-    CHECK(check_text(assigned, "claude", "the request after the user renamed it"));
+    CHECK(check_text(assigned, "quill", "the request after the user renamed it"));
     spisor_memory_release(assigned);
     CHECK(lacks_shim(&place, "cc"));
-    CHECK(shim_delivers(&place, "claude", output, caller_arguments, CALLER_ARGUMENT_COUNT, 3, CALLER_LINES));
+    CHECK(shim_delivers(&place, "quill", output, caller_arguments, CALLER_ARGUMENT_COUNT, 3, CALLER_LINES));
     CHECK(succeeds(add_command(&place, "alpha", "extra"), "add"));
-    CHECK(succeeds(delete_command(&place, "alpha", "claude"), "delete"));
+    CHECK(succeeds(delete_command(&place, "alpha", "quill"), "delete"));
     assigned = request_argued(&place, "alpha", "cc", second, second_arguments, 4);
     CHECK(check_text(assigned, "", "the request after the user deleted it"));
     spisor_memory_release(assigned);
-    CHECK(lacks_shim(&place, "cc") && lacks_shim(&place, "claude"));
+    CHECK(lacks_shim(&place, "cc") && lacks_shim(&place, "quill"));
     CHECK(reverse_host(&place, "alpha"));
     char *after = machine_snapshot(&place);
     CHECK(check_text(after, before, "the machine after the host's changes are reversed"));

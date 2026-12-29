@@ -127,8 +127,8 @@ static void the_user_is_told_what_is_decided_later_and_what_is_settled(void) {
                 "choose another, map it in the setting map of door");
     expect_line((session_models){NULL, NULL, 1, "far", 0, 0, 1, NULL, NULL}, "64000", NULL);
     expect_line((session_models){NULL, NULL, 0, NULL, 0, 0, 0, NULL, NULL}, "64000", NULL);
-    cJSON *beside = cJSON_Parse("{\"opus\": [\"far-model\"]}");
-    cJSON *alone = cJSON_Parse("{\"opus\": []}");
+    cJSON *beside = cJSON_Parse("{\"prime\": [\"far-model\"]}");
+    cJSON *alone = cJSON_Parse("{\"prime\": []}");
     expect_line((session_models){NULL, NULL, 1, "far", 0, 0, 0, beside, NULL}, "64000",
                 "far is not there yet, so until it has joined your own login answers the models set to both: wait with your first "
                 "prompt, or take the login out of the setting map of door");

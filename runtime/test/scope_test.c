@@ -140,9 +140,9 @@ static void a_manifest_one_typo_breaks_is_refused_at_open(void) {
                      "declares the setting \"proxy.port\" with a default in config.defaults its declaration refuses: "
                      "it takes a number, not text");
     refuses_manifest("default-shape.json",
-                     "{\"id\": \"viewer\", \"config\": {\"defaults\": {\"models\": {\"opus\": [{\"provider\": \"p\"}]}}}, "
+                     "{\"id\": \"viewer\", \"config\": {\"defaults\": {\"models\": {\"prime\": [{\"provider\": \"p\"}]}}}, "
                      "\"settings\": {\"models\": {\"type\": \"structured\", \"shape\": " SPISOR_MODEL_MAP_SHAPE "}}}",
-                     "it takes non-empty text at opus[0].model, not nothing");
+                     "it takes non-empty text at prime[0].model, not nothing");
     refuses_manifest("remembered-text.json", "{\"id\": \"viewer\", \"settings\": {\"theme\": {\"remembered\": \"yes\"}}}",
                      "declares the setting \"theme\" with a remembered that is neither true nor false");
     refuses_manifest("remembered-secret.json",
@@ -474,9 +474,9 @@ static void set_refuses_a_value_its_declaration_does_not_take(void) {
     CHECK(set_value(config, "depth", text_value("deep", 4), &refusal) == WEIVEL_STATUS_REFUSED);
     CHECK(holds(refusal.detail, "the setting \"depth\" of the type number takes a number, not text"));
     config->release_refusal(config->context, &refusal);
-    CHECK(set_value(config, "models.opus", text_value("p/m", 3), &refusal) == WEIVEL_STATUS_REFUSED);
-    CHECK(holds(refusal.detail, "config.set(\"models.opus\"): the setting \"models\" of the type structured takes a "
-                                "list at opus, not text"));
+    CHECK(set_value(config, "models.prime", text_value("p/m", 3), &refusal) == WEIVEL_STATUS_REFUSED);
+    CHECK(holds(refusal.detail, "config.set(\"models.prime\"): the setting \"models\" of the type structured takes a "
+                                "list at prime, not text"));
     config->release_refusal(config->context, &refusal);
     spisor_memory_release(manifest);
     release(&scope, &refusal);

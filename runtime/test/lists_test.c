@@ -139,13 +139,13 @@ static void refuses_a_group_that_is_no_list_of_rows_with_an_id(void) {
 
 static const char *CATALOG =
     "{\"format\": 2, \"items\": {"
-    "\"claude-host\": {\"kind\": \"host\", \"versions\": {}, \"latest\": \"1.0.0\", \"application\": {\"id\": \"claude\","
-    " \"label\": \"claude label\", \"binary\": \"claude\", \"home\": {\"candidates\": [\"~/.x\"]}, \"packages\": {}}},"
-    "\"opencode-host\": {\"kind\": \"host\", \"versions\": {}, \"latest\": \"1.0.0\", \"application\": {\"id\": "
-    "\"opencode\", \"label\": \"opencode label\", \"binary\": \"opencode\", \"home\": {\"candidates\": [\"~/.x\"]},"
+    "\"quill-host\": {\"kind\": \"host\", \"versions\": {}, \"latest\": \"1.0.0\", \"application\": {\"id\": \"quill\","
+    " \"label\": \"quill label\", \"binary\": \"quill\", \"home\": {\"candidates\": [\"~/.x\"]}, \"packages\": {}}},"
+    "\"plum-host\": {\"kind\": \"host\", \"versions\": {}, \"latest\": \"1.0.0\", \"application\": {\"id\": "
+    "\"plum\", \"label\": \"plum label\", \"binary\": \"plum\", \"home\": {\"candidates\": [\"~/.x\"]},"
     " \"packages\": {}}},"
-    "\"gemini-host\": {\"kind\": \"host\", \"versions\": {}, \"latest\": \"1.0.0\", \"application\": {\"id\": \"gemini\","
-    " \"label\": \"gemini label\", \"binary\": \"gemini\", \"home\": {\"candidates\": [\"~/.x\"]}, \"packages\": {}}},"
+    "\"fern-host\": {\"kind\": \"host\", \"versions\": {}, \"latest\": \"1.0.0\", \"application\": {\"id\": \"fern\","
+    " \"label\": \"fern label\", \"binary\": \"fern\", \"home\": {\"candidates\": [\"~/.x\"]}, \"packages\": {}}},"
     "\"some-plugin\": {\"kind\": \"plugin\", \"language\": \"typescript\", \"versions\": {}, \"latest\": \"1.0.0\"}}}";
 
 typedef struct lists_scratch {
@@ -166,15 +166,15 @@ static void discard(lists_scratch *place) {
     spisor_memory_release(place->bin);
 }
 
-static void register_claude_host(const lists_scratch *place) {
+static void register_quill_host(const lists_scratch *place) {
     cJSON *request = cJSON_CreateObject();
     cJSON_AddStringToObject(cJSON_AddObjectToObject(request, "places"), "state", place->state);
     cJSON *registration = cJSON_AddObjectToObject(request, "registration");
-    cJSON_AddStringToObject(registration, "id", "claude-host");
+    cJSON_AddStringToObject(registration, "id", "quill-host");
     cJSON_AddStringToObject(registration, "kind", "host");
     cJSON_AddStringToObject(registration, "version", "1.0.0");
     cJSON_AddItemToObject(registration, "application",
-                          parsed("{\"id\": \"claude\", \"label\": \"claude label\", \"binary\": \"claude\","
+                          parsed("{\"id\": \"quill\", \"label\": \"quill label\", \"binary\": \"quill\","
                                  " \"home\": {\"candidates\": [\"~/.x\"]}, \"packages\": {}}"));
     cJSON_AddStringToObject(registration, "home", place->base);
     add_host_provenance(registration, "test", "1.0.0", place->base);
@@ -258,12 +258,12 @@ static const char *state_of(const cJSON *rows, const char *id) {
 static void lists_installed_from_the_registry_detected_from_path_or_a_method_and_the_rest_available(void) {
     lists_scratch place;
     fresh(&place, "applications");
-    register_claude_host(&place);
-    spisor_memory_release(touch_file(place.bin, "opencode" PROGRAM_EXTENSION, "", 0755));
+    register_quill_host(&place);
+    spisor_memory_release(touch_file(place.bin, "plum" PROGRAM_EXTENSION, "", 0755));
     check_json(application_rows(&place, path_environment(place.bin), "[]"),
-               "[{\"id\": \"claude\", \"label\": \"claude label\", \"state\": \"installed\"},"
-               " {\"id\": \"opencode\", \"label\": \"opencode label\", \"state\": \"detected\"},"
-               " {\"id\": \"gemini\", \"label\": \"gemini label\", \"state\": \"available\"}]",
+               "[{\"id\": \"quill\", \"label\": \"quill label\", \"state\": \"installed\"},"
+               " {\"id\": \"plum\", \"label\": \"plum label\", \"state\": \"detected\"},"
+               " {\"id\": \"fern\", \"label\": \"fern label\", \"state\": \"available\"}]",
                "applications");
     discard(&place);
 }
@@ -273,8 +273,8 @@ static void lists_an_application_detected_when_a_method_reports_its_package_inst
     fresh(&place, "method");
     cJSON *rows = application_rows(
         &place, path_environment(""),
-        "[{\"method\": \"npm\", \"item\": \"gemini\", \"package\": \"@x/gemini\", \"answer\": {\"installed\": true}}]");
-    check_text(state_of(rows, "gemini"), "detected", "gemini");
+        "[{\"method\": \"npm\", \"item\": \"fern\", \"package\": \"@x/fern\", \"answer\": {\"installed\": true}}]");
+    check_text(state_of(rows, "fern"), "detected", "fern");
     cJSON_Delete(rows);
     discard(&place);
 }
@@ -291,9 +291,9 @@ static void detects_a_binary_on_path_without_launching_anything(void) {
     char *marker = joined_path(place.base, "ran");
     char program[2048];
     snprintf(program, sizeof program, MARKING_PROGRAM_FORMAT, marker);
-    spisor_memory_release(touch_file(place.bin, "claude" PROGRAM_EXTENSION, program, 0755));
+    spisor_memory_release(touch_file(place.bin, "quill" PROGRAM_EXTENSION, program, 0755));
     cJSON *rows = application_rows(&place, path_environment(place.bin), "[]");
-    check_text(state_of(rows, "claude"), "detected", "claude on PATH");
+    check_text(state_of(rows, "quill"), "detected", "quill on PATH");
     CHECK(spisor_probe_file(marker) != SPISOR_FILE_PRESENT);
     cJSON_Delete(rows);
     spisor_memory_release(marker);
@@ -305,9 +305,9 @@ static void ignores_a_method_answer_about_another_item_or_reporting_not_installe
     fresh(&place, "other");
     cJSON *rows = application_rows(
         &place, path_environment(place.bin),
-        "[{\"method\": \"npm\", \"item\": \"other\", \"package\": \"@x/claude\", \"answer\": {\"installed\": true}},"
-        " {\"method\": \"npm\", \"item\": \"claude\", \"package\": \"@x/claude\", \"answer\": {\"installed\": false}}]");
-    check_text(state_of(rows, "claude"), "available", "claude");
+        "[{\"method\": \"npm\", \"item\": \"other\", \"package\": \"@x/quill\", \"answer\": {\"installed\": true}},"
+        " {\"method\": \"npm\", \"item\": \"quill\", \"package\": \"@x/quill\", \"answer\": {\"installed\": false}}]");
+    check_text(state_of(rows, "quill"), "available", "quill");
     cJSON_Delete(rows);
     discard(&place);
 }
@@ -317,9 +317,9 @@ static void never_detects_from_a_refused_method(void) {
     fresh(&place, "refused");
     cJSON *rows = application_rows(
         &place, path_environment(place.bin),
-        "[{\"method\": \"npm\", \"item\": \"claude\", \"refused\": \"npm is not installed\","
+        "[{\"method\": \"npm\", \"item\": \"quill\", \"refused\": \"npm is not installed\","
         " \"answer\": {\"installed\": true}}]");
-    check_text(state_of(rows, "claude"), "available", "claude");
+    check_text(state_of(rows, "quill"), "available", "quill");
     cJSON_Delete(rows);
     discard(&place);
 }

@@ -140,12 +140,12 @@ static void expect_value(const scratch_home *home, const char *plugin, const cha
 }
 
 static void name_rules(void) {
-    cJSON *named = cJSON_Parse("{\"name\":\"antigravity\"}");
+    cJSON *named = cJSON_Parse("{\"name\":\"opal\"}");
     cJSON *empty = cJSON_Parse("{\"name\":\"\"}");
     cJSON *escaping = cJSON_Parse("{\"name\":\"../x\"}");
     char *name;
     CHECK(runtime_config_name("plugin-id", named, &name) == SPISOR_OK);
-    check_text(name, "antigravity", "declared name");
+    check_text(name, "opal", "declared name");
     spisor_memory_release(name);
     CHECK(runtime_config_name("plugin-id", empty, &name) == SPISOR_OK);
     check_text(name, "plugin-id", "empty name falls back");
@@ -166,8 +166,8 @@ static void name_rules(void) {
 
     scratch_home home;
     fresh_home(&home, "names");
-    write_settings_file(&home, "antigravity", "{\"x\":1}");
-    expect_value(&home, "p", "{\"name\":\"antigravity\"}", "x", "1", "declared name selects the file");
+    write_settings_file(&home, "opal", "{\"x\":1}");
+    expect_value(&home, "p", "{\"name\":\"opal\"}", "x", "1", "declared name selects the file");
     answer refused = get_key(&home, "p", "{\"name\":\"../x\"}", "x");
     expect_refused(&refused, "escaping name");
     finish(&refused);
@@ -867,12 +867,12 @@ static void a_set_refuses_a_value_its_declaration_does_not_take(void) {
     expect_typed_refusal(&home, "tags", "[\"x\",1]", "of the type list takes text at [1], not a number");
     expect_typed_refusal(&home, "pairs", "{\"k\":true}", "of the type key-value takes text at k, not a toggle");
     expect_typed_refusal(&home, "names", "[\"n\",\"\"]", "takes non-empty text at [1], not empty text");
-    expect_typed_refusal(&home, "models", "{\"opus\":[{\"provider\":\"p\",\"model\":7}]}",
-                         "the setting \"models\" of the type structured takes non-empty text at opus[0].model, "
+    expect_typed_refusal(&home, "models", "{\"prime\":[{\"provider\":\"p\",\"model\":7}]}",
+                         "the setting \"models\" of the type structured takes non-empty text at prime[0].model, "
                          "not a number");
-    expect_typed_refusal(&home, "models.opus", "[{\"provider\":\"p\"}]",
-                         "config.set(\"models.opus\"): the setting \"models\" of the type structured takes non-empty "
-                         "text at opus[0].model, not nothing");
+    expect_typed_refusal(&home, "models.prime", "[{\"provider\":\"p\"}]",
+                         "config.set(\"models.prime\"): the setting \"models\" of the type structured takes non-empty "
+                         "text at prime[0].model, not nothing");
     expect_typed_refusal(&home, "outer", "{\"depth\":\"x\"}",
                          "config.set(\"outer\"): the setting \"outer.depth\" of the type number takes a number");
     char path[1400];
@@ -893,8 +893,8 @@ static void a_set_stores_a_value_its_declaration_takes_and_null_always(void) {
     expect_typed_set(&home, "pairs", "{\"k\":\"v\"}");
     expect_typed_set(&home, "anything", "{\"a\":[1,null]}");
     expect_typed_set(&home, "names", "[\"n\"]");
-    expect_typed_set(&home, "models", "{\"opus\":[{\"provider\":\"p\",\"model\":\"m\",\"name\":\"M\"}],\"sonnet\":[]}");
-    expect_typed_set(&home, "models.haiku", "[{\"provider\":\"p\",\"model\":\"h\"}]");
+    expect_typed_set(&home, "models", "{\"prime\":[{\"provider\":\"p\",\"model\":\"m\",\"name\":\"M\"}],\"swift\":[]}");
+    expect_typed_set(&home, "models.little", "[{\"provider\":\"p\",\"model\":\"h\"}]");
     expect_typed_set(&home, "outer", "{\"depth\":1,\"other\":\"x\"}");
     expect_typed_set(&home, "depth", "null");
     expect_typed_set(&home, "models", "null");

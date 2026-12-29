@@ -162,7 +162,7 @@ static void fresh_files(void) {
     write_text(hosts, "reverser.json", record);
     snprintf(record, sizeof record,
              "{\"id\":\"commander\",\"kind\":\"host\",\"version\":\"1\",\"home\":\"%s\","
-             "\"application\":{\"id\":\"claude\"},\"provenance\":"
+             "\"application\":{\"id\":\"quill\"},\"provenance\":"
              "{\"method\":\"npm\",\"version\":\"1\",\"location\":\"%s\",\"os\":\"linux\",\"architecture\":\"x64\","
              "\"installedAt\":\"2026-11-02T10:00:00Z\"},\"requiresCommand\":false,\"commands\":[{\"name\":\"cc\","
              "\"requested\":\"cc\",\"owner\":\"host\",\"state\":\"active\"}],\"changes\":[]}",
@@ -544,7 +544,7 @@ static spisor_status register_a_host(void) {
     provenance.options = &config.root;
     start.runtime = RUNTIME_REGISTRY_START_NATIVE;
     start.entry = "bin/host";
-    registration.id = "claude";
+    registration.id = "quill";
     registration.version = "1.0.0";
     registration.home = place.home;
     registration.application = &names.root;
@@ -1008,7 +1008,7 @@ static spisor_status list_plugins(void) {
 static spisor_status list_applications(void) {
     const runtime_lists_definition *lists = runtime_lists_definition_of();
     runtime_variable environment[] = {{"PATH", place.programs}, {"PATHEXT", ".EXE"}};
-    runtime_list_detection detections[] = {{"opencode-host", 1, NULL}};
+    runtime_list_detection detections[] = {{"plum-host", 1, NULL}};
     runtime_lists_applications_argument argument = SPISOR_INIT(runtime_lists_applications_argument);
     runtime_list answer;
     start_empty(&answer, sizeof answer);
@@ -1145,7 +1145,7 @@ static spisor_status merge_catalogs(void) {
 /** Whether a register left no record behind. */
 static int registered_nothing(void) {
     char record[1300];
-    snprintf(record, sizeof record, "%s/hosts/claude.json", place.state);
+    snprintf(record, sizeof record, "%s/hosts/quill.json", place.state);
     return spisor_probe_file(record) != SPISOR_FILE_PRESENT;
 }
 
@@ -1581,7 +1581,7 @@ static void three_versions_one_referenced(void) {
     marked_version("1.1.0");
     marked_version("2.0.0");
     under_base(bundles, sizeof bundles, "sweep-state/bundles");
-    write_text(bundles, "claude-code.json", "{\"run\":{\"a\":\"1.1.0\"},\"next\":{}}");
+    write_text(bundles, "quill.json", "{\"run\":{\"a\":\"1.1.0\"},\"next\":{}}");
     under_base(results, sizeof results, "sweep-state/results");
     write_text(results, "1-1.json", "\"left\"");
     write_text(results, "2-1.json", "\"fresh\"");
@@ -2326,9 +2326,9 @@ int main(int argc, char **argv) {
     fake_forge_add(5, "alpha", "greeter", forge_file);
     fake_forge_add(6, "bee", "greeter", forge_file);
     CHECK(value_of_text("[{\"id\":\"b\",\"label\":\"x\"},{\"id\":\"a\",\"n\":[1,2]}]", &plugin_rows));
-    CHECK(value_of_text("{\"claude-host\":{\"kind\":\"host\",\"application\":{\"id\":\"claude\",\"label\":\"C\","
-                        "\"binary\":\"probe\"}},\"opencode-host\":{\"kind\":\"host\",\"application\":{\"id\":"
-                        "\"opencode\",\"binary\":\"absent\"}}}",
+    CHECK(value_of_text("{\"quill-host\":{\"kind\":\"host\",\"application\":{\"id\":\"quill\",\"label\":\"C\","
+                        "\"binary\":\"probe\"}},\"plum-host\":{\"kind\":\"host\",\"application\":{\"id\":"
+                        "\"plum\",\"binary\":\"absent\"}}}",
                         &catalog_items));
     CHECK(value_of_text("{\"format\":2,\"items\":{\"a\":{\"kind\":\"plugin\",\"language\":\"typescript\"},\"b\":{\"kind\":\"host\"}}}",
                         &whole_catalog));

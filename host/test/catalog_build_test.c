@@ -490,14 +490,14 @@ static void refuses_a_file_key_the_catalog_would_refuse(void) {
 }
 
 #define STANDARD_MEMBERS                                                                                              \
-    "\"application\": {\"id\": \"claude-code\", \"label\": \"Claude Code\", \"binary\": \"claude\", \"home\": "       \
-    "{\"candidates\": [\"~/.claude\"]}, \"packages\": {\"npm\": \"@anthropic-ai/claude-code\"}}, \"pathCommands\": "  \
-    "{\"requested\": [\"claude\"], \"minimum\": 0}, \"background\": [], \"plugins\": []"
+    "\"application\": {\"id\": \"quill\", \"label\": \"Quill\", \"binary\": \"quill\", \"home\": "                    \
+    "{\"candidates\": [\"~/.quill\"]}, \"packages\": {\"npm\": \"@quill-makers/quill\"}}, \"pathCommands\": "         \
+    "{\"requested\": [\"quill\"], \"minimum\": 0}, \"background\": [], \"plugins\": []"
 
 static char *loader_directory(const char *application_override) {
     char *directory = in_base("loader");
     char manifest[2048];
-    snprintf(manifest, sizeof manifest, "{\"id\": \"claude-code-loader\", \"version\": \"1.0.0\", \"runtime\": \"native\", %s}",
+    snprintf(manifest, sizeof manifest, "{\"id\": \"quill-loader\", \"version\": \"1.0.0\", \"runtime\": \"native\", %s}",
              application_override == NULL ? STANDARD_MEMBERS : application_override);
     write_in(directory, "host.json", manifest);
     return directory;
@@ -511,8 +511,8 @@ static void lists_the_application_of_a_host_json_on_its_host_item_and_its_runtim
     CHECK(host_read_host_directory(&inputs, directory, NULL, &refusal));
     char *path = build(&inputs, &refusal);
     cJSON *catalog = read_back(path);
-    const cJSON *item = item_of(catalog, "claude-code-loader");
-    check_text(text_at(cJSON_GetObjectItemCaseSensitive(item, "application"), "binary"), "claude", "application listed");
+    const cJSON *item = item_of(catalog, "quill-loader");
+    check_text(text_at(cJSON_GetObjectItemCaseSensitive(item, "application"), "binary"), "quill", "application listed");
     check_text(text_at(item, "runtime"), "native", "runtime copied from host.json");
     cJSON_Delete(catalog);
     spisor_memory_release(path);
@@ -636,8 +636,8 @@ static void refuses_an_application_on_anything_but_a_host(void) {
 static void refuses_a_host_json_whose_standard_is_invalid(void) {
     start_case("invalid-standard");
     char *directory = loader_directory(
-        "\"application\": {\"id\": \"claude-code\", \"label\": \"Claude Code\", \"binary\": \"\", \"home\": {\"candidates\": "
-        "[\"~/.claude\"]}, \"packages\": {}}, \"pathCommands\": {\"requested\": [], \"minimum\": 0}, \"background\": [], \"plugins\": []");
+        "\"application\": {\"id\": \"quill\", \"label\": \"Quill\", \"binary\": \"\", \"home\": {\"candidates\": "
+        "[\"~/.quill\"]}, \"packages\": {}}, \"pathCommands\": {\"requested\": [], \"minimum\": 0}, \"background\": [], \"plugins\": []");
     catalog_inputs inputs = {NULL, 0, 0};
     cJSON *refusal = NULL;
     CHECK(!host_read_host_directory(&inputs, directory, NULL, &refusal));
