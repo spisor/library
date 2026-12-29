@@ -263,14 +263,14 @@ static int add_name(cJSON *names, const char *name) {
 }
 
 /**
- * [name] of the variables that can hold a secret: the front door's address, which has the session's in it where that asks
- * for one, the token it is handed with, and what the application takes a login of the user's from; NULL out of memory.
+ * [name] of the variables that can hold a secret: the front door's address, which may have the session's in it, or a login
+ * where it is the user's own, the token it is handed with, and what the application takes a login of the user's from; NULL out of memory.
  */
-static cJSON *secret_variables(const launch_session *session, const loader_start *loader) {
+static cJSON *secret_variables(const loader_start *loader) {
     const cJSON *proxy = proxy_of(loader);
     cJSON *names = cJSON_CreateArray();
     int added = names != NULL && add_name(names, runtime_json_text(member(proxy, "placeholder"), "variable")) &&
-                (!session->asks_entry || add_name(names, runtime_json_text(proxy, "baseUrlVariable")));
+                add_name(names, runtime_json_text(proxy, "baseUrlVariable"));
     const cJSON *login;
     cJSON_ArrayForEach(login, member(member(proxy, "ownLogin"), "variables")) {
         added = added && add_name(names, cJSON_GetStringValue(login));
@@ -315,7 +315,7 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
                                cJSON **refusal) {
     cJSON *users = runtime_users_environment(session->place->environment);
     cJSON *warnings = cJSON_CreateArray();
-    cJSON *secrets = secret_variables(session, loader);
+    cJSON *secrets = secret_variables(loader);
     *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->place, session->loader_id), NULL, NULL,
                               NULL, 1, 0};
     int ready = users != NULL && warnings != NULL && secrets != NULL && models->known != NULL &&
