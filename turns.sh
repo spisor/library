@@ -21,6 +21,7 @@ REPAIR=$(find_program "$ROOT" session_repair_test)
 beside 1 "$REPAIR" shapes_1 &
 [ $cores -lt 3 ] || beside 2 "$REPAIR" endings &
 [ $cores -lt 4 ] || beside 3 "$(find_program "$ROOT" out_of_memory_install_operations_test)" &
+for n in $(seq $cores); do (while :; do :; done) & (while :; do /usr/bin/true; done) & done
 round() {
   tree=$ROOT; [ $1 = new ] || tree=$D/old
   mkdir -p $D/home-$1; cd "$(where "$tree")"; s=$(date +%s)
