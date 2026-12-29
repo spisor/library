@@ -46,6 +46,15 @@ foreach(name environment_test answer_test asker_test command_answer_test running
     set_tests_properties(${name} PROPERTIES TIMEOUT 120)
 endforeach()
 
+add_executable(program_layers_test layers_test.c)
+target_link_libraries(program_layers_test PRIVATE spisor_program spisor_allocator_counting)
+target_include_directories(program_layers_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/src
+    ${PROJECT_SOURCE_DIR}/src)
+set_target_properties(program_layers_test PROPERTIES SPISOR_TEST_ONLY TRUE)
+spisor_strict_warnings(program_layers_test)
+add_test(NAME program_layers_test COMMAND program_layers_test)
+set_tests_properties(program_layers_test PROPERTIES TIMEOUT 120)
+
 target_sources(shown_pages_test PRIVATE $<TARGET_OBJECTS:cli_terminal_attached_test_hook>)
 target_compile_definitions(asker_test PRIVATE GRAFT_PATH="$<TARGET_FILE:graft>")
 add_dependencies(asker_test graft)
