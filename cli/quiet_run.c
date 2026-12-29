@@ -157,28 +157,14 @@ static cJSON *shim_start(const cli_quiet_run *run, int *out_of_memory) {
     return NULL;
 }
 
-/** Whether the system takes every argument of run, which Windows does of UTF-8 alone. */
-static int are_arguments_taken(const cli_quiet_run *run) {
-#if defined(_WIN32)
-    const cJSON *argument;
-    cJSON_ArrayForEach(argument, run->arguments) {
-        const char *text = cJSON_GetStringValue(argument);
-        if (text != NULL && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0) == 0) {
-            return 0;
-        }
-    }
-#endif
-    (void)run;
-    return 1;
-}
-
 static int run_resolved(const cli_quiet_run *run, cli_quiet_answer *answer, cJSON **refusal) {
     int out_of_memory = 0;
-    if (!are_arguments_taken(run)) {
-        const char *parts[2] = {run->executable, " was not started: one of its arguments is no valid UTF-8"};
-        *refusal = cli_refusal(parts, 2, "write it in UTF-8");
+#if defined(_WIN32)
+    if (!cli_are_encoded(run->arguments)) {
+        *refusal = cli_unencoded_refusal(run->executable);
         return 0;
     }
+#endif
     cJSON *start = shim_start(run, &out_of_memory);
     if (out_of_memory) {
         return 0;
