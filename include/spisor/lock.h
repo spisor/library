@@ -31,6 +31,9 @@ spisor_status spisor_try_lock_file(const char *path, spisor_lock **lock);
 /** Releases the lock and closes the file; NULL is accepted and does nothing. */
 void spisor_unlock(spisor_lock *lock);
 
+/** Nobody uses it: the trial of the check. */
+SPISOR_API int spisor_trial_weight(int weight);
+
 #ifdef __cplusplus
 }
 #endif
