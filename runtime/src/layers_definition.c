@@ -252,8 +252,7 @@ static spisor_status close_session(void *context, runtime_layers_session *sessio
     if (runtime_is_inside_caller()) {
         return refuse_inside(refusal);
     }
-    runtime_close_layers(session);
-    return SPISOR_OK;
+    return runtime_close_layers(session) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
 static spisor_status fill_environment(const cJSON *environment, void *filled) {

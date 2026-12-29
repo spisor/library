@@ -17,6 +17,8 @@
 
 #define HOLD_FIX "nothing is needed now; the application runs, and holding its layers is tried again"
 
+#define KEPT_HOLD_FIX "end the program that held it, since the layer runs for as long as that does"
+
 static void free_session(launch_session *session) {
     cJSON_Delete(session->pids);
     cJSON_Delete(session->started);
@@ -45,18 +47,38 @@ static void free_session(launch_session *session) {
     session->renewed = NULL;
 }
 
-static void release_layers(const launch_session *session, const cJSON *layers, double holder) {
+static void tell_of_kept_hold(const launch_session *session, const char *why) {
+    const char *parts[2] = {"spisor could not give back its hold on a layer of the loader: ", why};
+    runtime_tell_with_fix(session, parts, 2, KEPT_HOLD_FIX);
+}
+
+/** Gives back what holder holds of layers, telling of each hold that is refused; 0 when memory ran out for one. */
+static int release_layers(const launch_session *session, const cJSON *layers, double holder) {
+    int is_whole = 1;
     const cJSON *layer;
     cJSON_ArrayForEach(layer, layers) {
         cJSON *refusal = NULL;
-        cJSON_Delete(runtime_processes_release(session->place->state, runtime_layer_identity(layer), holder, &refusal));
+        cJSON *left = runtime_processes_release(session->place->state, runtime_layer_identity(layer), holder, &refusal);
+        if (refusal != NULL) {
+            tell_of_kept_hold(session, runtime_json_text(refusal, "message"));
+        }
+        is_whole = is_whole && (left != NULL || refusal != NULL);
+        cJSON_Delete(left);
         cJSON_Delete(refusal);
     }
+    return is_whole;
 }
 
-static void release_for(const launch_session *session, double holder) {
-    release_layers(session, session->layers, holder);
-    release_layers(session, session->renewed, holder);
+static int release_for(const launch_session *session, double holder) {
+    int is_whole = release_layers(session, session->layers, holder);
+    return release_layers(session, session->renewed, holder) && is_whole;
+}
+
+/** The same where nobody tries it again. */
+static void release_once_for(const launch_session *session, double holder) {
+    if (!release_for(session, holder)) {
+        tell_of_kept_hold(session, "out of memory");
+    }
 }
 
 static void say_what_is_missing(launch_session *session) {
@@ -85,7 +107,7 @@ int runtime_open_session(launch_session *session, cJSON **refusal) {
     session->published = is_ready ? runtime_launch_layers(session, refusal) : NULL;
     if (session->published == NULL) {
         if (is_ready) {
-            release_for(session, session->holder);
+            release_once_for(session, session->holder);
             runtime_end_unready(session);
         }
         free_session(session);
@@ -153,7 +175,7 @@ void runtime_hold_beside_watch(launch_session *session, double application, doub
     end_watching(session);
     session->stopping = 0;
     if (session->application != 0 && session->application != application) {
-        release_for(session, session->application);
+        release_once_for(session, session->application);
     }
     runtime_hold_for_application(session, application, started);
     if (was_watching) {
@@ -161,16 +183,24 @@ void runtime_hold_beside_watch(launch_session *session, double application, doub
     }
 }
 
-void runtime_close_session(launch_session *session) {
+int runtime_give_session_back(launch_session *session) {
     end_watching(session);
+    int is_whole = session->application == 0 || release_for(session, session->application);
+    return release_for(session, session->holder) && is_whole;
+}
+
+void runtime_end_session(launch_session *session) {
     runtime_tell_again(session);
-    if (session->application != 0) {
-        release_for(session, session->application);
-    }
-    release_for(session, session->holder);
     if (session->gave_up) {
         runtime_forget_as_open(session);
     }
     runtime_end_unready(session);
     free_session(session);
+}
+
+void runtime_close_session(launch_session *session) {
+    if (!runtime_give_session_back(session)) {
+        tell_of_kept_hold(session, "out of memory");
+    }
+    runtime_end_session(session);
 }
