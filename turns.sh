@@ -15,7 +15,7 @@ sysctl -n machdep.cpu.brand_string hw.ncpu 2>/dev/null; echo "cores $cores old b
 end=$(( begun + ${MINUTES:-78} * 60 ))
 beside() {
   n=$1; shift; mkdir -p $D/home$n; cd "$(where "$ROOT")"
-  while [ "$(date +%s)" -lt $end ]; do HOME=$D/home$n "$@" > /dev/null 2>&1; done
+  while :; do HOME=$D/home$n "$@" > /dev/null 2>&1; done
 }
 REPAIR=$(find_program "$ROOT" session_repair_test)
 beside 1 "$REPAIR" shapes_1 &
@@ -29,9 +29,9 @@ round() {
   [ $c -eq 0 ] || grep CHECK $D/err $D/out
 }
 k=0
-while [ "$(date +%s)" -lt $(( end - 120 )) ]; do
+while [ "$(date +%s)" -lt $(( end - 60 )) ] || { [ $k -lt 20 ] && [ "$(date +%s)" -lt $(( begun + 55 * 60 )) ]; }; do
   k=$((k+1))
   if [ $((k % 2)) -eq 1 ]; then round old; round new; else round new; round old; fi
 done
-wait
+kill $(jobs -p); wait
 exit 0

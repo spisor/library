@@ -633,15 +633,20 @@ static void say_measured(const ruler *self, double silence) {
     double started = 0;
     double pause_sum = 0;
     double start_sum = 0;
+    double during = 0;
+    int counted = 0;
     for (int index = 0; index < self->count; index++) {
         double end = self->at[index] + self->paused[index] + self->started[index];
         int is_during = end > silence_since && self->at[index] < silence_since + silence;
         paused = is_during && self->paused[index] > paused ? self->paused[index] : paused;
         started = is_during && self->started[index] > started ? self->started[index] : started;
+        during += is_during ? self->paused[index] : 0;
+        counted += is_during;
         pause_sum += self->paused[index];
         start_sum += self->started[index];
     }
-    printf("LATE silence %.0f pause %.0f start %.0f meanpause %.0f meanstart %.0f\n", silence, paused, started,
+    printf("LATE silence %.0f pause %.0f start %.0f duringpause %.0f meanpause %.0f meanstart %.0f\n", silence, paused, started,
+           counted == 0 ? 0 : during / counted,
            pause_sum / self->count, start_sum / self->count);
 }
 
