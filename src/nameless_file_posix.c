@@ -29,9 +29,22 @@ static void close_open(int *descriptor) {
     *descriptor = -1;
 }
 
+static const char *temporary_folder(void) {
+    const char *named = getenv(SPISOR_NAMELESS_FILE_VARIABLE);
+    return named == NULL || *named == '\0' ? FALLBACK_FOLDER : named;
+}
+
+char *spisor_nameless_file_folder(void) {
+    const char *folder = temporary_folder();
+    return spisor_joined_text(&folder, 1);
+}
+
+int spisor_is_nameless_file_refused_by_folder(unsigned long error) {
+    return error != ENOMEM && error != EMFILE && error != ENFILE;
+}
+
 int spisor_open_nameless_file(spisor_stream *write_end, spisor_stream *read_end, unsigned long *error) {
-    const char *named = getenv("TMPDIR");
-    const char *parts[] = {named == NULL || *named == '\0' ? FALLBACK_FOLDER : named, "/spisor-XXXXXX"};
+    const char *parts[] = {temporary_folder(), "/spisor-XXXXXX"};
     char *path = spisor_joined_text(parts, 2);
     *read_end = -1;
     *write_end = path == NULL ? -1 : mkstemp(path);

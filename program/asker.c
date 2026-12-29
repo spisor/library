@@ -18,7 +18,6 @@ struct spisor_program_asker {
     runtime_condition is_settled;
     spisor_program_answer known;
     int is_left;
-    int is_stopped;
     int is_started;
     runtime_thread runner;
     cli_quiet_stop *stop;
@@ -90,17 +89,8 @@ static int settle(spisor_program_asker *asker, cJSON *value, cJSON *refusal) {
     return !is_left;
 }
 
-static int is_stopped(spisor_program_asker *asker) {
-    spisor_mutex_lock(&asker->lock);
-    int is_stopped = asker->is_stopped;
-    spisor_mutex_unlock(&asker->lock);
-    return is_stopped;
-}
-
-/** refusal, why the run from started_at on gave no answer, with the way out of a change that was cut short. */
-static cJSON *refusal_of_run(spisor_program_asker *asker, cJSON *refusal, double started_at) {
-    unsigned most = asker->question->timeout_milliseconds;
-    int is_cut_short = is_stopped(asker) || (most != 0 && runtime_clock_milliseconds() - started_at >= most);
+/** refusal, why the run gave no answer, with the way out of a change that was cut short. */
+static cJSON *refusal_of_run(const spisor_program_asker *asker, cJSON *refusal, int is_cut_short) {
     if (!asker->question->is_change || !is_cut_short || refusal == NULL) {
         return refusal;
     }
@@ -121,7 +111,6 @@ static void run_question(void *argument) {
                          .most_bytes = MOST_BYTES,
                          .stop = asker->stop,
                          .may_be_left = asker->question->goes_on};
-    double started_at = runtime_clock_milliseconds();
     cli_quiet_answer said;
     cJSON *refusal = NULL;
     cJSON *value = NULL;
@@ -129,7 +118,7 @@ static void run_question(void *argument) {
         value = asker->question->read(place, &said, &refusal);
         cli_free_quiet_answer(&said);
     } else {
-        refusal = refusal_of_run(asker, refusal, started_at);
+        refusal = refusal_of_run(asker, refusal, said.is_cut_short);
     }
     if (settle(asker, value, refusal) && place->changed != NULL) {
         place->changed(place->context);
@@ -187,7 +176,6 @@ static void set_asking(spisor_program_asker *asker) {
     asker->known.state = SPISOR_PROGRAM_ASKING;
     asker->known.asked_at = (int64_t)runtime_now_milliseconds();
     asker->is_left = 0;
-    asker->is_stopped = 0;
     spisor_mutex_unlock(&asker->lock);
 }
 
@@ -236,8 +224,8 @@ int spisor_program_look_at_answer(spisor_program_asker *asker, spisor_program_an
 }
 
 /**
- * Ends the run there is, or lets its command go on without it; what then becomes of it is told by is_left and is_stopped,
- * which the caller has set.
+ * Ends the run there is, or lets its command go on without it; what then becomes of it is told by is_left, which the
+ * caller has set.
  */
 static void cut_short(spisor_program_asker *asker) {
     if (asker->stop != NULL && asker->question->goes_on) {
@@ -255,13 +243,6 @@ static void leave_question(spisor_program_asker *asker) {
         asker->known.state = SPISOR_PROGRAM_NOT_ASKED;
         asker->known.asked_at = 0;
     }
-    spisor_mutex_unlock(&asker->lock);
-    cut_short(asker);
-}
-
-static void stop_change(spisor_program_asker *asker) {
-    spisor_mutex_lock(&asker->lock);
-    asker->is_stopped = 1;
     spisor_mutex_unlock(&asker->lock);
     cut_short(asker);
 }
@@ -287,7 +268,7 @@ int spisor_program_wait_for_asker(spisor_program_asker *asker, unsigned millisec
 
 void spisor_program_stop_asker(spisor_program_asker *asker) {
     if (asker->question->is_change) {
-        stop_change(asker);
+        cut_short(asker);
     } else {
         leave_question(asker);
     }

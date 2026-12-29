@@ -12,6 +12,9 @@
 #include <wchar.h>
 #endif
 
+/** Far more than what a program says beside an answer, and little for a disk. */
+#define SPISOR_QUIET_MOST_UNKEPT_BYTES ((uint64_t)64 * 1024 * 1024)
+
 /** An open file as the system names it: a HANDLE on Windows, a descriptor elsewhere. */
 #if defined(_WIN32)
 typedef void *spisor_stream;
@@ -35,7 +38,8 @@ typedef int spisor_stream;
  * them, as when the system holds one in a call nothing ends, it answers with `may_still_run` 1, the outcome the same.
  * As soon as `is_left`, NULL for never and asked with `left_by` as `is_given_up` is, says so, the run answers at once and
  * the child goes on with all it started, also after this process: nothing stops it. What such a run keeps goes through
- * files without a name, so what is written after that is taken by the disk and read by nobody.
+ * files without a name, so what is written after that is taken by the disk and read by nobody. While it is waited for it
+ * is stopped once one of them holds SPISOR_QUIET_MOST_UNKEPT_BYTES more than is kept of it; once left, nothing limits them.
  * On Windows `line`, when not NULL, is the whole command line, which names the program in place of the other two.
  *
  * @implNote Both files are opened here, through the wide APIs on Windows, so a path the child could not take as an
@@ -72,12 +76,16 @@ typedef enum spisor_quiet_outcome {
     SPISOR_QUIET_STOPPED,
     /** Its time was up, or it was given up. */
     SPISOR_QUIET_TIMED_OUT,
+    /** It was stopped for what it wrote to a file. */
+    SPISOR_QUIET_WROTE_TOO_MUCH,
     /** The child was left, and goes on. */
     SPISOR_QUIET_LEFT,
     /** The child ran, and the system would not say how it ended. */
     SPISOR_QUIET_LOST,
     /** Nothing ran, `error` the system's reason. */
     SPISOR_QUIET_NOT_STARTED,
+    /** Nothing ran, since the temporary folder took no file for what it writes, `error` the system's reason. */
+    SPISOR_QUIET_NO_FILE,
     SPISOR_QUIET_OUT_OF_MEMORY
 } spisor_quiet_outcome;
 
@@ -97,8 +105,8 @@ typedef struct spisor_quiet_end {
  * What it writes is read while it runs, so a child writing more than a pipe holds never blocks, and for a moment after
  * it ended, so a grandchild that holds the pipe, as a node shim's node does, never holds the run open. A run that may be
  * left has files in place of pipes, since a write to a pipe nobody reads ends most programs; it answers as the child ends,
- * without that moment. A job on Windows
- * and a process group elsewhere hold what is grouped, the job killed on close and its one handle never inherited, the
+ * without that moment, so what a grandchild says later is not in the answer. A job on Windows and a process group
+ * elsewhere hold what is grouped, the job killed on close and its one handle never inherited, the
  * group killed by a watcher in it (group_watcher.h) once its pipe from this process ends. On every OS a descendant that
  * asks to leave is let go: CREATE_BREAKAWAY_FROM_JOB on Windows, which the job allows, setsid or setpgid elsewhere, so a
  * host an action starts to outlive it does. The stop is taken back as soon as the child is seen to end, so a request
@@ -107,6 +115,8 @@ typedef struct spisor_quiet_end {
  */
 spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *run);
 
+/** What a reason says of a run that wrote too much. */
+#define SPISOR_QUIET_TOO_MUCH "it wrote more than anybody reads and was stopped"
 /** What a reason says of a run that was left. */
 #define SPISOR_QUIET_GOES_ON "nobody waited for it any longer, and it goes on by itself"
 /** What a reason says behind the rest of a run with `may_still_run`. */

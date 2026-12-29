@@ -288,6 +288,16 @@ static void what_goes_on_holds_nothing_of_the_program_that_left_it(const char *t
     wait_for_mark(OUTLIVED);
 }
 
+static void a_change_ended_for_what_it_wrote_says_to_look_again(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    spisor_program_asker *asker = spisor_program_open_asker(&place, &LASTING_CHANGE);
+    CHECK(ask(asker, "[\"flood-on\", \"160000000\"]"));
+    spisor_program_answer answer = settled(asker);
+    expect_failed(&answer, "wrote more than anybody reads", SPISOR_PROGRAM_LOOK_AGAIN);
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+}
+
 static void a_change_that_goes_on_says_to_look_again(void) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
     remove(OUTLIVED);
@@ -398,6 +408,7 @@ int main(int count, char **arguments) {
     what_goes_on_holds_nothing_of_the_program_that_left_it(arguments[0]);
     what_goes_on_can_still_say_something();
     one_that_may_go_on_is_answered_as_any_other();
+    a_change_ended_for_what_it_wrote_says_to_look_again();
     a_change_that_goes_on_says_to_look_again();
     what_was_answered_stays_after_a_stop(&QUESTION);
     what_was_answered_stays_after_a_stop(&CHANGE);

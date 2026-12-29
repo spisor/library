@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include "allocation.h"
+
 #define SHARED (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
 
 static HANDLE open_shared(const wchar_t *path, DWORD access, DWORD flags, int is_inherited) {
@@ -21,6 +23,21 @@ static int open_ends(const wchar_t *path, HANDLE *write_end, HANDLE *read_end) {
     }
     *read_end = open_shared(path, GENERIC_READ, FILE_ATTRIBUTE_NORMAL, 0);
     return *read_end != NULL;
+}
+
+char *spisor_nameless_file_folder(void) {
+    wchar_t folder[MAX_PATH + 1] = L"";
+    GetTempPathW(MAX_PATH + 1, folder);
+    int bytes = WideCharToMultiByte(CP_UTF8, 0, folder, -1, NULL, 0, NULL, NULL);
+    char *text = spisor_memory_allocate((size_t)bytes);
+    if (text != NULL) {
+        WideCharToMultiByte(CP_UTF8, 0, folder, -1, text, bytes, NULL, NULL);
+    }
+    return text;
+}
+
+int spisor_is_nameless_file_refused_by_folder(unsigned long error) {
+    return error != ERROR_NOT_ENOUGH_MEMORY && error != ERROR_OUTOFMEMORY && error != ERROR_TOO_MANY_OPEN_FILES;
 }
 
 int spisor_open_nameless_file(spisor_stream *write_end, spisor_stream *read_end, unsigned long *error) {

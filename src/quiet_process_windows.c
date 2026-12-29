@@ -44,6 +44,7 @@ typedef struct windows_run {
     int is_stopped;
     ULONGLONG ending_until;
     int may_still_run;
+    int has_no_file;
     int is_out_of_memory;
 } windows_run;
 
@@ -63,22 +64,23 @@ static int is_in_files(const windows_run *run) {
     return run->asked->is_left != NULL;
 }
 
-static int open_kept_file(kept_stream *kept, HANDLE *write_end) {
+static int open_kept_file(windows_run *run, kept_stream *kept, HANDLE *write_end) {
     unsigned long error = ERROR_SUCCESS;
     int is_opened = spisor_open_nameless_file(write_end, &kept->read_end, &error);
+    run->has_no_file = !is_opened && spisor_is_nameless_file_refused_by_folder(error);
     SetLastError(error);
     return is_opened;
 }
 
 /** Opens a pipe or a file the child writes *write_end of, for text; 1 also for no text. */
-static int open_kept(const windows_run *run, kept_stream *kept, spisor_quiet_text *text, HANDLE *write_end) {
+static int open_kept(windows_run *run, kept_stream *kept, spisor_quiet_text *text, HANDLE *write_end) {
     SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
     if (text == NULL) {
         return 1;
     }
     kept->text = text;
     if (is_in_files(run)) {
-        return open_kept_file(kept, write_end);
+        return open_kept_file(run, kept, write_end);
     }
     if (!CreatePipe(&kept->read_end, write_end, &inherited, PIPE_BYTES)) {
         kept->read_end = NULL;
@@ -296,6 +298,15 @@ static void drain(const windows_run *run, kept_stream *kept, size_t *taken) {
     }
 }
 
+static int is_too_much(const kept_stream *kept) {
+    return kept->text != NULL && kept->taken > kept->text->most_bytes + SPISOR_QUIET_MOST_UNKEPT_BYTES;
+}
+
+/** Whether a file of the run holds more than anybody reads. */
+static int wrote_too_much(const windows_run *run) {
+    return is_in_files(run) && (is_too_much(&run->kept[0]) || is_too_much(&run->kept[1]));
+}
+
 static int is_given_up(const spisor_quiet_run *asked) {
     return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
 }
@@ -309,7 +320,7 @@ static int is_time_up(windows_run *run, ULONGLONG now, ULONGLONG deadline) {
     if (run->stop != NULL && spisor_process_stop_has_stopped(run->stop)) {
         return now >= ending_until(run);
     }
-    return now >= deadline || is_given_up(run->asked) || is_left(run->asked);
+    return now >= deadline || is_given_up(run->asked) || is_left(run->asked) || wrote_too_much(run);
 }
 
 /**
@@ -354,7 +365,9 @@ static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
             end.outcome = SPISOR_QUIET_LEFT;
             return end;
         }
-        end.outcome = run->is_stopped ? SPISOR_QUIET_STOPPED : SPISOR_QUIET_TIMED_OUT;
+        end.outcome = run->is_stopped       ? SPISOR_QUIET_STOPPED
+                      : wrote_too_much(run) ? SPISOR_QUIET_WROTE_TOO_MUCH
+                                            : SPISOR_QUIET_TIMED_OUT;
         end.exit_code = run->is_stopped ? spisor_process_stop_exit_code() : 0;
         end.may_still_run = run->job.handle == NULL && !end_process(run, process);
         return end;
@@ -404,6 +417,7 @@ spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
         end = run_prepared(&run);
     } else {
         end.error = GetLastError();
+        end.outcome = run.has_no_file ? SPISOR_QUIET_NO_FILE : SPISOR_QUIET_NOT_STARTED;
     }
     int is_out_of_memory = run.is_out_of_memory;
     release(&run);
@@ -419,9 +433,10 @@ void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_R
     const char *said = end->outcome == SPISOR_QUIET_TIMED_OUT ? "it did not exit in time and was stopped"
                        : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
                        : end->outcome == SPISOR_QUIET_LEFT    ? SPISOR_QUIET_GOES_ON
+                       : end->outcome == SPISOR_QUIET_WROTE_TOO_MUCH ? SPISOR_QUIET_TOO_MUCH
                                                               : "Windows did not say how it ended";
     const char *behind = end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : "";
-    if (end->outcome == SPISOR_QUIET_NOT_STARTED) {
+    if (end->outcome == SPISOR_QUIET_NOT_STARTED || end->outcome == SPISOR_QUIET_NO_FILE) {
         snprintf(reason, SPISOR_QUIET_REASON_BYTES, "Windows error %lu%s", end->error, behind);
     } else {
         snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s%s", said, behind);

@@ -103,6 +103,19 @@ static int flood(size_t bytes) {
     return 0;
 }
 
+/** Says half of bytes on each stream, more than anybody keeps, and does not end for an hour. */
+static int flood_on(size_t bytes) {
+    static char block[65536];
+    memset(block, 'a', sizeof block);
+    for (size_t said = 0; said < bytes; said += 2 * sizeof block) {
+        fwrite(block, 1, sizeof block, stdout);
+        fwrite(block, 1, sizeof block, stderr);
+    }
+    fflush(stdout);
+    sleep_seconds(60 * 60);
+    return 0;
+}
+
 static int count_input(void) {
     int count = 0;
     while (fgetc(stdin) != EOF) {
@@ -207,6 +220,9 @@ static int run(int count, char **arguments) {
     }
     if (strcmp(word, "flood") == 0 && count == 3) {
         return flood((size_t)atoi(arguments[2]));
+    }
+    if (strcmp(word, "flood-on") == 0 && count == 3) {
+        return flood_on((size_t)atoi(arguments[2]));
     }
     if (strcmp(word, "count-input") == 0) {
         return count_input();

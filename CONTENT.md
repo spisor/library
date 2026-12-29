@@ -1835,7 +1835,9 @@ name, is linked from its every object without `runtime`, so what needs more does
   input is at its end, and its output, up to what the caller allows, and the end of its standard error are answered with
   the exit code; what was cut is said. The timeout, a stop from another thread and the end of this process end it with
   every program it started, except one that left its process group or its job. What it leaves behind when it ends by
-  itself goes on, so asking a program that starts a service leaves the service running. On Windows the program behind the
+  itself goes on, so asking a program that starts a service leaves the service running. One that may be let go writes to
+  files in the temporary folder, which is named when it takes none, and is ended once it wrote 64 MiB more than is kept;
+  once let go, nothing limits it. On Windows the program behind the
   batch file npm wrote is started itself (`cli/npm_shim.h`).
 - **A child in the terminal** (`cli/child.h`): one that stops itself with Ctrl+Z has this program and the rest of its
   group stop too, so the shell has its prompt, and `fg` has all of them go on; one that stops its whole group is not

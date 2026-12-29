@@ -55,6 +55,7 @@ typedef struct posix_run {
     int is_stopped;
     double ending_until;
     int may_still_run;
+    int has_no_file;
     pid_t child;
     spisor_group_watcher watcher;
 } posix_run;
@@ -85,15 +86,19 @@ static int is_in_files(const posix_run *run) {
     return run->asked->is_left != NULL;
 }
 
-static int open_file_ends(int ends[2]) {
+static int open_file_ends(posix_run *run, int ends[2]) {
     unsigned long error = 0;
-    return spisor_open_nameless_file(&ends[1], &ends[0], &error) ? 0 : (int)error;
+    if (spisor_open_nameless_file(&ends[1], &ends[0], &error)) {
+        return 0;
+    }
+    run->has_no_file = spisor_is_nameless_file_refused_by_folder(error);
+    return (int)error;
 }
 
 /** Opens the pipe or the file of a stream that is kept; 0, also for no text, or the errno. */
-static int open_kept(const posix_run *run, kept_stream *kept, spisor_quiet_text *text) {
+static int open_kept(posix_run *run, kept_stream *kept, spisor_quiet_text *text) {
     int ends[2] = {-1, -1};
-    int error = text == NULL ? 0 : is_in_files(run) ? open_file_ends(ends) : open_pipe(ends);
+    int error = text == NULL ? 0 : is_in_files(run) ? open_file_ends(run, ends) : open_pipe(ends);
     kept->text = text;
     kept->read_end = error == 0 ? ends[0] : -1;
     kept->write_end = error == 0 ? ends[1] : -1;
@@ -336,6 +341,15 @@ static spisor_quiet_end end_of_status(const posix_run *run, int status) {
     return end;
 }
 
+static int is_too_much(const kept_stream *kept) {
+    return kept->text != NULL && kept->taken > kept->text->most_bytes + SPISOR_QUIET_MOST_UNKEPT_BYTES;
+}
+
+/** Whether a file of the run holds more than anybody reads. */
+static int wrote_too_much(const posix_run *run) {
+    return is_in_files(run) && (is_too_much(&run->kept[0]) || is_too_much(&run->kept[1]));
+}
+
 static int is_given_up(const spisor_quiet_run *asked) {
     return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
 }
@@ -347,7 +361,8 @@ static int is_left(const spisor_quiet_run *asked) {
 /** Whether the child is waited for no longer: a stopped one for as long as it may take to end, any other until deadline. */
 static int is_time_up(posix_run *run, double deadline) {
     double now = spisor_monotonic_milliseconds();
-    return run->is_stopped ? now >= ending_until(run) : now > deadline || is_given_up(run->asked) || is_left(run->asked);
+    return run->is_stopped ? now >= ending_until(run)
+                           : now > deadline || is_given_up(run->asked) || is_left(run->asked) || wrote_too_much(run);
 }
 
 /** Waits no longer for the child, which is reaped once it ends. */
@@ -379,7 +394,9 @@ static spisor_quiet_end await_end(posix_run *run) {
             return end;
         }
         if (is_time_up(run, deadline)) {
-            end.outcome = run->is_stopped ? SPISOR_QUIET_STOPPED : SPISOR_QUIET_TIMED_OUT;
+            end.outcome = run->is_stopped       ? SPISOR_QUIET_STOPPED
+                          : wrote_too_much(run) ? SPISOR_QUIET_WROTE_TOO_MUCH
+                                                : SPISOR_QUIET_TIMED_OUT;
             end.exit_code = run->is_stopped ? spisor_process_stop_exit_code() : 0;
             end.may_still_run = !end_child(run);
             return end;
@@ -395,8 +412,10 @@ static spisor_quiet_end run_child(posix_run *run) {
     close_end(&run->kept[1].write_end);
     error = error != 0 ? error : hold_group(run);
     if (error != 0) {
-        spisor_quiet_end end = {error == ENOMEM ? SPISOR_QUIET_OUT_OF_MEMORY : SPISOR_QUIET_NOT_STARTED, 0,
-                                (unsigned long)error, run->may_still_run};
+        spisor_quiet_outcome outcome = error == ENOMEM      ? SPISOR_QUIET_OUT_OF_MEMORY
+                                       : run->has_no_file ? SPISOR_QUIET_NO_FILE
+                                                          : SPISOR_QUIET_NOT_STARTED;
+        spisor_quiet_end end = {outcome, 0, (unsigned long)error, run->may_still_run};
         return end;
     }
     spisor_quiet_end end = await_end(run);
@@ -430,6 +449,7 @@ void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_R
                        : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
                        : end->outcome == SPISOR_QUIET_LEFT    ? SPISOR_QUIET_GOES_ON
                        : end->outcome == SPISOR_QUIET_LOST    ? "the system did not say how it ended"
-                                                              : strerror((int)end->error);
+                       : end->outcome == SPISOR_QUIET_WROTE_TOO_MUCH ? SPISOR_QUIET_TOO_MUCH
+                                                                     : strerror((int)end->error);
     snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s%s", said, end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : "");
 }
