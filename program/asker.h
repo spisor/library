@@ -39,7 +39,9 @@ typedef struct spisor_program_question {
     int is_change;
     /**
      * Whether its command goes on by itself where it would be ended for being left, stopped or closed, since it may be
-     * starting something other programs use by then. Its answer is dropped, and one that takes too long is ended still.
+     * starting something other programs use by then. Its answer is dropped. One that takes too long while it is waited
+     * for is ended still; one that hangs once it was let go is ended by nobody but the user. It holds no file, terminal
+     * or lock of this program, and what it still writes finds no reader.
      */
     int goes_on;
 } spisor_program_question;
