@@ -198,8 +198,12 @@ static void answer_route(http_fixture *fixture, fixture_socket connection, const
         hold_until_stopped(fixture);
         return;
     }
-    int length = snprintf(status_line, sizeof status_line, "HTTP/1.1 %d Fixture\r\nConnection: close\r\n%s",
-                          route->status, route->extra_headers == NULL ? "" : route->extra_headers);
+    const char *extra = route->extra_headers == NULL ? "" : route->extra_headers;
+    int length = snprintf(status_line, sizeof status_line, "HTTP/1.1 %d Fixture\r\nConnection: close\r\n",
+                          route->status);
+    send_all(connection, status_line, (size_t)length);
+    send_all(connection, extra, strlen(extra));
+    length = 0;
     if (route->etag != NULL) {
         length += snprintf(status_line + length, sizeof status_line - (size_t)length, "ETag: %s\r\n", route->etag);
     }

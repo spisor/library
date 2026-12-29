@@ -28,6 +28,7 @@
 #define elapsed_clock_milliseconds() ((double)GetTickCount64())
 #else
 #include <sys/resource.h>
+#include <unistd.h>
 
 #include "monotonic_clock.h"
 #define elapsed_clock_milliseconds() spisor_monotonic_milliseconds()
@@ -41,6 +42,8 @@
  */
 
 #define SMALL_BODY "small body"
+#define HEAD_PAST_THE_LIMIT 70000
+#define FILES_TAKEN_AT_MOST 128
 #define LARGE_BODY_LENGTH (3u * 1024u * 1024u)
 #define BYTE_LIMIT 1000u
 #define PROMPT_MILLISECONDS 2000.0
@@ -1191,7 +1194,9 @@ static spisor_status copy_until(const runtime_http *http, const char *url, size_
     for (size_t taken = 0; status == SPISOR_OK && taken < enough;) {
         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
         status = http->read(http->context, body, &chunk, NULL);
-        taken += fwrite(chunk.bytes, 1, chunk.length, file);
+        if (status == SPISOR_OK) {
+            taken += fwrite(chunk.bytes, 1, chunk.length, file);
+        }
         http->release_chunk(http->context, &chunk);
     }
     http->release_body(http->context, body);
@@ -1684,6 +1689,104 @@ static void expect_an_untaken_chunk_cut_off(const runtime_http *http, http_fixtu
     release_answer(http, &response);
     http->release_refusal(http->context, &refusal);
 }
+
+/** The server did answer, so its author is told of the limit and not of a network that failed. */
+static void a_head_past_the_limit_is_refused_naming_it(void) {
+    static char headers[HEAD_PAST_THE_LIMIT + 16];
+    memset(headers, 'x', sizeof headers);
+    memcpy(headers, "X-Long: ", 8);
+    memcpy(headers + HEAD_PAST_THE_LIMIT, "\r\n", 3);
+    http_route route = small_route();
+    route.extra_headers = headers;
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "headlong", &scope, &manifest);
+    if (http != NULL) {
+        char url[128];
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        runtime_http_request request = request_of(url);
+        CHECK(http->open(http->context, &request, &response, &refusal) == SPISOR_REFUSED);
+        if (!holds(refusal.detail, "64 KiB of headers") || holds(refusal.detail, "/small") ||
+            !holds(refusal.fix, "headers")) {
+            fprintf(stderr, "a head past the limit: \"%s\" / \"%s\"\n", refusal.detail, refusal.fix);
+            check_failures++;
+        }
+        http->release_refusal(http->context, &refusal);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+#if !defined(_WIN32)
+/** Every file this process may still open, taken until they are given back. */
+typedef struct taken_files {
+    int files[FILES_TAKEN_AT_MOST];
+    size_t count;
+    struct rlimit before;
+} taken_files;
+
+static void take_every_file(taken_files *taken) {
+    struct rlimit few;
+    taken->count = 0;
+    CHECK(getrlimit(RLIMIT_NOFILE, &taken->before) == 0);
+    few = taken->before;
+    few.rlim_cur = FILES_TAKEN_AT_MOST;
+    CHECK(setrlimit(RLIMIT_NOFILE, &few) == 0);
+    while (taken->count < FILES_TAKEN_AT_MOST && (taken->files[taken->count] = dup(0)) >= 0) {
+        taken->count++;
+    }
+}
+
+static void give_every_file_back(taken_files *taken) {
+    while (taken->count > 0) {
+        close(taken->files[--taken->count]);
+    }
+    CHECK(setrlimit(RLIMIT_NOFILE, &taken->before) == 0);
+}
+
+static void expect_refused_for_open_files(const runtime_http *http, const char *url) {
+    static taken_files taken;
+    runtime_http_request request = request_of(url);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    take_every_file(&taken);
+    spisor_status status = http->open(http->context, &request, &response, &refusal);
+    give_every_file_back(&taken);
+    if (status != SPISOR_REFUSED || !holds(refusal.detail, "may open no more files") ||
+        !holds(refusal.detail, "its limit is 128") || !holds(refusal.fix, "ulimit")) {
+        fprintf(stderr, "with every file open: %d \"%s\" / \"%s\"\n", (int)status,
+                refusal.detail == NULL ? "" : refusal.detail, refusal.fix == NULL ? "" : refusal.fix);
+        check_failures++;
+    }
+    http->release_refusal(http->context, &refusal);
+}
+
+/** A system that lets a process open few files is met long before the scope's own limit. */
+static void a_process_that_may_open_no_more_files_is_told_so(void) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "filehoarder", &scope, &manifest);
+    if (http != NULL) {
+        char url[128];
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        expect_refused_for_open_files(http, url);
+        CHECK(access_lets_through(http, url));
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+#endif
 
 /** A chunk left untaken holds the transfer no longer than its deadline or its idle limit allows. */
 static void a_chunk_left_untaken_is_cut_off_at_the_transfer_limits(void) {
@@ -2299,6 +2402,10 @@ static const named_test TESTS[] = {
     NAMED(a_request_short_of_its_cancel_is_malformed),
     NAMED(a_scope_holds_a_bounded_number_of_open_responses),
     NAMED(a_chunk_left_untaken_is_cut_off_at_the_transfer_limits),
+    NAMED(a_head_past_the_limit_is_refused_naming_it),
+#if !defined(_WIN32)
+    NAMED(a_process_that_may_open_no_more_files_is_told_so),
+#endif
     NAMED(a_url_rewritten_while_open_runs_never_reaches_another_origin),
     NAMED(releasing_the_scope_ends_an_open_waiting_for_its_head),
     NAMED(releasing_the_scope_ends_an_open_waiting_on_a_redirect),

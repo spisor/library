@@ -23,7 +23,9 @@
  *     for (size_t taken = 0; status == SPISOR_OK && taken < enough;) {
  *         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
  *         status = http->read(http->context, body, &chunk, NULL);
- *         taken += fwrite(chunk.bytes, 1, chunk.length, file);
+ *         if (status == SPISOR_OK) {
+ *             taken += fwrite(chunk.bytes, 1, chunk.length, file);
+ *         }
  *         http->release_chunk(http->context, &chunk);
  *     }
  *     http->release_body(http->context, body);
@@ -84,7 +86,7 @@ extern "C" {
 /**
  * The most bodies one plugin's scope holds open at once: each holds a thread and a connection until its transfer is
  * over and it is released, so an `open` past them is refused until the plugin releases one. A system that lets the
- * process open fewer files, as macOS does unless told otherwise, refuses sooner.
+ * process open fewer files, as macOS does unless told otherwise, refuses sooner, and the refusal names its limit.
  */
 #define RUNTIME_HTTP_OPEN_RESPONSES 256
 
