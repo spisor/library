@@ -943,7 +943,7 @@ static void say_warnings(const launch_session *session, const cJSON *record) {
     const cJSON *warning;
     cJSON_ArrayForEach(warning, member(record, "warnings")) {
         const char *parts[2] = {"spisor: ", cJSON_IsString(warning) ? warning->valuestring : ""};
-        host_say(session->caller, parts, 2);
+        host_say(session->caller, parts, 2, NULL);
     }
 }
 

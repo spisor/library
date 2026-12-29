@@ -3,10 +3,10 @@
 
 #include "session_caller.h"
 
-/** The caller a command is: it writes each line to stderr, and every wait ends once a stop was asked for (cli/stops.h). */
+/** The caller a command is: it writes each entry to stderr, and every wait ends once a stop was asked for (cli/stops.h). */
 extern const host_caller host_command_caller;
 
-/** Writes line and its end to stderr, the say of a command; context is not read. */
-void host_write_line(void *context, const char *line);
+/** Writes line to stderr, and fix unless it is NULL as a line of its own after it, for a command; context is not read. */
+void host_write_entry(void *context, const char *line, const char *fix);
 
 #endif

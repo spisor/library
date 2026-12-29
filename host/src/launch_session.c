@@ -102,9 +102,7 @@ void host_hold_for_application(launch_session *session, double application) {
     if (!host_join_layers(session, application, &refusal)) {
         const char *parts[2] = {"spisor could not hold the layers of the loader for the application: ",
                                 refusal == NULL ? "out of memory" : runtime_json_text(refusal, "message")};
-        const char *fix[1] = {"fix: " HOLD_FIX};
-        host_tell(session, parts, 2);
-        host_tell(session, fix, 1);
+        host_tell_with_fix(session, parts, 2, HOLD_FIX);
     }
     cJSON_Delete(refusal);
 }

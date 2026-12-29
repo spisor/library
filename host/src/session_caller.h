@@ -11,20 +11,21 @@
 typedef enum host_wait { HOST_WAIT_OPENING, HOST_WAIT_LEAVING } host_wait;
 
 /**
- * say gets each line the user is to read, without a line end and with nothing in it a terminal acts on; asks_to_stop is
+ * say gets each entry the user is to read, a line and what they can do about it, NULL for nothing, neither with a line end
+ * or anything a terminal acts on; asks_to_stop is
  * whether such a wait is to be given up now, asked by each at least every 100 ms, and only reads. Both are called on the
  * thread that opens or closes the session and on that of its watch.
  */
 typedef struct host_caller {
     void *context;
-    void (*say)(void *context, const char *line);
+    void (*say)(void *context, const char *line, const char *fix);
     int (*asks_to_stop)(void *context, host_wait wait);
 } host_caller;
 
-/** Says parts as one line; nothing to a caller that is NULL. */
-void host_say(const host_caller *caller, const char *const *parts, size_t count);
+/** Says parts as one line with fix, NULL for none, as one entry; nothing to a caller that is NULL. */
+void host_say(const host_caller *caller, const char *const *parts, size_t count, const char *fix);
 
-/** Says parts and the refusal's message as one line, then its fix as the user can run it as another. */
+/** Says parts and the refusal's message as one line, with its fix as the user can run it. */
 void host_say_refusal(const host_caller *caller, const char *const *parts, size_t count, const cJSON *refusal);
 
 /** Whether the caller asks for such a wait to end; never one that is NULL. */
