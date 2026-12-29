@@ -204,11 +204,13 @@ typedef struct runtime_layers_definition {
     uint32_t size;
     void *context;
     /**
-     * Forms the session or joins the one other launches of the loader hold, and waits until each layer serves, is known
-     * to stay away or `asks_to_stop` ends the wait. After a stop or a refusal this process holds no layer, and of those
-     * it started none is left but for two: one another launch holds stays, and one that still saves when a wait for
-     * LEAVING is stopped too ends within its own time. Refused for a second session of the process, and for a `version`
-     * that is not the one in use, when nothing is switched and the user is to start the program again.
+     * Forms the session or joins the one other launches of the loader hold, and waits until its front door serves or is
+     * known to be missing, as `front_door` then says, or `asks_to_stop` ends the wait. No more is promised: any other
+     * plugin may still be awaited or missing then, and may come or go later, and `look` tells how each stands. After a stop
+     * or a refusal this process holds no layer, and of those it started none is left but for two: one another launch
+     * holds stays, and one that still saves when a wait for LEAVING is stopped too ends within its own time. Refused
+     * for a second session of the process, and for a `version` that is not the one in use, when nothing is switched and
+     * the user is to start the program again.
      *
      * @blocking
      * @param caller Required, with both operations.
