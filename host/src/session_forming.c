@@ -729,6 +729,47 @@ int host_starts_in_vain(const launch_session *session, const cJSON *wire, const 
 }
 
 /**
+ * Counts the end of a front door that others hold and this launch starts anew, unless that was done, another layer's end
+ * is why or it said why it refused, and ends the pause it was to be started after; 0 when memory runs out.
+ *
+ * @implNote The run about to start writes over the one record of that end, and as long as the time a pause is over stands,
+ * the next end passes for counted.
+ */
+static int note_front_door(const launch_session *session, cJSON *wire) {
+    const cJSON *front = session->layers->child;
+    runtime_layer_look look;
+    int noted = runtime_look_at_layer(session->context->state, host_layer_identity(front), &look);
+    int has_ended = noted && look.life == LAYER_ENDED;
+    int is_new = noted && host_is_end_new(wire, front, &look) && runtime_json_text(look.record, "refused") == NULL;
+    int another = is_new ? host_has_new_end(session, wire) : 0;
+    noted = noted && another >= 0 && (!is_new || another || host_note_end(session, wire, front, &look) > 0);
+    runtime_end_look(&look);
+    return noted && (!has_ended || runtime_set_layer_back(wire, language_of(front), 0));
+}
+
+static int has_front_door_ended(const launch_session *session) {
+    runtime_layer_look look;
+    int has_ended = runtime_look_at_layer(session->context->state, host_layer_identity(session->layers->child), &look) &&
+                    look.life == LAYER_ENDED;
+    runtime_end_look(&look);
+    return has_ended;
+}
+
+/** note_front_door for a session of one layer, which has no wire record before an end is counted; 0 as begin_anew. */
+static int note_front_door_alone(const launch_session *session, cJSON **refusal) {
+    runtime_session_place place = host_session_place(session);
+    int out_of_memory = 0;
+    if (host_is_held_by_others(session) != 1 || !has_front_door_ended(session)) {
+        return 1;
+    }
+    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    wire = wire != NULL || out_of_memory ? wire : runtime_new_session_wire(refusal);
+    int noted = wire != NULL && note_front_door(session, wire) && runtime_write_session_wire(&place, wire, refusal);
+    cJSON_Delete(wire);
+    return noted;
+}
+
+/**
  * Notes in wire what ended of a session a launch joins; 0 with *refusal set or out of memory.
  *
  * @implNote A front door that is still starting when a layer it waits for ends connects to nothing, so it is replaced.
@@ -835,7 +876,8 @@ static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
         session->lateness = session->lateness == LATE_TO_FORM_ANEW ? FORMED_ANEW : session->lateness;
         taken = begin_anew(session, wire, refusal);
     } else if (taken && wire != NULL) {
-        taken = (is_again ? leave_out_what_failed(session, wire, refusal) : note_what_ended(session, wire, refusal)) &&
+        taken = (held == 0 || note_front_door(session, wire)) &&
+                (is_again ? leave_out_what_failed(session, wire, refusal) : note_what_ended(session, wire, refusal)) &&
                 runtime_write_session_wire(&place, wire, refusal);
     }
     cJSON_Delete(wire);
@@ -868,7 +910,8 @@ static int form_alone(launch_session *session, int is_again, double deadline, cJ
         formed = host_join_layers(session, session->holder, refusal);
         session->outdated = pid_of(session, front);
     }
-    return formed && host_form_layers(session, deadline, refusal);
+    return formed && (front == NULL || note_front_door_alone(session, refusal)) &&
+           host_form_layers(session, deadline, refusal);
 }
 
 /**

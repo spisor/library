@@ -3210,6 +3210,40 @@ static void a_front_door_alone_is_started_again(void) {
     end_world(&world);
 }
 
+/** Whether a pause of the front door is under way, so its end was counted. */
+static int is_pausing(const host_world *world) {
+    cJSON *wire = json_in(world->base.state, "wire/" LOADER_ID ".json");
+    const cJSON *front = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(wire, "repairs"), "c");
+    int pauses = cJSON_GetObjectItemCaseSensitive(front, "due") != NULL;
+    cJSON_Delete(wire);
+    return pauses;
+}
+
+/**
+ * A window opened once the front door ended starts it itself, before another window counted that end or in its pause;
+ * that end and the one of the run it started count as any other.
+ */
+static void an_end_a_new_window_meets_counts(int is_counted, const char *label) {
+    host_world world;
+    window windows[2];
+    install_session_world_requiring(&world, label, ONLY_CONSUMER);
+    open_reachable(&world, &windows[0], "one");
+    expect_front_door_back(&world, 1);
+    long ended = layer_pid(&world, LOADER_ID);
+    kill_pid(ended);
+    CHECK(gone_within(ended, STOP_ALLOWANCE));
+    CHECK(!is_counted || awaits(is_pausing, &world, REPAIR_MILLISECONDS));
+    open_reachable(&world, &windows[1], "two");
+    expect_front_door_back(&world, 3);
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&windows[0], "lost its plugins", REPAIR_MILLISECONDS));
+    CHECK(awaits_told(&windows[1], "lost its plugins", REPAIR_MILLISECONDS));
+    CHECK(!is_reachable() && starts_of(&world, CONSUMER) == MOST_STARTS);
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
 static void a_front_door_alone_that_crashes_for_ever_is_given_up(void) {
     host_world world;
     window only;
@@ -3601,6 +3635,8 @@ int main(int count, char **arguments) {
     if (is_asked(only, "alone")) {
         a_repair_of_a_session_before_delays_none_of_this_one();
         a_front_door_alone_is_started_again();
+        an_end_a_new_window_meets_counts(0, "alone-uncounted");
+        an_end_a_new_window_meets_counts(1, "alone-paused");
         a_front_door_alone_that_crashes_for_ever_is_given_up();
     }
     if (is_asked(only, "reopening")) {
