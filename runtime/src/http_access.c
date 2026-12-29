@@ -25,6 +25,8 @@
     "\"setting:<key>\"} with that setting holding %s, and with a \"member\" when the setting is a list of records "    \
     "holding it there, or with %s itself as the target"
 
+#define PAST_ASCII_FIX "if %s is the server a setting names, write its host there in that form; otherwise "
+
 /**
  * What a url is checked for, and by which entries: those of `mode`. `fault_of` judges what a setting holds and
  * `takes_literal` a target the manifest writes out, which may be `any` when `takes_any`.
@@ -117,14 +119,15 @@ static int write_detail(char **detail, const char *url, const char *plugin, cons
 }
 
 static int write_fix(char **fix, const access_purpose *purpose, const char *url, const char *plugin,
-                     const char *origin) {
+                     const char *origin, const runtime_left_out *left_out) {
     if (download_is_metadata_url(url)) {
         return runtime_append_text(fix, METADATA_FIX);
     }
     if (purpose == &REACHING && download_travels_in_clear(url)) {
         return runtime_append_text(fix, PRIVATE_FIX, plugin, origin);
     }
-    return runtime_append_text(fix, REFUSAL_FIX, plugin, origin, origin);
+    return (!left_out->has_host_past_ascii || runtime_append_text(fix, PAST_ASCII_FIX, origin)) &&
+           runtime_append_text(fix, REFUSAL_FIX, plugin, origin, origin);
 }
 
 static spisor_status refuse_origin(const runtime_plugin_scope *scope, const access_purpose *purpose, const char *reach,
@@ -140,7 +143,7 @@ static spisor_status refuse_origin(const runtime_plugin_scope *scope, const acce
     char *detail = NULL;
     char *fix = NULL;
     int written = write_detail(&detail, url, plugin, reach, origin, omitted) &&
-                  write_fix(&fix, purpose, url, plugin, origin);
+                  write_fix(&fix, purpose, url, plugin, origin, &left_out);
     spisor_status status = written ? spisor_refuse_as(refusal, SPISOR_REFUSED, detail, fix) : SPISOR_OUT_OF_MEMORY;
     spisor_memory_release(detail);
     spisor_memory_release(fix);

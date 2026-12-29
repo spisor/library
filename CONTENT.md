@@ -709,8 +709,10 @@ user listed there and nothing else. A target counts only as an https url, as pla
 target nor a default names one, and a name such as `nas.local` is https only, since it can lead elsewhere. A refusal
 over a private address says that a default does not count. The four addresses where a cloud machine hands out its own
 credentials (169.254.169.254, 169.254.170.2, `fd00:ec2::254` and `fd20:ce::254`) are refused by any scheme, listed or
-not, and the refusal says why. An item that names no such url, holds no text there or is no record is left out and the
-rest count; a refusal then names its place, such as `endpoints[2].baseUrl`, and never its value, which may hold a key.
+not, and the refusal says why. A host in letters past ASCII is not turned into its `xn--` form, since a second
+reading of it could differ from the one the request was written with; the refusal names the form to write. An item that
+names no such url, holds no text there or is no record is left out and the rest count; a refusal then
+names its place, such as `endpoints[2].baseUrl`, and never its value, which may hold a key.
 A member that is no text, on an entry that is no `network` one of mode `connect` or `proxy`, or beside a target that
 is no setting, is refused when the scope opens, as is a default that holds anything in a setting a member is named of,
 since such an entry reaches what the user listed and nothing more. A setting an access entry of any kind names as its

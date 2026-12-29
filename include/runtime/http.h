@@ -52,7 +52,8 @@
  * counts only as an https url, or as plain http to `localhost`, `127.0.0.1` or `[::1]`, and one the user set in a
  * setting also as plain http to an address of the private network, written as the address (`travels_in_clear` below),
  * which neither a literal target nor a default names; an item that names none is left out, a refusal telling its
- * place and never its value, and the rest count. Such a setting is the user's: the plugin's own `config.set` refuses
+ * place and never its value, and the rest count. A host is written there in its ASCII form
+ * (`xn--...`), as a request carries it. Such a setting is the user's: the plugin's own `config.set` refuses
  * it, and it is never read from the settings files the plugin is handed, so a plugin cannot grant itself a target. A
  * request through a proxy is checked against its url, and the proxy's own origin must be one of those targets too, in
  * a setting as an http url wherever it stands. A redirect is followed only to an origin the same check allows, so

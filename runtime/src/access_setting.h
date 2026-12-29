@@ -29,11 +29,15 @@ typedef struct runtime_access_setting {
 spisor_status runtime_access_setting_allows(const runtime_plugin_scope *scope, const runtime_access_setting *setting,
                                             const char *url, int *allowed);
 
-/** What of the settings a plugin's access names could not be read as a target, told by place and never by value. */
+/**
+ * What of the settings a plugin's access names could not be read as a target, told by place and never by value;
+ * `has_host_past_ascii` is set when one of them is a url left out for its host's letters.
+ */
 typedef struct runtime_left_out {
     char text[1024];
     size_t length;
     size_t unnamed;
+    int has_host_past_ascii;
 } runtime_left_out;
 
 void runtime_left_out_start(runtime_left_out *left_out);

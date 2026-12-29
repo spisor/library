@@ -14,6 +14,9 @@
  */
 int runtime_is_http_url(const char *url);
 
+/** Whether `url` writes its host with bytes past ASCII, as `https://` and a name in its own letters does. */
+int runtime_is_host_past_ascii(const char *url);
+
 /** Why no request may go to `url`, a target a user set, to follow "is"; NULL when one may. */
 const char *runtime_fault_of_url(const char *url);
 

@@ -7,6 +7,7 @@
 #include "config.h"
 #include "download/origin.h"
 #include "json_members.h"
+#include "url_fault.h"
 
 /** Room for a `, and <count> more` after the places named, whatever the count. */
 #define COUNT_SIZE 32
@@ -123,9 +124,11 @@ static void name_fault(runtime_left_out *left_out, const char *format, ...) {
 }
 
 /** What keeps a text of the setting from being a target, NULL for one that is; `own` is what the user set alone. */
-static const char *fault_in(const runtime_access_setting *setting, const cJSON *own, const char *text) {
+static const char *fault_in(runtime_left_out *left_out, const runtime_access_setting *setting, const cJSON *own,
+                            const char *text) {
     const char *fault = setting->fault_of(text);
     if (fault != NULL) {
+        left_out->has_host_past_ascii |= setting->is_reached && runtime_is_host_past_ascii(text);
         return fault;
     }
     int needs_user = setting->is_reached && download_travels_in_clear(text);
@@ -136,7 +139,7 @@ static void name_item_fault(runtime_left_out *left_out, const runtime_access_set
                             size_t index, const char *text) {
     const char *dot = setting->member == NULL ? "" : ".";
     const char *member = setting->member == NULL ? "" : setting->member;
-    const char *fault = text == NULL ? NULL : fault_in(setting, own, text);
+    const char *fault = text == NULL ? NULL : fault_in(left_out, setting, own, text);
     if (text == NULL) {
         name_fault(left_out, "%s[%zu] holds no text%s%s", setting->key, index, setting->member == NULL ? "" : " ", member);
     } else if (fault != NULL) {
@@ -149,7 +152,7 @@ static void name_faults(runtime_left_out *left_out, const runtime_access_setting
     const cJSON *item;
     size_t index = 0;
     if (setting->member == NULL && cJSON_IsString(value)) {
-        const char *fault = fault_in(setting, own, value->valuestring);
+        const char *fault = fault_in(left_out, setting, own, value->valuestring);
         if (fault != NULL) {
             name_fault(left_out, "the setting %s is %s", setting->key, fault);
         }
