@@ -726,7 +726,9 @@ scope's release, so none outlives its scope and the library can be unloaded afte
 every place taken waits for those, at most until its request's deadline, which that wait counts into, and is refused
 then or when none is ending. A process that may open no more files, which
 macOS sets at 256 unless told otherwise, is told so with its limit, and an answer whose headers pass 64 KiB is refused
-naming that. A chunk left untaken holds its transfer no
+naming that. A certificate the system refuses is told with what is wrong with it, and never counts as a route's failure;
+a proxy that failed is told with its address, never its login, and where it is named, but for one a route chose, whose
+address stays with the route plugin (`http_fault.c`). A chunk left untaken holds its transfer no
 longer than the request's deadline or idle limit, after which the transfer is cut off, so a plugin cannot keep threads
 and connections past its own limits. The scope's release ends every transfer still running and waits until the last is
 over; a body the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is freed whole at

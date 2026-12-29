@@ -7,6 +7,7 @@
 #include "allocation.h"
 #include "download/fetch.h"
 #include "download/origin.h"
+#include "http_fault.h"
 #include "spisor/definition.h"
 #include "thread.h"
 
@@ -69,6 +70,7 @@ typedef struct transfer_end {
     int host_unresolved;
     int head_too_large;
     uint64_t open_file_limit;
+    runtime_http_fault fault;
 } transfer_end;
 
 /** A redirect the reachable check refused, why, and the origin it led to. */
@@ -481,6 +483,7 @@ static void settle(void *context, const download_answer *answer) {
     transfer->end.host_unresolved = answer->host_unresolved;
     transfer->end.head_too_large = answer->head_too_large != 0;
     transfer->end.open_file_limit = answer->open_file_limit;
+    runtime_http_fault_keep(&transfer->end.fault, answer);
     runtime_condition_wake_all(&transfer->changed);
     spisor_mutex_unlock(&transfer->lock);
 }
@@ -570,6 +573,12 @@ static const char *cut_detail(download_cut cut) {
 
 /** The refusal of what intisy/download settled, worded here from its outcome, since its own text names the url. */
 static spisor_status refuse_outcome(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
+    char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
+    name_origin(transfer, origin, sizeof origin);
+    spisor_status faulted = runtime_http_fault_refuse(&transfer->end.fault, origin, refusal);
+    if (faulted != SPISOR_NONE) {
+        return faulted;
+    }
     switch (transfer->end.outcome) {
     case DOWNLOAD_REFUSED:
         return refuse_refused(transfer, refusal);
@@ -673,6 +682,7 @@ int runtime_http_transfer_route_through(runtime_http_transfer *transfer, const c
     transfer->owned.proxy = proxy_copy;
     transfer->owned.proxy_user = user_copy;
     transfer->owned.proxy_password = password_copy;
+    transfer->end.fault.is_routed = proxy != NULL;
     transfer->request.proxy = proxy_copy;
     transfer->request.proxy_user = user_copy;
     transfer->request.proxy_password = password_copy;
@@ -684,6 +694,7 @@ int runtime_http_transfer_failed(runtime_http_transfer *transfer) {
     spisor_mutex_lock(&transfer->lock);
     failed = transfer->thread_started && transfer->end.ended && !transfer->head_arrived && !transfer->cancelled &&
              !transfer->hop.refused && !transfer->end.head_too_large && transfer->end.open_file_limit == 0 &&
+             transfer->end.fault.certificate_faults == 0 &&
              !transfer->out_of_memory && transfer->expired == LIMIT_NONE &&
              transfer->end.outcome != DOWNLOAD_OUT_OF_MEMORY && transfer->end.outcome != DOWNLOAD_CANCELLED;
     spisor_mutex_unlock(&transfer->lock);
