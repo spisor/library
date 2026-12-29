@@ -348,9 +348,12 @@ host_executable(variables_json_test variables_json_test variables_json_test.c $<
 target_include_directories(variables_json_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 add_test(NAME host_variables_json_test COMMAND variables_json_test)
 
-# The files that time a launch, built with clocks the test sets; the objects they are linked with read the real ones.
+# The file that times the layers of a launch, built with clocks the test sets; the objects it is linked with read the real
+# ones, and what it asks of the rest of a session stands in the test.
+set(sleeping_machine_objects ${host_test_runtime_objects})
+list(REMOVE_ITEM sleeping_machine_objects $<TARGET_OBJECTS:runtime_layers>)
 host_executable(sleeping_machine_test sleeping_machine_test sleeping_machine_test.c
-    ${PROJECT_SOURCE_DIR}/runtime/src/session_hanging.c ${host_test_runtime_objects})
+    ${PROJECT_SOURCE_DIR}/runtime/src/session_hanging.c ${sleeping_machine_objects})
 target_include_directories(sleeping_machine_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 target_compile_definitions(sleeping_machine_test PRIVATE runtime_now_milliseconds=set_wall_milliseconds
     runtime_clock_milliseconds=set_awake_milliseconds)
