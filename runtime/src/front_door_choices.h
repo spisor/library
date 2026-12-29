@@ -7,17 +7,17 @@
 #define RUNTIME_LEFT_OUT "leftOut"
 
 /**
- * settings as the loader of standard reads them, a copy: every plugin whose manifest declares `frontDoor`, itself a
- * loader's front door, and which standard does not require has RUNTIME_LEFT_OUT set in place of its `enabled`. A
- * standard that is no loader's, one without `plugins`, or NULL, reads them as they are, settings that are no object as
- * empty ones. NULL when memory runs out.
+ * settings as the host of registration reads them, a copy: every plugin whose manifest declares `frontDoor`, itself a
+ * host's front door, and which this one does not require has RUNTIME_LEFT_OUT set in place of its `enabled`. A host that
+ * runs no session of plugins, or NULL, reads them as they are, settings that are no object as empty ones. NULL when
+ * memory runs out.
  *
- * @implNote Every loader reads the portable settings, so a front door enabled there would else listen in the session of
- * another loader's application. Its own manifest says what it is, so nothing is asked of loaders removed since.
+ * @implNote Every host reads the portable settings, so a front door enabled there would else listen in the session of
+ * another one's application. Its own manifest says what it is, so nothing is asked of hosts removed since.
  */
-cJSON *runtime_settings_of_standard(const cJSON *settings, const cJSON *standard, const char *cache);
+cJSON *runtime_settings_of_host(const cJSON *settings, const cJSON *registration, const char *cache);
 
-/** runtime_settings_of_standard with the standard host_id carries installed at version, NULL for none. */
-cJSON *runtime_settings_of_loader(const cJSON *settings, const char *cache, const char *host_id, const char *version);
+/** runtime_settings_of_host with the registration host_id has under state, none when it cannot be read. */
+cJSON *runtime_settings_of_registered(const cJSON *settings, const char *state, const char *host_id, const char *cache);
 
 #endif
