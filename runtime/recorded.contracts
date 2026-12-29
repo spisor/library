@@ -3113,9 +3113,9 @@ operation terminal_program draw status
 struct terminal_program terminal_program sized 2
   member size u32 none - - -
   member context context none - - -
-contract spisor.http 2
+contract spisor.http.2 1
   made-at-run-time
-definition runtime_http 11
+definition runtime_http 12
 operation runtime_http open status
   parameter context context input none - - -
   parameter request pointer input struct runtime_http_request - -
@@ -3124,7 +3124,7 @@ operation runtime_http open status
   blocks
 operation runtime_http read status
   parameter context context input none - - -
-  parameter response pointer input struct runtime_http_response - -
+  parameter body handle input none runtime_http_body - release_body
   parameter chunk pointer answer struct runtime_http_chunk - release_chunk
   parameter refusal pointer refusal struct spisor_refusal - release_refusal
   blocks
@@ -3139,6 +3139,9 @@ operation runtime_http cancel status
 operation runtime_http release_response nothing
   parameter context context input none - - -
   parameter response pointer answer struct runtime_http_response - -
+operation runtime_http release_body nothing
+  parameter context context input none - - -
+  parameter body handle input none runtime_http_body - release_body
 operation runtime_http release_chunk nothing
   parameter context context input none - - -
   parameter chunk pointer answer struct runtime_http_chunk - -
@@ -3150,7 +3153,7 @@ operation runtime_http release_refusal nothing
   parameter refusal pointer refusal struct spisor_refusal - -
 operation runtime_http limited status
   parameter context context input none - - -
-  parameter response pointer input struct runtime_http_response - -
+  parameter body handle input none runtime_http_body - release_body
   parameter refusal pointer refusal struct spisor_refusal - release_refusal
 operation runtime_http travels_in_clear status
   parameter context context input none - - -
@@ -3167,7 +3170,7 @@ struct runtime_http spisor_refusal sized 4
   member detail text none - - -
   member fix text none - - -
   member storage storage none - - -
-struct runtime_http runtime_http_request sized 22
+struct runtime_http runtime_http_request sized 23
   member size u32 none - - -
   member url text none - - -
   member method text none - - -
@@ -3194,14 +3197,15 @@ struct runtime_http runtime_http_request sized 22
 struct runtime_http runtime_http_header unsized 0
   member name text none - - -
   member value text none - - -
-struct runtime_http runtime_http_response sized 5
+struct runtime_http runtime_http_response sized 8
   member size u32 none - - -
   member status i64 none - - -
   member headers array struct runtime_http_header header_count -
   member header_count size none - - -
-  member storage storage none - - -
   member all_headers array struct runtime_http_header all_header_count -
   member all_header_count size none - - -
+  member body handle none runtime_http_body - release_body
+  member storage storage none - - -
 struct runtime_http runtime_http_chunk sized 4
   member size u32 none - - -
   member bytes bytes none - length -
@@ -3667,4 +3671,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3669
+end 3673

@@ -49,7 +49,7 @@ static void install_refusal_world(host_world *world, const http_fixture *server)
     list_loader_requiring(base, LOADER_ID, "1.0.0", application, "[]", 0, "[]",
                           "[\"" LATER "\", \"" INSIDER "\", \"" KEPT "\"]");
     list_fetcher(world, KEPT, NEEDED(RUNTIME_HTTP_SERVICE), "", server);
-    list_fetcher(world, LATER, NEEDED(RUNTIME_HTTP_SERVICE), "\"contracts\": {\"" RUNTIME_HTTP_SERVICE "\": 3}, ", server);
+    list_fetcher(world, LATER, NEEDED(RUNTIME_HTTP_SERVICE), "\"contracts\": {\"" RUNTIME_HTTP_SERVICE "\": 2}, ", server);
     list_fetcher(world, INSIDER, NEEDED_BESIDE_HTTP(HOST_ONLY_SERVICE), "", server);
     list_hinted_library(base);
     list_staged_c_host(base);
@@ -84,7 +84,7 @@ int main(void) {
     http_fixture *server = http_fixture_start(&GREETING_ROUTE, 1);
     host_world world;
     install_refusal_world(&world, server);
-    expect_refused(&world, LATER, "needs revision 3 of \"" RUNTIME_HTTP_SERVICE "\", and revision 2 is offered");
+    expect_refused(&world, LATER, "needs revision 2 of \"" RUNTIME_HTTP_SERVICE "\", and revision 1 is offered");
     expect_refused(&world, INSIDER, "needs \"" HOST_ONLY_SERVICE "\", which is not offered");
     expect_runs(&world, KEPT);
     spisor_memory_release(http_fixture_stop(server));

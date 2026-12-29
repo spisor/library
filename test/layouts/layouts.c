@@ -330,9 +330,10 @@ static void print_http_layouts(void) {
     FIELD(runtime_http_response, status);
     FIELD(runtime_http_response, headers);
     FIELD(runtime_http_response, header_count);
-    FIELD(runtime_http_response, storage);
     FIELD(runtime_http_response, all_headers);
     FIELD(runtime_http_response, all_header_count);
+    FIELD(runtime_http_response, body);
+    FIELD(runtime_http_response, storage);
     SIZE(runtime_http_response);
     FIELD(runtime_http_chunk, size);
     FIELD(runtime_http_chunk, bytes);
@@ -346,6 +347,7 @@ static void print_http_layouts(void) {
     FIELD(runtime_http, open_cancel);
     FIELD(runtime_http, cancel);
     FIELD(runtime_http, release_response);
+    FIELD(runtime_http, release_body);
     FIELD(runtime_http, release_chunk);
     FIELD(runtime_http, release_cancel);
     FIELD(runtime_http, release_refusal);

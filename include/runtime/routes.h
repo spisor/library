@@ -3,8 +3,8 @@
 
 /**
  * @file
- * runtime's `spisor.routes`: the one route deciding which way every plugin's `spisor.http` request leaves, directly or through a
- * proxy. A scope answers it under the id RUNTIME_ROUTES_SERVICE, beside `spisor.http`, only to a plugin whose access holds a
+ * runtime's `spisor.routes`: the one route deciding which way every plugin's `spisor.http.2` request leaves, directly or through a
+ * proxy. A scope answers it under the id RUNTIME_ROUTES_SERVICE, beside `spisor.http.2`, only to a plugin whose access holds a
  * `network` entry of mode `route` with the target `any`. No library declares it and no function answers it: a scope
  * makes one for each such plugin, described by runtime's description of runtime_routes.
  *

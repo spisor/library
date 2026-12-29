@@ -331,9 +331,10 @@ weivel_contract(runtime_text pages.0 DEFINITION runtime_pages_definition
     ${PROJECT_SOURCE_DIR}/include/runtime/environment.h ${PROJECT_SOURCE_DIR}/include/runtime/pages.h
     TEXT_OF ${PROJECT_SOURCE_DIR}/include/terminal/pages.contracts
     ${spisor_contract_roles})
-foreach(service IN ITEMS http routes session)
-    weivel_contract(runtime_text spisor.${service} DEFINITION runtime_${service} MADE_AT_RUN_TIME
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/${service}.h
+foreach(service IN ITEMS http.2 routes session)
+    string(REGEX REPLACE "[.][0-9]+$" "" service_name ${service})
+    weivel_contract(runtime_text spisor.${service} DEFINITION runtime_${service_name} MADE_AT_RUN_TIME
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/${service_name}.h
         ${spisor_contract_roles})
 endforeach()
 set(runtime_standard_headers ${weivel_standard_SOURCE_DIR}/include/weivel)
