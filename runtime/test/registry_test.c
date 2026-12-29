@@ -254,7 +254,9 @@ static void expect_unregistrable(cJSON *registration, const char *named) {
 
 static cJSON *registration_saying(const char *label, const char *front_door, const char *requires_json) {
     cJSON *registration = registration_for("acme", "1.0.0", "npm", FIXTURE_HOME);
-    cJSON_AddStringToObject(registration, "label", label);
+    if (label != NULL) {
+        cJSON_AddStringToObject(registration, "label", label);
+    }
     if (front_door != NULL) {
         cJSON_AddStringToObject(registration, "frontDoor", front_door);
     }
@@ -295,6 +297,12 @@ static void a_registration_keeps_what_its_host_says_of_itself_until_the_next_say
     register_read(&place, registration_saying("Acme", NULL, NULL));
     fetched = loaded_directly(&place, "acme");
     CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "requires") == NULL);
+    cJSON_Delete(fetched);
+
+    register_read(&place, registration_saying(NULL, "nib", NULL));
+    fetched = loaded_directly(&place, "acme");
+    check_text(runtime_json_text(fetched, "frontDoor"), "nib", "the front door of a host.json without a label");
+    CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "label") == NULL);
     cJSON_Delete(fetched);
 }
 
