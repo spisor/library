@@ -9,8 +9,6 @@
 #include "session/session_world.h"
 #include "refusal_json.h"
 
-#define ONE_LAYER "[\"" CONSUMER "\", \"" OWN_PROVIDER "\"]"
-#define TWO_LAYERS "[\"" CONSUMER "\", \"" PROVIDER "\"]"
 /** Longer than a window waits between two looks at its session, and than a layer between two of its own. */
 #define LOOKED_AT_MILLISECONDS 12000
 #define REFUSING_MILLISECONDS 5000

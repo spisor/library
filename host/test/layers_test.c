@@ -11,6 +11,7 @@
 #include "json_members.h"
 #include "runtime/layers.h"
 #include "session_layers.h"
+#include "spisor/json_value.h"
 #include "thread.h"
 
 #if !defined(_WIN32)
@@ -372,6 +373,91 @@ static void what_is_enabled_since_is_told_apart(void) {
     end_world(&world);
 }
 
+/** Installs the front door as version, whose description says that number wherever it speaks of settings. */
+static void install_front_door(host_world *world, const char *version) {
+    char described[512];
+    snprintf(described, sizeof described,
+             "{\"consumes\": [\"session.numbers\"]}, \"config\": {\"defaults\": {\"mark\": \"%s\"}}, "
+             "\"access\": [{\"kind\": \"network\", \"target\": \"%s\", \"mode\": \"connect\", \"why\": \"to ask\"}]",
+             version, version);
+    list_numbers_plugin(world, CONSUMER, version, "c", described);
+    write_catalog(&world->base);
+    CHECK(world_install(world, NULL, world->bin) == 0);
+}
+
+static void check_json(const spisor_value *value, const char *format, const char *version, const char *label) {
+    char expected[256];
+    snprintf(expected, sizeof expected, format, version);
+    cJSON *said = NULL;
+    CHECK(value != NULL && spisor_json_of_value(value, &said) == SPISOR_OK);
+    char *text = said == NULL ? NULL : cJSON_PrintUnformatted(said);
+    check_text(text, expected, label);
+    cJSON_free(text);
+    cJSON_Delete(said);
+}
+
+static void expect_front_runs(const host_world *world, const char *version, const char *label) {
+    char *folder = runtime_joined(world->base.state, "bundles/runs/" LOADER_ID);
+    spisor_directory_listing files = {NULL, 0};
+    char writer[32];
+    char running[64];
+    int found = 0;
+    snprintf(writer, sizeof writer, "%ld.", layer_pid(world, LOADER_ID));
+    snprintf(running, sizeof running, "\"" CONSUMER "\":\"%s\"", version);
+    CHECK(spisor_list_directory(folder, &files) == SPISOR_OK);
+    for (size_t index = 0; index < files.count; index++) {
+        if (strncmp(files.entries[index].name, writer, strlen(writer)) == 0) {
+            char *path = runtime_joined(folder, files.entries[index].name);
+            char *record = read_text_file(path);
+            expect_contains(record, running, label);
+            spisor_memory_release(record);
+            spisor_memory_release(path);
+            found++;
+        }
+    }
+    CHECK(found == 1);
+    spisor_free_directory_listing(&files);
+    spisor_memory_release(folder);
+}
+
+/** Opens and ends a session whose front door is to describe itself as version does. */
+static void expect_described(const host_world *world, const char *version, const char *label) {
+    listener told = new_listener(world);
+    runtime_layers_open_answer answer = SPISOR_INIT(runtime_layers_open_answer);
+    CHECK(open_for(world, &told, VERSION, &answer, NULL) == SPISOR_OK && answer.session != NULL);
+    expect_front_runs(world, version, label);
+    check_json(answer.front_door.config, "{\"defaults\":{\"mark\":\"%s\"}}", version, label);
+    check_json(answer.front_door.access,
+               "[{\"kind\":\"network\",\"target\":\"%s\",\"mode\":\"connect\",\"why\":\"to ask\"}]", version, label);
+    runtime_layers_session *session = answer.session;
+    service()->release_open_answer(service()->context, &answer);
+    close_session(session);
+    release_session(session);
+}
+
+/** The front door's layer of the last session is gone, so the next one starts what the settings say then. */
+static void await_front_gone(const host_world *world) {
+    CHECK(gone_within(layer_pid(world, LOADER_ID), END_MILLISECONDS));
+}
+
+static void the_front_door_says_its_settings_in_the_version_that_runs(const char *plugins, const char *label) {
+    host_world world;
+    window opened;
+    install_session_world_requiring(&world, label, plugins);
+    install_front_door(&world, "1.1.0");
+    open_window(&world, &opened, "running");
+    install_front_door(&world, "1.2.0");
+    expect_described(&world, "1.1.0", "beside a window that runs the version of before");
+    close_window(&world, &opened);
+    await_front_gone(&world);
+    set_portable(&world.base, "plugins." CONSUMER ".pin", cJSON_CreateString("1.1.0"));
+    expect_described(&world, "1.1.0", "pinned below another version that is installed");
+    await_front_gone(&world);
+    set_portable(&world.base, "plugins." CONSUMER ".pin", cJSON_CreateString("1.2.0"));
+    expect_described(&world, "1.2.0", "pinned to that one");
+    end_world(&world);
+}
+
 static const char *value_of(const runtime_layers_environment_answer *answer, const char *name) {
     for (size_t index = 0; index < answer->variable_count; index++) {
         if (strcmp(answer->variables[index].name, name) == 0) {
@@ -473,6 +559,8 @@ int main(int count, char **arguments) {
     a_say_that_does_not_return_keeps_no_other_launch_from_forming_the_session();
     a_close_during_a_repair_leaves_no_layer();
     what_is_enabled_since_is_told_apart();
+    the_front_door_says_its_settings_in_the_version_that_runs(TWO_LAYERS, "service-described");
+    the_front_door_says_its_settings_in_the_version_that_runs(ONE_LAYER, "service-described-alone");
 #if !defined(_WIN32)
     a_program_gets_its_own_signals_while_a_session_opens();
 #endif

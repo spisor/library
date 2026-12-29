@@ -1,5 +1,8 @@
 #include "layers_session.h"
 
+#include <math.h>
+
+#include "action_manifest.h"
 #include "allocation.h"
 #include "atomic.h"
 #include "definition_support.h"
@@ -10,7 +13,10 @@
 #include "refusal_json.h"
 #include "registry.h"
 #include "required_plugins.h"
+#include "run_records.h"
 #include "session_entry.h"
+#include "session_layers.h"
+#include "session_look.h"
 
 #ifdef _WIN32
 #include <process.h>
@@ -173,6 +179,56 @@ static const char *why_front_door_is_missing(const runtime_layers_session *sessi
     return language == NULL ? NULL : runtime_json_text(session->launch.said, language);
 }
 
+/** What the front door's layer runs, NULL while there is none, or with *out_of_memory set. */
+static cJSON *front_run(const runtime_layers_session *session, int *out_of_memory) {
+    const cJSON *front = cJSON_GetArrayItem(session->starts, 0);
+    runtime_session_layer layer;
+    if (front == NULL) {
+        return NULL;
+    }
+    *out_of_memory = !runtime_read_session_layer(session->place.state, runtime_layer_identity(front), &layer);
+    if (*out_of_memory) {
+        return NULL;
+    }
+    cJSON *run = isnan(layer.pid) ? NULL
+                                  : runtime_run_of_process(session->place.state, session->loader_id, layer.pid,
+                                                           out_of_memory);
+    runtime_free_session_layer(&layer);
+    return run;
+}
+
+/**
+ * The plugin.json of the front door in the version that runs, NULL when it cannot be read, or with *out_of_memory set.
+ *
+ * @implNote A session that is joined goes on with the version it began with, whatever this launch would start.
+ */
+static cJSON *front_door_manifest(const runtime_layers_session *session, int *out_of_memory) {
+    const char *front_door = runtime_json_text(session->registration, "frontDoor");
+    cJSON *run = front_door == NULL ? NULL : front_run(session, out_of_memory);
+    const cJSON *versions = runtime_json_text(run, front_door) == NULL ? session->plugins : run;
+    cJSON *refusal = NULL;
+    int is_read = front_door != NULL && !*out_of_memory;
+    cJSON *manifest = is_read ? runtime_manifest_among(session->place.cache, versions, session->loader_id, front_door,
+                                                       &refusal)
+                              : NULL;
+    *out_of_memory = *out_of_memory || (front_door != NULL && manifest == NULL && refusal == NULL);
+    cJSON_Delete(refusal);
+    cJSON_Delete(run);
+    return manifest;
+}
+
+/** Adds what the front door says of its settings; 0 when memory runs out. */
+static int add_settings(const runtime_layers_session *session, cJSON *front_door) {
+    int out_of_memory = 0;
+    cJSON *manifest = front_door_manifest(session, &out_of_memory);
+    cJSON *config = cJSON_DetachItemFromObjectCaseSensitive(manifest, "config");
+    cJSON *access = cJSON_DetachItemFromObjectCaseSensitive(manifest, "access");
+    int is_config_added = config == NULL || runtime_add_owned(front_door, "config", config);
+    int is_access_added = access == NULL || runtime_add_owned(front_door, "access", access);
+    cJSON_Delete(manifest);
+    return !out_of_memory && is_config_added && is_access_added;
+}
+
 cJSON *runtime_layers_front_door_of(const runtime_layers_session *session) {
     const cJSON *published = session->launch.published;
     const char *address = runtime_json_text(published, "address");
@@ -182,7 +238,8 @@ cJSON *runtime_layers_front_door_of(const runtime_layers_session *session) {
                    runtime_json_add_text(front_door, "why", is_missing ? why_front_door_is_missing(session) : NULL) &&
                    runtime_json_add_text(front_door, "address", address) &&
                    (address == NULL || add_asked_address(session, front_door, address)) &&
-                   runtime_json_add_text(front_door, "authorization", runtime_json_text(published, "authorization"));
+                   runtime_json_add_text(front_door, "authorization", runtime_json_text(published, "authorization")) &&
+                   add_settings(session, front_door);
     if (!is_built) {
         runtime_free_front_door(front_door);
         front_door = NULL;
