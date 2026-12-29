@@ -61,8 +61,9 @@ static void a_typescript_plugin_calls_a_c_provider_and_the_stop_leaves_nothing(v
 }
 
 /**
- * Kills the provider's process while a read waits in it: the call fails with a reason, and the open window is answered
- * again. Which processes serve it afterwards is the session's own matter.
+ * Kills the provider's process while a read waits in it: the call had left, so the consumer hears that its outcome is
+ * unknown and not that it was refused, and the open window is answered again. Which processes serve it afterwards is the
+ * session's own matter.
  */
 static void kill_the_provider_during_a_read(host_world *world, const session *running) {
     write_in(world->base.root, REQUEST, "wait");
@@ -70,7 +71,7 @@ static void kill_the_provider_during_a_read(host_world *world, const session *ru
     kill_pid(running->provider);
     await_report(world, "consumer lost its call: ");
     char *lost = reported_by(world, "consumer lost its call: ");
-    expect_contains(lost, "the connection to the program providing it ended", "why the read failed");
+    check_text(lost, "consumer lost its call: next answered that its outcome is unknown.\n", "what the lost read said");
     spisor_memory_release(lost);
     expect_greeted_again(world, "again");
     program status;

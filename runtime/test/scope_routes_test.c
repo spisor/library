@@ -836,7 +836,7 @@ static void a_route_that_refuses_or_chooses_wrongly_refuses_the_request(void) {
         expect_refused_naming_the_route(&world, &route, "chose no way", NULL);
         end_route(&route);
         start_route(&route, SPISOR_OUTCOME_UNKNOWN, NULL);
-        expect_refused_naming_the_route(&world, &route, "chose no way", "refused");
+        expect_refused_naming_the_route(&world, &route, "chose no way", "refused to choose");
         end_route(&route);
         start_route(&route, SPISOR_OK, NULL);
         route.proxy_user = "lonely";
