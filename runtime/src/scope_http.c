@@ -15,7 +15,7 @@
 #include "standard_refusal.h"
 #include "thread.h"
 
-#define REQUEST_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, redirects_answered)
+#define REQUEST_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, empty_body_sent)
 #define RESPONSE_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_response, storage)
 #define CHUNK_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_chunk, storage)
 #define REQUEST_HEADER "runtime/http.h's runtime_http_request"
@@ -113,17 +113,32 @@ static spisor_status refuse_released_scope(spisor_refusal *refusal) {
 }
 
 /**
+ * Waits, the lock held, while every place is taken and one is about to be free, until the body's transfer is cancelled
+ * or its deadline passes.
+ */
+static void wait_for_place(runtime_scope_bodies *bodies, const runtime_http_body *body) {
+    const double until = runtime_http_transfer_deadline(body->transfer);
+    while (!bodies->ended && bodies->count >= RUNTIME_HTTP_OPEN_RESPONSES && bodies->ending > 0 &&
+           runtime_http_transfer_check(body->transfer, NULL) == SPISOR_OK) {
+        double left = until - runtime_clock_milliseconds();
+        if (until < 0.0) {
+            runtime_condition_wait(&bodies->changed, &bodies->lock);
+        } else if (left > 0.0) {
+            runtime_condition_wait_for(&bodies->changed, &bodies->lock, left);
+        } else {
+            return;
+        }
+    }
+}
+
+/**
  * Lists a body in one of the scope's places, its transfer counted as running, refusing when the scope was released or
- * every place is taken. A place whose body was released is waited for, since its transfer is about to be over, until
- * the new body's own cancel is cancelled.
+ * every place is taken. A place whose body was released is waited for, since its transfer is about to be over.
  */
 static spisor_status list_body(runtime_scope_bodies *bodies, runtime_http_body *body, spisor_refusal *refusal) {
     spisor_status status = SPISOR_OK;
     spisor_mutex_lock(&bodies->lock);
-    while (!bodies->ended && bodies->count >= RUNTIME_HTTP_OPEN_RESPONSES && bodies->ending > 0 &&
-           runtime_http_transfer_check(body->transfer, NULL) == SPISOR_OK) {
-        runtime_condition_wait(&bodies->changed, &bodies->lock);
-    }
+    wait_for_place(bodies, body);
     if (bodies->ended) {
         status = refuse_released_scope(refusal);
     } else if (bodies->count >= RUNTIME_HTTP_OPEN_RESPONSES) {
@@ -230,6 +245,9 @@ static const char *unusable_member(const runtime_http_request *request) {
     }
     if (request->redirects_answered > 1) {
         return "redirects_answered";
+    }
+    if (request->empty_body_sent > 1) {
+        return "empty_body_sent";
     }
     return request->limited > 1 ? "limited" : NULL;
 }
@@ -623,10 +641,8 @@ static spisor_status entered_clear_note(void *context, const char *url, const ch
 
 void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
-    static const runtime_condition quiet = RUNTIME_CONDITION_INIT;
     runtime_http *http = &scope->http;
     scope->bodies.lock = unlocked;
-    scope->bodies.changed = quiet;
     http->size = (uint32_t)sizeof *http;
     http->context = scope;
     http->open = entered_open_response;

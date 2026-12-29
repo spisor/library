@@ -109,7 +109,7 @@ struct runtime_http_transfer {
     owned_request owned;
     download_request request;
     runtime_http_listener listener;
-    double started_at;
+    double deadline_at;
     int head_arrived;
     int64_t status;
     runtime_http_header *headers;
@@ -191,14 +191,16 @@ static void free_owned(owned_request *owned) {
 }
 
 static int copy_body(const runtime_http_request *request, owned_request *owned) {
-    if (request->body_length == 0) {
+    if (request->body_length == 0 && !request->empty_body_sent) {
         return 1;
     }
-    owned->body = spisor_memory_allocate(request->body_length);
+    owned->body = spisor_memory_allocate(request->body_length == 0 ? 1 : request->body_length);
     if (owned->body == NULL) {
         return 0;
     }
-    memcpy(owned->body, request->body, request->body_length);
+    if (request->body_length > 0) {
+        memcpy(owned->body, request->body, request->body_length);
+    }
     owned->body_length = request->body_length;
     return 1;
 }
@@ -272,9 +274,7 @@ static void fill_download_request(const runtime_http_request *request, runtime_h
     sent->hop_check = check_hop;
     sent->hop_context = transfer;
     sent->user_listed = 1;
-    if (spisor_has_shape(request->size, SPISOR_SHAPE_THROUGH(runtime_http_request, redirects_answered))) {
-        sent->redirects_answered = request->redirects_answered;
-    }
+    sent->redirects_answered = request->redirects_answered;
 }
 
 static runtime_http_transfer *new_transfer(const runtime_http_request *request) {
@@ -394,13 +394,13 @@ static int is_stopping(const runtime_http_transfer *transfer) {
 
 /**
  * When a wait for the held chunk to be taken must end, on runtime_clock_milliseconds, or below 0 for never, and which
- * limit ends it: the deadline counts from the transfer's start, the idle limit from the chunk's arrival.
+ * limit ends it: the deadline counts from the listening on, the idle limit from the chunk's arrival.
  */
 static double hand_over_until(const runtime_http_transfer *transfer, transfer_limit *limit) {
     double until = -1.0;
     *limit = LIMIT_NONE;
     if (transfer->request.deadline_milliseconds > 0) {
-        until = transfer->started_at + transfer->request.deadline_milliseconds;
+        until = transfer->deadline_at;
         *limit = LIMIT_DEADLINE;
     }
     if (transfer->request.idle_milliseconds > 0) {
@@ -508,13 +508,13 @@ static void run_transfer(void *argument) {
     transfer->listener.finished(transfer->listener.context);
 }
 
-/** Refuses with `format`, whose one `%s` is the url's origin. */
 static void name_origin(const runtime_http_transfer *transfer, char *origin, size_t size) {
     if (!download_origin_text(transfer->owned.url, origin, size)) {
         snprintf(origin, size, "a url whose origin cannot be read");
     }
 }
 
+/** Refuses with `format`, whose one `%s` is the url's origin. */
 static spisor_status refuse_naming_origin(const runtime_http_transfer *transfer, const char *format, const char *fix,
                                           spisor_refusal *refusal) {
     char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
@@ -546,9 +546,7 @@ static spisor_status refuse_refused(const runtime_http_transfer *transfer, spiso
 static spisor_status refuse_hop(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
     char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
     char detail[REFUSAL_TEXT_SIZE];
-    if (!download_origin_text(transfer->owned.url, origin, sizeof origin)) {
-        snprintf(origin, sizeof origin, "a url whose origin cannot be read");
-    }
+    name_origin(transfer, origin, sizeof origin);
     int past_route = transfer->hop.refused == RUNTIME_HTTP_HOP_PAST_ROUTE;
     snprintf(detail, sizeof detail, past_route ? ROUTE_HOP_DETAIL : HOP_DETAIL, origin, transfer->hop.origin);
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, past_route ? ROUTE_HOP_FIX : HOP_FIX);
@@ -700,6 +698,14 @@ const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer) {
     return transfer->owned.proxy;
 }
 
+/** Leaves intisy/download, which counts from its own start, what the wait before it left of the deadline. */
+static void shorten_deadline(runtime_http_transfer *transfer) {
+    if (transfer->request.deadline_milliseconds > 0) {
+        double left = transfer->deadline_at - runtime_clock_milliseconds();
+        transfer->request.deadline_milliseconds = left < 1.0 ? 1 : (uint32_t)left;
+    }
+}
+
 /**
  * Starts the transfer's thread unless the transfer was already ended or cancelled, deciding under its lock, so an end
  * that came first is never followed by a thread nobody joins.
@@ -710,7 +716,7 @@ static spisor_status start_thread_unless_ended(runtime_http_transfer *transfer, 
     if (transfer->cancelled) {
         status = refuse_ended(transfer, refusal);
     } else {
-        transfer->started_at = runtime_clock_milliseconds();
+        shorten_deadline(transfer);
         transfer->thread_started = runtime_thread_start_beside_signals(&transfer->thread, run_transfer, transfer);
         if (!transfer->thread_started) {
             status = spisor_refuse_as(refusal, SPISOR_REFUSED, "no thread could be started to carry the request",
@@ -724,7 +730,14 @@ static spisor_status start_thread_unless_ended(runtime_http_transfer *transfer, 
 spisor_status runtime_http_transfer_listen(runtime_http_transfer *transfer, const runtime_http_listener *listener,
                                            spisor_refusal *refusal) {
     transfer->listener = *listener;
+    transfer->deadline_at = transfer->request.deadline_milliseconds > 0
+                                ? runtime_clock_milliseconds() + transfer->request.deadline_milliseconds
+                                : -1.0;
     return serve_with(transfer->requested_cancel, transfer, refusal);
+}
+
+double runtime_http_transfer_deadline(const runtime_http_transfer *transfer) {
+    return transfer->deadline_at;
 }
 
 spisor_status runtime_http_transfer_check(runtime_http_transfer *transfer, spisor_refusal *refusal) {
