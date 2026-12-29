@@ -85,7 +85,8 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_l"'
   # Without a random layout of memory, which the sanitizer cannot map on every kernel, without taking a file both
   # threads read for something that orders them, and with its longest history: a race it forgot the other half of is
-  # not reported.
+  # not reported. The test of the keeper is left out: its two threads that wait end with the process, joined by nobody,
+  # which would be reported as a leak.
   sanitized_threads:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
