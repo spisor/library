@@ -559,6 +559,28 @@ static void a_write_of_the_settings_a_crash_stopped_goes_with_the_loader(void) {
     finish_install_base(&base);
 }
 
+/** A write through a link replaces the file it leads to, so what a crash leaves lies there and not beside the link. */
+static void a_stopped_write_goes_from_beside_the_file_a_link_leads_to(void) {
+    install_base base;
+    prepare_world(&base, "linked-stopped-write");
+    make_folder(&base, HOME);
+    make_folder(&base, "dotfiles");
+    install_loader(&base);
+    char *settings = runtime_joined(base.user, SETTINGS);
+    char *kept = runtime_joined(base.user, "dotfiles/settings.json");
+    CHECK(rename(settings, kept) == 0);
+    if (create_link_or_skip(settings, kept)) {
+        write_in(base.user, "dotfiles/settings.json.7ffffffe00000001.tmp", "{\"plugins\": {\"wan");
+        expect_removed_naming_the_folder(&base);
+        CHECK(!exists_in(base.user, "dotfiles/settings.json.7ffffffe00000001.tmp"));
+        CHECK(exists_in(base.user, "dotfiles/settings.json"));
+        CHECK(remove(settings) == 0);
+    }
+    spisor_memory_release(kept);
+    spisor_memory_release(settings);
+    finish_install_base(&base);
+}
+
 /** The crash came before the settings held ours, so the disk says that nothing was written. */
 static void a_first_write_a_crash_stopped_goes_with_what_was_recorded_for_it(void) {
     install_base base;
@@ -670,6 +692,7 @@ int main(void) {
     what_a_refused_enabling_could_not_undo_goes_with_the_loader();
 #endif
     a_write_of_the_settings_a_crash_stopped_goes_with_the_loader();
+    a_stopped_write_goes_from_beside_the_file_a_link_leads_to();
     a_first_write_a_crash_stopped_goes_with_what_was_recorded_for_it();
     the_settings_are_waited_for_from_when_the_registry_is_held();
     expect_user_path_unchanged(&guard);
