@@ -161,7 +161,7 @@ the standard's `weivel-describe`, from `spisor/status.h` and every `include/runt
 from that one with `include/terminal`, or for a standard service from the standard's headers, so a language that cannot read
 a C header binds a definition from it. It names the function answering each definition, `runtime_<service>_definition_of`
 without the version an id may end in, or `runtime_standard_<name>_definition_of` for a standard
-service `weivel.<name>`, and holds the three contracts each scope makes for itself, `spisor.http`, `spisor.routes` and
+service `weivel.<name>`, and holds the three contracts each scope makes for itself, `spisor.http.2`, `spisor.routes` and
 `spisor.session`. The build holds the finished library to its declaration and its text and stops at a difference.
 `runtime/recorded.contracts` is the committed record of the text: `runtime_contracts` fails when a contract changes
 without it, and says whether the change breaks who was built with the record. `runtime_offsets` compares every offset the
@@ -693,7 +693,7 @@ paths, log's `write` and secrets' `set` and `remove` without calling them, and t
 the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
 once.
 
-Beside the four, a scope answers its plugin `spisor.session`, told of with the session above, and `spisor.http`
+Beside the four, a scope answers its plugin `spisor.session`, told of with the session above, and `spisor.http.2`
 (`include/runtime/http.h`), made for that plugin alone and handed over with runtime's description of it, so a host program in any language binds it; no library
 declares it and no function answers it. It sends a plugin's HTTPS requests, and its plain http ones to this machine,
 through intisy/download, the one client every request in runtime takes. `open` refuses, before anything is sent, a url
@@ -728,16 +728,23 @@ status and the headers the request asked for by name; behind it one thread per r
 held, and `read` answers NONE at the body's end. A plugin that hands an answer on whole reads `all_headers`, every
 header the response sent with the repeats of a name in order, sets `redirects_answered` to be given a redirect itself
 instead of what it leads to, and, for an answer that may be silent for long, names an idle limit alone, such as an hour;
-which headers belong to one connection and are left out is said beside `all_headers`. A request names a cancel
+which headers belong to one connection and are left out is said beside `all_headers`; a redirect's `Location` may hold a
+login or a key, so it belongs in no log. The response is the head alone: its `body` is a handle of its own, which `read`
+and `limited` take, so a host program whose binding copies an answer and releases it at once reads the body all the
+same. The header's own text holds an example that reads a stream to its end or stops early. A request names a cancel
 `open_cancel` made, and `cancel` on it stops that request from any thread at any point: an `open` waiting for its head,
 a `read` waiting on the body and every later one answer REFUSED saying it was cancelled, and a later `open` naming it is
-refused unsent. A cancel serves one request at a time, from its `open` until its response is released. Releasing a
-response still running stops its transfer and waits for its thread. A scope holds at most `RUNTIME_HTTP_OPEN_RESPONSES`
-(256) open responses, and a chunk left untaken holds its transfer no longer than the request's deadline or idle limit,
-after which the transfer is cut off, so a plugin cannot keep threads and connections past its own limits. The scope's
-release ends every transfer still running; a response the plugin still holds keeps a reference to the scope, answers
-every read REFUSED, and is freed whole at its own release. Every operation of every service a scope answers, config,
-secrets, paths, log, `spisor.session` and `spisor.http` alike, counts itself into the scope and out again, and the
+refused unsent. A cancel serves one request at a time, from its `open` until its body is released. `release_body`
+never waits, so it may be called on a host program's event loop: it asks a transfer still running to stop, and the
+transfer ends by itself and frees what is left. A thread that is over is joined by the next one to be over or by the
+scope's release, so none outlives its scope and the library can be unloaded after it. A scope holds at most
+`RUNTIME_HTTP_OPEN_RESPONSES` (256) bodies; one released counts until its transfer is over, and an `open` that finds
+every place taken waits for those and is refused only when none is ending. A chunk left untaken holds its transfer no
+longer than the request's deadline or idle limit, after which the transfer is cut off, so a plugin cannot keep threads
+and connections past its own limits. The scope's release ends every transfer still running and waits until the last is
+over; a body the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is freed whole at
+its own release. Every operation of every service a scope answers, config, secrets, paths, log, `spisor.session` and
+`spisor.http.2` alike, counts itself into the scope and out again, and the
 scope's release, once it has ended every transfer, waits until every call already running has left before it frees
 anything; a call started after the release began answers REFUSED. Every answer and refusal such an operation fills with
 storage holds a reference on the scope, and its release drops it, so the scope and the definitions its answers are
@@ -749,7 +756,7 @@ the internet, `scope_endpoints_test` holds the member and plain http rules again
 and `out_of_memory_scope_test` fails every allocation of a refused `open` and of a scope opened, read through and
 released.
 
-Three things a plugin says where its user lists a url, and `spisor.http` answers what it needs for the second. **Every origin
+Three things a plugin says where its user lists a url, and `spisor.http.2` answers what it needs for the second. **Every origin
 listed receives the key the plugin has for it, and every request.** **`travels_in_clear`** answers for one url whether
 other devices in the user's network can read what is sent there, key included, which holds for plain http to a private
 address alone, and `clear_note` answers what the user is told of such a url. **A server on this machine is written
@@ -879,7 +886,7 @@ to the catalog item's `ready`, so an interface offers it before the plugin is fe
 
 A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.
 
-An address to add that no request could go to is refused first, as `spisor.http` would refuse it. A change of an access setting
+An address to add that no request could go to is refused first, as `spisor.http.2` would refuse it. A change of an access setting
 needs the user's word for the very address: `action_reach` answers what a run would let the
 plugin reach, or no longer reach, and changes nothing; the interface shows it and hands it back as `approved_reach`, and
 `run_action` refuses such a change without it, or with another. `spisor-host action` asks on a terminal, and takes

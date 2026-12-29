@@ -362,13 +362,20 @@ static runtime_http_request request_of(const char *url) {
     return request;
 }
 
+/** Releases what an open answered: its headers, then its body. */
+static void release_answer(const runtime_http *http, runtime_http_response *response) {
+    runtime_http_body *body = response->body;
+    http->release_response(http->context, response);
+    http->release_body(http->context, body);
+}
+
 /** Opens `request` and releases what it answered, answering its status and copying its refusal's detail. */
 static spisor_status open_and_release(const runtime_http *http, const runtime_http_request *request, char *detail) {
     runtime_http_response response = SPISOR_INIT(runtime_http_response);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     spisor_status status = http->open(http->context, request, &response, &refusal);
     copy_into(detail, refusal.detail);
-    http->release_response(http->context, &response);
+    release_answer(http, &response);
     http->release_refusal(http->context, &refusal);
     return status;
 }
@@ -750,10 +757,10 @@ static void a_route_choosing_no_proxy_sends_directly_and_hears_each_outcome_once
         CHECK(route.heard == 1 && route.outcomes[0].kind == RUNTIME_ROUTE_SUCCEEDED && !route.outcomes[0].had_proxy);
         CHECK(route.outcomes[0].latency < (uint64_t)WAIT_MILLISECONDS);
         check_text(route.outcomes[0].origin, world.server_origin, "the origin the route heard of");
-        CHECK(world.http->limited(world.http->context, &response, NULL) == SPISOR_OK);
+        CHECK(world.http->limited(world.http->context, response.body, NULL) == SPISOR_OK);
         CHECK(route.heard == 2 && route.outcomes[1].kind == RUNTIME_ROUTE_LIMITED &&
               strcmp(route.outcomes[1].plugin, "directasker") == 0);
-        world.http->release_response(world.http->context, &response);
+        release_answer(world.http, &response);
         CHECK(route.heard == 2);
         CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         end_route(&route);
@@ -1035,11 +1042,11 @@ static void limited_on_a_response_no_route_chose_a_way_for_tells_no_one(void) {
         runtime_http_request request = request_of(world.server_url);
         spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
         CHECK(world.http->open(world.http->context, &request, &response, NULL) == SPISOR_OK);
-        CHECK(world.http->limited(world.http->context, &response, &refusal) == SPISOR_NONE);
+        CHECK(world.http->limited(world.http->context, response.body, &refusal) == SPISOR_NONE);
         CHECK(refusal.detail == NULL);
         world.http->release_refusal(world.http->context, &refusal);
-        CHECK(world.http->limited(world.http->context, &closed, NULL) == SPISOR_MALFORMED);
-        world.http->release_response(world.http->context, &response);
+        CHECK(world.http->limited(world.http->context, closed.body, NULL) == SPISOR_MALFORMED);
+        release_answer(world.http, &response);
     }
     close_world(&world, NULL, NULL);
 }

@@ -32,7 +32,7 @@
     { "id": "weivel.scope", "revision": 1, "hostOnly": true, "kind": "definition" }
   ],
   "madeAtRunTime": [
-    { "id": "spisor.http", "revision": 2 },
+    { "id": "spisor.http.2", "revision": 1 },
     { "id": "spisor.routes", "revision": 1 },
     { "id": "spisor.session", "revision": 1 }
   ]

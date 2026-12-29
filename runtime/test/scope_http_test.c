@@ -48,6 +48,8 @@
 #define LARGE_BODY_LENGTH (3u * 1024u * 1024u)
 #define BYTE_LIMIT 1000u
 #define PROMPT_MILLISECONDS 2000.0
+#define RELEASE_MILLISECONDS 500.0
+#define HOLD_WAIT_MILLISECONDS 10000.0
 #define CANCEL_DELAY_MILLISECONDS 200
 #define SLOW_READ_MILLISECONDS 20
 #define SLOW_READS 10
@@ -145,6 +147,13 @@ static spisor_status open_request(const runtime_http *http, const runtime_http_r
     return status;
 }
 
+/** Releases what an open answered: its headers, then its body. */
+static void release_answer(const runtime_http *http, runtime_http_response *response) {
+    runtime_http_body *body = response->body;
+    http->release_response(http->context, response);
+    http->release_body(http->context, body);
+}
+
 /** Opens `url`, expecting the plugin's access to refuse it before anything is sent, naming `reach` and `origin`. */
 static void expect_access_refused(const runtime_http *http, const runtime_http_request *request, const char *reach,
                                   const char *origin) {
@@ -169,7 +178,7 @@ static int access_lets_through(const runtime_http *http, const char *url) {
     request.deadline_milliseconds = 3000;
     request.connect_milliseconds = 2000;
     through = open_request(http, &request, &response, &refusal) == SPISOR_OK || !holds(refusal.detail, ACCESS_REFUSAL);
-    http->release_response(http->context, &response);
+    release_answer(http, &response);
     http->release_refusal(http->context, &refusal);
     return through;
 }
@@ -189,7 +198,7 @@ static spisor_status read_body(const runtime_http *http, const runtime_http_resp
         if (*chunks < slow_reads) {
             runtime_pause_milliseconds(SLOW_READ_MILLISECONDS);
         }
-        status = http->read(http->context, response, &chunk, refusal);
+        status = http->read(http->context, response->body, &chunk, refusal);
         if (status != SPISOR_OK) {
             CHECK(chunk.storage == NULL && chunk.bytes == NULL && chunk.length == 0);
             return status;
@@ -224,7 +233,7 @@ static void a_scope_answers_its_plugin_a_described_http(void) {
               strcmp(service->description->blocking[0], "open") == 0 &&
               strcmp(service->description->blocking[1], "read") == 0);
         CHECK(http != NULL && http->size == sizeof *http && http->open != NULL && http->read != NULL &&
-              http->open_cancel != NULL && http->cancel != NULL && http->release_response != NULL &&
+              http->open_cancel != NULL && http->cancel != NULL && http->release_response != NULL && http->release_body != NULL &&
               http->release_chunk != NULL && http->release_cancel != NULL && http->release_refusal != NULL);
     }
     release_scope(&scope);
@@ -281,8 +290,8 @@ static void a_setting_target_reaches_its_origin(void) {
         CHECK(read_body(http, &response, 0, &body, &length, &chunks, &refusal) == SPISOR_NONE);
         CHECK(body != NULL && length == sizeof SMALL_BODY - 1 && memcmp(body, SMALL_BODY, length) == 0);
         runtime_http_chunk after = SPISOR_INIT(runtime_http_chunk);
-        CHECK(http->read(http->context, &response, &after, &refusal) == SPISOR_NONE);
-        http->release_response(http->context, &response);
+        CHECK(http->read(http->context, response.body, &after, &refusal) == SPISOR_NONE);
+        release_answer(http, &response);
         CHECK(response.storage == NULL && response.headers == NULL && response.header_count == 0);
         http->release_refusal(http->context, &refusal);
         spisor_memory_release(body);
@@ -802,7 +811,7 @@ static void a_body_streams_whole_and_in_order(void) {
         CHECK(read_body(http, &response, SLOW_READS, &body, &length, &chunks, &refusal) == SPISOR_NONE);
         CHECK(length == LARGE_BODY_LENGTH && body != NULL && memcmp(body, large_body, LARGE_BODY_LENGTH) == 0);
         CHECK(chunks > SLOW_READS);
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_refusal(http->context, &refusal);
         spisor_memory_release(body);
     }
@@ -834,7 +843,7 @@ static void a_byte_limit_ends_the_body(void) {
             status = read_body(http, &response, 0, &body, &length, &chunks, &refusal);
         }
         CHECK(status == SPISOR_REFUSED && refusal.detail != NULL && length <= BYTE_LIMIT);
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_refusal(http->context, &refusal);
         spisor_memory_release(body);
     }
@@ -892,15 +901,15 @@ static void a_cancel_from_another_thread_ends_a_waiting_read(void) {
         runtime_thread thread;
         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
         CHECK(runtime_thread_start(&thread, cancel_after_a_while, &delayed));
-        CHECK(http->read(http->context, &response, &chunk, &refusal) == SPISOR_REFUSED);
+        CHECK(http->read(http->context, response.body, &chunk, &refusal) == SPISOR_REFUSED);
         CHECK(holds(refusal.detail, "cancelled") && chunk.storage == NULL);
         runtime_thread_join(&thread);
         CHECK(delayed.status == SPISOR_OK);
         http->release_refusal(http->context, &refusal);
-        CHECK(http->read(http->context, &response, &chunk, &refusal) == SPISOR_REFUSED);
+        CHECK(http->read(http->context, response.body, &chunk, &refusal) == SPISOR_REFUSED);
         CHECK(holds(refusal.detail, "cancelled"));
         CHECK(http->cancel(http->context, cancel, NULL) == SPISOR_OK);
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
     } else {
         CHECK(0);
     }
@@ -940,7 +949,7 @@ static void a_response_that_streams_takes_no_signal_of_the_programs(void) {
     CHECK(sigwait(&held, &number) == 0 && number == SIGUSR1);
     CHECK(pthread_sigmask(SIG_SETMASK, &before, NULL) == 0);
     if (http != NULL) {
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_refusal(http->context, &refusal);
         http->release_cancel(http->context, cancel);
     }
@@ -1028,9 +1037,9 @@ static void a_cancel_serves_one_request_at_a_time(void) {
         CHECK(http->open(http->context, &request, &second, &refusal) == SPISOR_MALFORMED);
         CHECK(holds(refusal.detail, "cancel") && second.storage == NULL);
         http->release_refusal(http->context, &refusal);
-        http->release_response(http->context, &first);
+        release_answer(http, &first);
         CHECK(open_request(http, &request, &second, &refusal) == SPISOR_OK);
-        http->release_response(http->context, &second);
+        release_answer(http, &second);
         http->release_refusal(http->context, &refusal);
         http->release_cancel(http->context, cancel);
     } else {
@@ -1041,23 +1050,217 @@ static void a_cancel_serves_one_request_at_a_time(void) {
     spisor_memory_release(manifest);
 }
 
-static void releasing_a_running_response_stops_it_at_once(void) {
-    http_route route = {"/held", 200, NULL, "never sent", 10, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
-    http_fixture *server = http_fixture_start_holding_body(&route, 1);
+/** Lets this process hold a connection for every open response, which a system's own limit may be too low for. */
+static void allow_many_connections(void) {
+#if !defined(_WIN32)
+    struct rlimit files;
+    CHECK(getrlimit(RLIMIT_NOFILE, &files) == 0);
+    if (files.rlim_cur < 4096) {
+        files.rlim_cur = files.rlim_max < 4096 ? files.rlim_max : 4096;
+        CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);
+    }
+#endif
+}
+
+/**
+ * Opens a fresh plugin's scope over `base`, counting live blocks from before the open, so a test can check that every
+ * answer released after the scope's release frees the scope whole.
+ */
+static int64_t open_counted_scope(const char *id, const char *base, weivel_standard_scope *scope, char **manifest) {
+    *manifest = plugin_manifest(id, SETTING_ACCESS, base, "");
+    int64_t before = spisor_memory_live_blocks();
+    CHECK(open_scope(*manifest, scope) == WEIVEL_STATUS_OK);
+    return before;
+}
+
+/** Many answers of one plugin, each silent after its head. */
+typedef struct silent_answers {
+    http_fixture *server;
+    char *manifest;
+    char url[128];
+    int64_t blocks_before;
+    weivel_standard_scope scope;
+    const runtime_http *http;
+    size_t opened;
+    runtime_http_response responses[OPEN_AT_ONCE];
+} silent_answers;
+
+static void open_silent_answers(silent_answers *held, const char *id, size_t count) {
+    static const http_route route = {"/held", 200, NULL, "never sent", 10, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    char base[96];
+    memset(held, 0, sizeof *held);
+    allow_many_connections();
+    held->server = http_fixture_start_silent(&route, 1);
+    held->scope = (weivel_standard_scope)WEIVEL_INIT(weivel_standard_scope);
+    url_of(base, sizeof base, "http", http_fixture_port(held->server), "");
+    url_of(held->url, sizeof held->url, "http", http_fixture_port(held->server), "/held");
+    held->blocks_before = open_counted_scope(id, base, &held->scope, &held->manifest);
+    held->http = http_of(&held->scope);
+    CHECK(held->http != NULL);
+    for (size_t index = 0; held->http != NULL && index < count; index++) {
+        const char *asked = "Content-Length";
+        runtime_http_request request = request_of(held->url);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        request.response_header_names = &asked;
+        request.response_header_name_count = 1;
+        held->responses[index] = (runtime_http_response)SPISOR_INIT(runtime_http_response);
+        held->opened += open_request(held->http, &request, &held->responses[index], &refusal) == SPISOR_OK ? 1 : 0;
+        held->http->release_refusal(held->http->context, &refusal);
+    }
+    CHECK(held->opened == count);
+}
+
+/** Releases the scope, promptly, and then expects nothing of it or of its transfers left. */
+static void close_silent_answers(silent_answers *held) {
+    double started = elapsed_clock_milliseconds();
+    release_scope(&held->scope);
+    CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
+    CHECK(spisor_memory_live_blocks() == held->blocks_before);
+    spisor_memory_release(http_fixture_stop(held->server));
+    spisor_memory_release(held->manifest);
+}
+
+static void expect_released_without_waiting(double started, size_t count) {
+    double took = elapsed_clock_milliseconds() - started;
+    if (took >= RELEASE_MILLISECONDS) {
+        fprintf(stderr, "releasing %u silent bodies took %.0f ms\n", (unsigned)count, took);
+        check_failures++;
+    }
+}
+
+typedef struct held_endings {
+    spisor_mutex lock;
+    int released;
+    int waited_in_vain;
+} held_endings;
+
+static int are_released(held_endings *endings) {
+    spisor_mutex_lock(&endings->lock);
+    int released = endings->released;
+    spisor_mutex_unlock(&endings->lock);
+    return released;
+}
+
+/** Lets the endings go a while after every body was released, or after HOLD_WAIT_MILLISECONDS when a release waits. */
+static void let_endings_go(void *argument) {
+    held_endings *endings = argument;
+    double started = elapsed_clock_milliseconds();
+    while (!are_released(endings) && !endings->waited_in_vain) {
+        runtime_pause_milliseconds(1);
+        endings->waited_in_vain = elapsed_clock_milliseconds() - started > HOLD_WAIT_MILLISECONDS;
+    }
+    runtime_pause_milliseconds(CANCEL_DELAY_MILLISECONDS);
+    runtime_scope_test_let_ending_transfers_go();
+}
+
+/** Every transfer is kept from being over while its body is released, and the next open waits for a place of theirs. */
+static void no_release_waits_for_a_transfer_still_ending(void) {
+    static silent_answers held;
+    held_endings endings = {SPISOR_MUTEX_INIT, 0, 0};
+    runtime_thread later;
+    open_silent_answers(&held, "keeper", OPEN_AT_ONCE);
+    runtime_scope_test_hold_ending_transfers();
+    CHECK(runtime_thread_start(&later, let_endings_go, &endings));
+    for (size_t index = 0; index < held.opened; index++) {
+        release_answer(held.http, &held.responses[index]);
+    }
+    spisor_mutex_lock(&endings.lock);
+    endings.released = 1;
+    spisor_mutex_unlock(&endings.lock);
+    if (held.http != NULL) {
+        runtime_http_response next = SPISOR_INIT(runtime_http_response);
+        runtime_http_request request = request_of(held.url);
+        CHECK(held.http->open(held.http->context, &request, &next, NULL) == SPISOR_OK);
+        release_answer(held.http, &next);
+    }
+    runtime_thread_join(&later);
+    CHECK(!endings.waited_in_vain);
+    close_silent_answers(&held);
+}
+
+/** The headers belong to the response, so they are read after the body was let go of and before the response is. */
+static void releasing_a_silent_body_returns_at_once_and_leaves_the_headers(void) {
+    static silent_answers held;
+    open_silent_answers(&held, "releaser", 1);
+    if (held.opened == 1) {
+        double started = elapsed_clock_milliseconds();
+        held.http->release_body(held.http->context, held.responses[0].body);
+        expect_released_without_waiting(started, 1);
+        CHECK(held.responses[0].header_count == 1 && strcmp(held.responses[0].headers[0].value, "10") == 0);
+        held.http->release_response(held.http->context, &held.responses[0]);
+        CHECK(held.responses[0].storage == NULL && held.responses[0].body == NULL);
+    }
+    close_silent_answers(&held);
+}
+
+/** Their places are free again for the next open, which waits for a transfer still ending rather than being refused. */
+static void every_silent_body_released_at_once_gives_its_place_back(void) {
+    static silent_answers held;
+    open_silent_answers(&held, "manyreleaser", OPEN_AT_ONCE);
+    double started = elapsed_clock_milliseconds();
+    for (size_t index = 0; index < held.opened; index++) {
+        release_answer(held.http, &held.responses[index]);
+    }
+    expect_released_without_waiting(started, held.opened);
+    for (size_t index = 0; held.http != NULL && index < 2; index++) {
+        runtime_http_response next = SPISOR_INIT(runtime_http_response);
+        runtime_http_request request = request_of(held.url);
+        CHECK(held.http->open(held.http->context, &request, &next, NULL) == SPISOR_OK);
+        release_answer(held.http, &next);
+    }
+    close_silent_answers(&held);
+}
+
+static void a_scope_released_right_after_its_silent_bodies_leaves_nothing_running(void) {
+    static silent_answers held;
+    open_silent_answers(&held, "leaver", OPEN_AT_ONCE);
+    for (size_t index = 0; index < held.opened; index++) {
+        release_answer(held.http, &held.responses[index]);
+    }
+    close_silent_answers(&held);
+}
+
+/** The example runtime/http.h gives, word for word. */
+static spisor_status copy_until(const runtime_http *http, const char *url, size_t enough, FILE *file) {
+    runtime_http_request request = SPISOR_INIT(runtime_http_request);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    request.url = url;
+    request.idle_milliseconds = 60000;
+    spisor_status status = http->open(http->context, &request, &response, NULL);
+    runtime_http_body *body = response.body;
+    http->release_response(http->context, &response);
+    for (size_t taken = 0; status == SPISOR_OK && taken < enough;) {
+        runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
+        status = http->read(http->context, body, &chunk, NULL);
+        taken += fwrite(chunk.bytes, 1, chunk.length, file);
+        http->release_chunk(http->context, &chunk);
+    }
+    http->release_body(http->context, body);
+    return status;
+}
+
+static void the_headers_example_reads_to_the_end_and_stops_early(void) {
+    static char large[LARGE_BODY_LENGTH];
+    memset(large, 'x', sizeof large);
+    http_route route = {"/large", 200, NULL, large, sizeof large, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *server = http_fixture_start(&route, 1);
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
     char *manifest = NULL;
-    const runtime_http *http = open_on(server, "releaser", &scope, &manifest);
-    runtime_http_response response = SPISOR_INIT(runtime_http_response);
-    int64_t before = spisor_memory_live_blocks();
-    if (http != NULL && open_held_alone(http, server, &response) == SPISOR_OK) {
-        double started = elapsed_clock_milliseconds();
-        http->release_response(http->context, &response);
-        CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
-        CHECK(response.storage == NULL && spisor_memory_live_blocks() == before);
-    } else {
-        CHECK(0);
+    const runtime_http *http = open_on(server, "copier", &scope, &manifest);
+    char *path = joined_path(place.config, "copied");
+    FILE *file = fopen(path, "wb");
+    char url[128];
+    url_of(url, sizeof url, "http", http_fixture_port(server), "/large");
+    CHECK(http != NULL && file != NULL);
+    if (http != NULL && file != NULL) {
+        CHECK(copy_until(http, url, sizeof large + 1, file) == SPISOR_NONE);
+        CHECK(ftell(file) == (long)sizeof large);
+        CHECK(copy_until(http, url, 1, file) == SPISOR_OK);
+        CHECK(ftell(file) < 2 * (long)sizeof large);
+        fclose(file);
     }
     release_scope(&scope);
+    spisor_memory_release(path);
     spisor_memory_release(http_fixture_stop(server));
     spisor_memory_release(manifest);
 }
@@ -1078,7 +1281,7 @@ static void releasing_the_scope_ends_every_open_response(void) {
     double started = elapsed_clock_milliseconds();
     release_scope(&scope);
     CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
-    kept.release_response(kept.context, &response);
+    release_answer(&kept, &response);
     CHECK(response.storage == NULL && spisor_memory_live_blocks() == before);
     spisor_memory_release(http_fixture_stop(server));
     spisor_memory_release(manifest);
@@ -1102,10 +1305,10 @@ static void a_response_outlives_its_scope_and_is_freed_whole(void) {
     runtime_http kept = *http;
     release_scope(&scope);
     double started = elapsed_clock_milliseconds();
-    CHECK(kept.read(kept.context, &response, &chunk, &refusal) == SPISOR_REFUSED && chunk.storage == NULL);
+    CHECK(kept.read(kept.context, response.body, &chunk, &refusal) == SPISOR_REFUSED && chunk.storage == NULL);
     CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS && holds(refusal.detail, "scope was released"));
     kept.release_refusal(kept.context, &refusal);
-    kept.release_response(kept.context, &response);
+    release_answer(&kept, &response);
     CHECK(response.storage == NULL && spisor_memory_live_blocks() == before);
     spisor_memory_release(http_fixture_stop(server));
     spisor_memory_release(manifest);
@@ -1113,7 +1316,7 @@ static void a_response_outlives_its_scope_and_is_freed_whole(void) {
 
 typedef struct blocked_read {
     runtime_http http;
-    runtime_http_response *response;
+    runtime_http_body *body;
     spisor_status status;
     char detail[256];
 } blocked_read;
@@ -1122,7 +1325,7 @@ static void read_until_answered(void *argument) {
     blocked_read *state = argument;
     runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    state->status = state->http.read(state->http.context, state->response, &chunk, &refusal);
+    state->status = state->http.read(state->http.context, state->body, &chunk, &refusal);
     snprintf(state->detail, sizeof state->detail, "%s", refusal.detail == NULL ? "" : refusal.detail);
     state->http.release_chunk(state->http.context, &chunk);
     state->http.release_refusal(state->http.context, &refusal);
@@ -1136,7 +1339,7 @@ static void releasing_the_scope_answers_a_read_waiting_on_another_thread(void) {
     const runtime_http *http = open_on(server, "blocked", &scope, &manifest);
     runtime_http_response response = SPISOR_INIT(runtime_http_response);
     if (http != NULL && open_held_alone(http, server, &response) == SPISOR_OK) {
-        blocked_read state = {*http, &response, SPISOR_OK, ""};
+        blocked_read state = {*http, response.body, SPISOR_OK, ""};
         runtime_thread thread;
         CHECK(runtime_thread_start(&thread, read_until_answered, &state));
         runtime_pause_milliseconds(CANCEL_DELAY_MILLISECONDS);
@@ -1145,7 +1348,7 @@ static void releasing_the_scope_answers_a_read_waiting_on_another_thread(void) {
         CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
         runtime_thread_join(&thread);
         CHECK(state.status == SPISOR_REFUSED && holds(state.detail, "scope was released"));
-        state.http.release_response(state.http.context, &response);
+        release_answer(&state.http, &response);
     } else {
         CHECK(0);
         release_scope(&scope);
@@ -1230,7 +1433,7 @@ static void a_redirect_reaches_only_a_declared_origin(void) {
         CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK);
         CHECK(read_body(http, &response, 0, &body, &length, &chunks, &refusal) == SPISOR_NONE);
         CHECK(body != NULL && strcmp(body, SMALL_BODY) == 0);
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_refusal(http->context, &refusal);
         spisor_memory_release(body);
     } else {
@@ -1293,41 +1496,8 @@ static void every_header_is_answered_with_its_repeats_in_order(void) {
         CHECK(is_header_at(&response, "Set-Cookie", 2, "first=1") && header_at(&response, "Set-Cookie", 3) == NULL);
         CHECK(is_header_at(&response, "X-Fixture", 0, "yes") && is_header_at(&response, "X-Empty", 0, ""));
         CHECK(is_header_at(&response, "Content-Length", 0, "10") && is_header_at(&response, "Connection", 0, "close"));
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         CHECK(response.all_headers == NULL && response.all_header_count == 0);
-        http->release_refusal(http->context, &refusal);
-    } else {
-        CHECK(0);
-    }
-    release_scope(&scope);
-    spisor_memory_release(http_fixture_stop(server));
-    spisor_memory_release(manifest);
-}
-
-/** A plugin built before a member was appended hands in the first shapes: nothing past them is read or written. */
-static void the_first_shapes_are_read_and_written_no_further(void) {
-    static const runtime_http_header sentinel = {"sentinel", NULL};
-    http_route routes[2] = {{"/home", 302, "Location: /small\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
-                            small_route()};
-    http_fixture *server = http_fixture_start(routes, 2);
-    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
-    char *manifest = NULL;
-    const runtime_http *http = open_on(server, "earlier", &scope, &manifest);
-    if (http != NULL) {
-        char url[128];
-        runtime_http_response response = SPISOR_INIT(runtime_http_response);
-        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-        url_of(url, sizeof url, "http", http_fixture_port(server), "/home");
-        runtime_http_request request = request_of(url);
-        request.size = (uint32_t)offsetof(runtime_http_request, redirects_answered);
-        request.redirects_answered = 7;
-        response.size = (uint32_t)offsetof(runtime_http_response, all_headers);
-        response.all_headers = &sentinel;
-        response.all_header_count = 7;
-        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK && response.status == 200);
-        CHECK(response.all_headers == &sentinel && response.all_header_count == 7);
-        http->release_response(http->context, &response);
-        CHECK(response.storage == NULL && response.all_headers == &sentinel && response.all_header_count == 7);
         http->release_refusal(http->context, &refusal);
     } else {
         CHECK(0);
@@ -1367,7 +1537,7 @@ static void a_redirect_is_the_response_when_asked_for(void) {
         CHECK(is_header_at(&response, "Location", 0, location));
         CHECK(read_body(http, &response, 0, &body, &length, &chunks, &refusal) == SPISOR_NONE);
         CHECK(body != NULL && strcmp(body, SMALL_BODY) == 0);
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_refusal(http->context, &refusal);
         spisor_memory_release(body);
     } else {
@@ -1404,7 +1574,7 @@ static void a_request_may_wait_an_hour_for_each_byte_and_name_no_deadline(void) 
         runtime_pause_milliseconds(300);
         CHECK(read_body(http, &response, 0, &body, &length, &chunks, &refusal) == SPISOR_NONE);
         CHECK(body != NULL && strcmp(body, SMALL_BODY) == 0);
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_refusal(http->context, &refusal);
         spisor_memory_release(body);
     } else {
@@ -1441,7 +1611,7 @@ static void a_failed_transfer_names_no_path_or_query(void) {
         }
         CHECK(status == SPISOR_REFUSED && refusal.detail != NULL);
         CHECK(!holds(refusal.detail, "SECRET") && !holds(refusal.detail, "/cut") && !holds(refusal.fix, "SECRET"));
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_refusal(http->context, &refusal);
         spisor_memory_release(body);
         url_of(url, sizeof url, "http", closed_port, "/gone?key=SECRET");
@@ -1490,18 +1660,6 @@ static void a_request_short_of_its_cancel_is_malformed(void) {
     spisor_memory_release(manifest);
 }
 
-/** Lets this process hold a connection for every open response, which a system's own limit may be too low for. */
-static void allow_many_connections(void) {
-#if !defined(_WIN32)
-    struct rlimit files;
-    CHECK(getrlimit(RLIMIT_NOFILE, &files) == 0);
-    if (files.rlim_cur < 4096) {
-        files.rlim_cur = files.rlim_max < 4096 ? files.rlim_max : 4096;
-        CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);
-    }
-#endif
-}
-
 /** A scope holds at most RUNTIME_HTTP_OPEN_RESPONSES open responses: one more is refused until one is released. */
 static void a_scope_holds_a_bounded_number_of_open_responses(void) {
     static runtime_http_response responses[OPEN_AT_ONCE + 1];
@@ -1530,10 +1688,10 @@ static void a_scope_holds_a_bounded_number_of_open_responses(void) {
               SPISOR_REFUSED);
         CHECK(holds(refusal.detail, cap) && responses[OPEN_AT_ONCE].storage == NULL);
         http->release_refusal(http->context, &refusal);
-        http->release_response(http->context, &responses[0]);
+        release_answer(http, &responses[0]);
         CHECK(open_request(http, &request, &responses[OPEN_AT_ONCE], &refusal) == SPISOR_OK);
         for (size_t index = 0; index <= OPEN_AT_ONCE; index++) {
-            http->release_response(http->context, &responses[index]);
+            release_answer(http, &responses[index]);
         }
         http->release_refusal(http->context, &refusal);
     } else {
@@ -1557,14 +1715,14 @@ static void expect_an_untaken_chunk_cut_off(const runtime_http *http, http_fixtu
     request.idle_milliseconds = idle;
     CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK);
     runtime_pause_milliseconds((long)(deadline + idle) * 3);
-    CHECK(http->read(http->context, &response, &chunk, &refusal) == SPISOR_REFUSED && chunk.storage == NULL);
+    CHECK(http->read(http->context, response.body, &chunk, &refusal) == SPISOR_REFUSED && chunk.storage == NULL);
     if (!holds(refusal.detail, named)) {
         fprintf(stderr, "expected a cut off naming %s, got \"%s\"\n", named,
                 refusal.detail == NULL ? "" : refusal.detail);
         check_failures++;
     }
     http->release_chunk(http->context, &chunk);
-    http->release_response(http->context, &response);
+    release_answer(http, &response);
     http->release_refusal(http->context, &refusal);
 }
 
@@ -1671,7 +1829,7 @@ static void releasing_the_scope_ends_an_open_still_waiting(int through_a_redirec
         CHECK(elapsed_clock_milliseconds() - released < PENDING_OPEN_END_MILLISECONDS);
         CHECK(state.status == SPISOR_REFUSED && holds(state.detail, "scope was released"));
         CHECK(state.response.storage == NULL);
-        state.http.release_response(state.http.context, &state.response);
+        release_answer(&state.http, &state.response);
     } else {
         CHECK(0);
         release_scope(&scope);
@@ -1693,7 +1851,6 @@ static void releasing_the_scope_ends_an_open_waiting_on_a_redirect(void) {
 #define SETTING_TARGET_ACCESS(key) "{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:" key "\"}"
 #define CHECKED_TARGETS 8
 #define CONFIG_ENTRIES 1000
-#define HOLD_WAIT_MILLISECONDS 10000.0
 
 /** A call on a scope the test holds inside it: the definitions it calls, taken before any release, and its answer. */
 typedef struct overlapping_call {
@@ -1837,17 +1994,6 @@ static void releasing_the_scope_waits_for_a_config_get_still_reading(void) {
     spisor_memory_release(manifest);
 }
 
-/**
- * Opens a fresh plugin's scope over `base`, counting live blocks from before the open, so a test can check that every
- * answer released after the scope's release frees the scope whole.
- */
-static int64_t open_counted_scope(const char *id, const char *base, weivel_standard_scope *scope, char **manifest) {
-    *manifest = plugin_manifest(id, SETTING_ACCESS, base, "");
-    int64_t before = spisor_memory_live_blocks();
-    CHECK(open_scope(*manifest, scope) == WEIVEL_STATUS_OK);
-    return before;
-}
-
 /** A config answer and a config refusal obtained before the scope's release are released after it, through config. */
 static void config_answers_outlive_their_scope(void) {
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
@@ -1939,11 +2085,11 @@ static void http_answers_outlive_their_scope(void) {
         runtime_http_response unopened = SPISOR_INIT(runtime_http_response);
         CHECK(http->open_cancel(http->context, &cancel, NULL) == SPISOR_OK && cancel != NULL);
         CHECK(http->open(http->context, &request, &response, NULL) == SPISOR_OK);
-        CHECK(http->read(http->context, &response, &chunk, NULL) == SPISOR_OK && chunk.storage != NULL);
+        CHECK(http->read(http->context, response.body, &chunk, NULL) == SPISOR_OK && chunk.storage != NULL);
         CHECK(http->open(http->context, &refused, &unopened, &refusal) == SPISOR_REFUSED && refusal.storage != NULL);
         release_scope(&scope);
         CHECK(chunk.length == sizeof SMALL_BODY - 1 && memcmp(chunk.bytes, SMALL_BODY, chunk.length) == 0);
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_chunk(http->context, &chunk);
         http->release_refusal(http->context, &refusal);
         http->release_cancel(http->context, cancel);
@@ -2021,7 +2167,7 @@ static void releasing_the_scope_ends_held_responses_together(void) {
     }
     for (size_t index = 0; index < HELD_RESPONSES; index++) {
         if (kept.release_response != NULL) {
-            kept.release_response(kept.context, &responses[index]);
+            release_answer(&kept, &responses[index]);
         }
         spisor_memory_release(http_fixture_stop(servers[index]));
     }
@@ -2062,7 +2208,7 @@ static void a_url_rewritten_while_open_runs_never_reaches_another_origin(void) {
         spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
         request.deadline_milliseconds = 2000;
         (void)http->open(http->context, &request, &response, &refusal);
-        http->release_response(http->context, &response);
+        release_answer(http, &response);
         http->release_refusal(http->context, &refusal);
     }
     state.stop = 1;
@@ -2106,6 +2252,12 @@ static void a_request_open_cannot_send_is_malformed(void) {
         runtime_http_response response = SPISOR_INIT(runtime_http_response);
         runtime_http_request request = request_of("http://127.0.0.1:1/");
         expect_malformed(http, NULL, &response, "short of its first shape");
+        request.size = (uint32_t)offsetof(runtime_http_request, redirects_answered);
+        expect_malformed(http, &request, &response, "short of its first shape");
+        request = request_of("http://127.0.0.1:1/");
+        response.size = (uint32_t)offsetof(runtime_http_response, storage);
+        expect_malformed(http, &request, &response, "short of its first shape");
+        response = (runtime_http_response)SPISOR_INIT(runtime_http_response);
         request.header_line_count = 1;
         expect_malformed(http, &request, &response, "header_lines");
         request = request_of("http://127.0.0.1:1/");
@@ -2129,9 +2281,9 @@ static void a_request_open_cannot_send_is_malformed(void) {
         expect_malformed(http, &request, &response, "short of its first shape");
         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
         runtime_http_response closed = SPISOR_INIT(runtime_http_response);
-        CHECK(http->read(http->context, &closed, &chunk, NULL) == SPISOR_MALFORMED);
+        CHECK(http->read(http->context, closed.body, &chunk, NULL) == SPISOR_MALFORMED);
         CHECK(http->cancel(http->context, NULL, NULL) == SPISOR_MALFORMED);
-        http->release_response(http->context, &closed);
+        release_answer(http, &closed);
         http->release_chunk(http->context, &chunk);
     } else {
         CHECK(0);
@@ -2165,7 +2317,11 @@ static const named_test TESTS[] = {
     NAMED(a_cancel_from_another_thread_ends_an_open_waiting_for_its_head),
     NAMED(a_cancelled_cancel_refuses_the_next_open_unsent),
     NAMED(a_cancel_serves_one_request_at_a_time),
-    NAMED(releasing_a_running_response_stops_it_at_once),
+    NAMED(releasing_a_silent_body_returns_at_once_and_leaves_the_headers),
+    NAMED(no_release_waits_for_a_transfer_still_ending),
+    NAMED(every_silent_body_released_at_once_gives_its_place_back),
+    NAMED(a_scope_released_right_after_its_silent_bodies_leaves_nothing_running),
+    NAMED(the_headers_example_reads_to_the_end_and_stops_early),
     NAMED(releasing_the_scope_ends_every_open_response),
     NAMED(a_response_outlives_its_scope_and_is_freed_whole),
     NAMED(releasing_the_scope_answers_a_read_waiting_on_another_thread),
@@ -2181,7 +2337,6 @@ static const named_test TESTS[] = {
     NAMED(a_proxy_target_any_routes_through_every_origin),
     NAMED(a_redirect_reaches_only_a_declared_origin),
     NAMED(every_header_is_answered_with_its_repeats_in_order),
-    NAMED(the_first_shapes_are_read_and_written_no_further),
     NAMED(a_redirect_is_the_response_when_asked_for),
     NAMED(a_request_may_wait_an_hour_for_each_byte_and_name_no_deadline),
     NAMED(a_failed_transfer_names_no_path_or_query),

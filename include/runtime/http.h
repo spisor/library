@@ -3,10 +3,36 @@
 
 /**
  * @file
- * runtime's `spisor.http`: one plugin's HTTPS requests, and plain http ones to this machine, over intisy/download, answered
- * in that plugin's scope alone under the id RUNTIME_HTTP_SERVICE, so it can refuse what that plugin may not reach. No
- * library declares it and no function answers it: a scope makes one for each plugin, described by runtime's
- * description of runtime_http.
+ * runtime's `spisor.http.2`: one plugin's HTTPS requests, and plain http ones to this machine, over intisy/download,
+ * answered in that plugin's scope alone under the id RUNTIME_HTTP_SERVICE, so it can refuse what that plugin may not
+ * reach. No library declares it and no function answers it: a scope makes one for each plugin, described by runtime's
+ * description of runtime_http. A plugin names the id among the services its plugin.json consumes, so a runtime that
+ * offers only another shape of it refuses the plugin instead of calling it wrongly.
+ *
+ * A stream, read to its end or stopped early, by a plugin that holds the `http` its context answered:
+ *
+ * @code{.c}
+ * static spisor_status copy_until(const runtime_http *http, const char *url, size_t enough, FILE *file) {
+ *     runtime_http_request request = SPISOR_INIT(runtime_http_request);
+ *     runtime_http_response response = SPISOR_INIT(runtime_http_response);
+ *     request.url = url;
+ *     request.idle_milliseconds = 60000;
+ *     spisor_status status = http->open(http->context, &request, &response, NULL);
+ *     runtime_http_body *body = response.body;
+ *     http->release_response(http->context, &response);
+ *     for (size_t taken = 0; status == SPISOR_OK && taken < enough;) {
+ *         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
+ *         status = http->read(http->context, body, &chunk, NULL);
+ *         taken += fwrite(chunk.bytes, 1, chunk.length, file);
+ *         http->release_chunk(http->context, &chunk);
+ *     }
+ *     http->release_body(http->context, body);
+ *     return status;
+ * }
+ * @endcode
+ *
+ * It answers NONE for a body read to its end and OK for one stopped after `enough` bytes. Releasing the body is all it
+ * takes to stop. A `read` that waits on another thread is ended first, by `cancel` on the cancel the request named.
  *
  * Access. `open` sends nothing to a url whose origin (scheme, host and port, the scheme's port standing in when the
  * url names none) is not the origin of one of the plugin's `network` access entries of mode `connect`. A target
@@ -53,21 +79,23 @@ extern "C" {
 #endif
 
 /** The id a scope answers runtime_http under. */
-#define RUNTIME_HTTP_SERVICE "spisor.http"
+#define RUNTIME_HTTP_SERVICE "spisor.http.2"
 
 /**
- * The most responses one plugin's scope holds open at once: each holds a thread and a connection until it is released,
- * so an `open` past them is refused until the plugin releases one. A system that lets the process open fewer files, as
- * macOS does unless told otherwise, refuses sooner.
+ * The most bodies one plugin's scope holds open at once: each holds a thread and a connection until its transfer is
+ * over and it is released, so an `open` past them is refused until the plugin releases one. A system that lets the
+ * process open fewer files, as macOS does unless told otherwise, refuses sooner.
  */
 #define RUNTIME_HTTP_OPEN_RESPONSES 256
 
 /**
- * A cancel for one request, opened by `open_cancel` and freed by `release_cancel` once no response naming it is open.
- * It serves one request at a time, from its `open` until its response is released, and once cancelled it stays
- * cancelled.
+ * A cancel for one request, opened by `open_cancel` and freed by `release_cancel` once the body it serves is released.
+ * It serves one request at a time, from its `open` until its body is released, and once cancelled it stays cancelled.
  */
 typedef struct runtime_http_cancel runtime_http_cancel;
+
+/** The body of an open response, which `read` takes chunk after chunk until `release_body` lets go of it. */
+typedef struct runtime_http_body runtime_http_body;
 
 /**
  * One request, each member as intisy/download's download_request reads it: `url` https, or plain http to `localhost`,
@@ -81,10 +109,10 @@ typedef struct runtime_http_cancel runtime_http_cancel;
  * and `connect_milliseconds` for the connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`;
  * `proxy`, an `http://host:port` the request is tunnelled through, NULL for none, with `proxy_user` and
  * `proxy_password` sent to it as Basic credentials when given; `cancel`, a handle `open_cancel` made that stops the
- * request at any point, NULL for none; and `route_key`, opaque text the route is asked with, such as an account id,
- * NULL for none. First shape ends at `route_key`. `redirects_answered`, appended after it, is 1 when a GET's redirect
- * is to be the response, as any other method's always is: nothing is followed, and where it leads is its `Location`
- * header.
+ * request at any point, NULL for none; `route_key`, opaque text the route is asked with, such as an account id, NULL
+ * for none; and `redirects_answered`, 1 when a GET's redirect is to be the response, as any other method's always is:
+ * nothing is followed, and where it leads is its `Location` header. That url may hold a login or a key, so it belongs
+ * in no log. First shape ends at `redirects_answered`.
  */
 typedef struct runtime_http_request {
     uint32_t size;
@@ -119,11 +147,15 @@ typedef struct runtime_http_header {
 } runtime_http_header;
 
 /**
- * An open response: its final `status`, and one header per name the request asked for, in its order. `storage` holds
- * the transfer, which `read` takes its body from. First shape ends at `storage`. `all_headers`, appended after it, are
- * all the response sent, asked for or not, for a plugin that hands it on whole: a name sent more than once stands once
- * for each, in the order sent. The order of different names and the case of a name are not kept on every system. A value
- * is the bytes sent, in whatever encoding, and the body is as sent too, never decoded.
+ * The head of an open response: its final `status`; `headers`, one per name the request asked for, in its order;
+ * `all_headers`, all the response sent, asked for or not, for a plugin that hands it on whole: a name sent more than
+ * once stands once for each, in the order sent; and `body`, which `read` takes. The body is the plugin's own from then
+ * on: `release_response` frees the headers and empties the response, but leaves the body open. So keep `body` in a
+ * variable of its own before that; it is read after it as well as before, and released with `release_body` whether or
+ * not it was read. First shape ends at `storage`.
+ *
+ * The order of different names and the case of a name are not kept on every system. A value is the bytes sent, in
+ * whatever encoding, and the body is as sent too, never decoded.
  *
  * Some of them belong to the connection the response came over, and whoever hands it on leaves them out: `Connection`
  * and every header it names, `Keep-Alive`, `Transfer-Encoding`, `Trailer`, `Upgrade` and every `Proxy-*`.
@@ -133,9 +165,10 @@ typedef struct runtime_http_response {
     int64_t status;
     const runtime_http_header *headers;
     size_t header_count;
-    void *storage;
     const runtime_http_header *all_headers;
     size_t all_header_count;
+    runtime_http_body *body;
+    void *storage;
 } runtime_http_response;
 
 /** The next `length` bytes of a response's body. First shape ends at `storage`. */
@@ -147,14 +180,14 @@ typedef struct runtime_http_chunk {
 } runtime_http_chunk;
 
 /**
- * One plugin's http. A response is read in order, one chunk at a time: the transfer holds no more than one chunk the
+ * One plugin's http. A body is read in order, one chunk at a time: the transfer holds no more than one chunk the
  * consumer has not taken, and no longer than the request's deadline and idle limit allow. The scope's release ends
- * every transfer still running; a response the plugin still holds then answers every read REFUSED and is freed whole
- * at its own release; until then it keeps its whole scope alive, so a response never released holds the scope too.
- * Every answer and refusal argument is required but the refusal, which may be NULL for none. First shape ends at
+ * every transfer still running and waits until the last is over; a body the plugin still holds then answers every read
+ * REFUSED; until its own release it keeps its whole scope alive, so a body never released holds the scope too. Every
+ * answer and refusal argument is required but the refusal, which may be NULL for none. First shape ends at
  * `clear_note`.
  *
- * @revision 2
+ * @revision 1
  */
 typedef struct runtime_http {
     uint32_t size;
@@ -165,26 +198,25 @@ typedef struct runtime_http {
      *
      * @return OK with the response open; MALFORMED for a request short of its first shape, no url, a NULL array or
      * body beside a count above zero, a NULL line or name, `limited` or `redirects_answered` other than 0 or 1, or a
-     * cancel serving another request still open; REFUSED, sending nothing, for a url or a proxy whose origin the
-     * plugin's access does not name, for a cancel already cancelled, and for a scope already holding
-     * RUNTIME_HTTP_OPEN_RESPONSES open responses or already released; REFUSED once its cancel was cancelled while it
-     * waited, its refusal saying so; REFUSED for a redirect to an origin the access does not name, which is never
-     * contacted, and for a transfer that ended before its head or whose head HTTP does not allow or is past 64 KiB;
-     * REFUSED, sending nothing, naming the route plugin, for a route that refused, failed, ended while it was asked, or
-     * chose an unusable way or a proxy its plugin's access does not name; OUT_OF_MEMORY.
+     * cancel serving another request whose body is not released; REFUSED, sending nothing, for a url or a proxy whose
+     * origin the plugin's access does not name, for a cancel already cancelled, and for a scope already holding
+     * RUNTIME_HTTP_OPEN_RESPONSES bodies nobody released or already released itself; REFUSED once its cancel was
+     * cancelled while it waited, its refusal saying so; REFUSED for a redirect to an origin the access does not name,
+     * which is never contacted, and for a transfer that ended before its head or whose head HTTP does not allow or is
+     * past 64 KiB; REFUSED, sending nothing, naming the route plugin, for a route that refused, failed, ended while it
+     * was asked, or chose an unusable way or a proxy its plugin's access does not name; OUT_OF_MEMORY.
      */
     spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
                           spisor_refusal *refusal);
     /**
      * The next chunk of the body. @blocking it waits until the next bytes arrived.
      *
-     * @return OK with the chunk; NONE at the end of the body, the chunk left empty; MALFORMED for no open response or a
-     * chunk that is not empty; REFUSED once the response was cancelled or its scope released, its refusal saying so,
+     * @return OK with the chunk; NONE at the end of the body, the chunk left empty; MALFORMED for no body or a chunk
+     * that is not empty; REFUSED once the request was cancelled or its scope released, its refusal saying so,
      * for a chunk left untaken past the request's deadline or idle limit, and for a transfer that ended short, past its
      * byte limit or on a failure; OUT_OF_MEMORY.
      */
-    spisor_status (*read)(void *context, const runtime_http_response *response, runtime_http_chunk *chunk,
-                          spisor_refusal *refusal);
+    spisor_status (*read)(void *context, runtime_http_body *body, runtime_http_chunk *chunk, spisor_refusal *refusal);
     /**
      * Opens a cancel a request names, so it can be stopped from the moment it is sent.
      *
@@ -198,21 +230,27 @@ typedef struct runtime_http {
      * @return OK, also for a cancel already cancelled or serving no request; MALFORMED for no cancel.
      */
     spisor_status (*cancel)(void *context, runtime_http_cancel *cancel, spisor_refusal *refusal);
-    /** Ends a transfer still running, waits until it stopped, and frees the response, also once the scope is gone. */
+    /** Frees the response's headers and leaves its body open; also once the scope is gone. */
     void (*release_response)(void *context, runtime_http_response *response);
+    /**
+     * Lets go of a body no call runs on, also once the scope is gone; NULL does nothing. It never waits: a transfer
+     * still running is asked to stop, ends by itself soon after, and frees what is left. Only the scope's release waits
+     * for one still ending, and an `open` that needs its place.
+     */
+    void (*release_body)(void *context, runtime_http_body *body);
     void (*release_chunk)(void *context, runtime_http_chunk *chunk);
     void (*release_cancel)(void *context, runtime_http_cancel *cancel);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
     /**
-     * Reports an open response as limited by the address it came from, as a server answering too many requests from
-     * one address does, so the route that chose its way hears it.
+     * Reports a response as limited by the address it came from, as a server answering too many requests from one
+     * address does, so the route that chose its way hears it.
      *
      * @return OK, the route told unless it ended meanwhile; NONE for a response no route chose a way for, which tells
-     * no one; MALFORMED for no open response; REFUSED once the scope was released.
+     * no one; MALFORMED for no body; REFUSED once the scope was released.
      * @implNote NONE and not a refusal, so a plugin reports the same way whether or not a route is registered and never
      * has to know.
      */
-    spisor_status (*limited)(void *context, const runtime_http_response *response, spisor_refusal *refusal);
+    spisor_status (*limited)(void *context, runtime_http_body *body, spisor_refusal *refusal);
     /**
      * Whether what a request to `url` sends and reads, a key included, can be read by other devices in the user's
      * network: 1 in `*in_clear` for plain http to an address of the private network, 0 for every other url. A plugin
