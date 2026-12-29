@@ -6,6 +6,7 @@
  */
 
 #include "session/session_world.h"
+#include "session/pause_ruler.h"
 #if defined(_WIN32)
 #include <mstcpip.h>
 #endif
@@ -29,7 +30,8 @@
 #define LATE_PROVIDER "numbers-late"
 #define LATE_MILLISECONDS "14000"
 /**
- * The longest a host may leave a request unanswered as another takes its place.
+ * The longest a host may leave a request unanswered as another takes its place, on a machine that makes a pause in its
+ * time; one that needs longer for its pauses meanwhile is given as many times as long.
  *
  * @implNote A sanitized build only reports the time: the sanitizers' own cost is not the swap's.
  */
@@ -589,28 +591,37 @@ static socket_handle impatient_client(void) {
     return client;
 }
 
+/** A time in which nobody answered. */
+typedef struct silence {
+    double since;
+    double milliseconds;
+} silence;
+
+static silence longer_silence(silence longest, double answered) {
+    silence now = {answered, runtime_now_milliseconds() - answered};
+    return now.milliseconds > longest.milliseconds ? now : longest;
+}
+
 /**
  * The longest a server left a request unanswered until its second run answered one, or milliseconds were over, a silence
  * that had not ended by then included.
  */
-static double longest_silence(const server *opened, double milliseconds) {
+static silence longest_silence(const server *opened, double milliseconds) {
     double since = runtime_now_milliseconds();
     double answered = since;
-    double longest = 0;
+    silence longest = {since, 0};
     int is_second = 0;
     while (!is_second && runtime_now_milliseconds() - since < milliseconds) {
         long process = 0;
         int runs = count_starts(opened, "runs");
         if (hears_doubled(asks_over(impatient_client(), "21 other\n"), &process)) {
-            double now = runtime_now_milliseconds();
-            longest = now - answered > longest ? now - answered : longest;
-            answered = now;
+            longest = longer_silence(longest, answered);
+            answered = runtime_now_milliseconds();
             is_second = runs > 1;
         }
         runtime_pause_milliseconds(20);
     }
-    double unanswered = runtime_now_milliseconds() - answered;
-    return !is_second && unanswered > longest ? unanswered : longest;
+    return is_second ? longest : longer_silence(longest, answered);
 }
 
 /**
@@ -618,6 +629,7 @@ static double longest_silence(const server *opened, double milliseconds) {
  * anchor is replaced before that, as it answers nobody.
  */
 static void a_provider_that_comes_in_late_cuts_no_answer(void) {
+    static pause_ruler ruler;
     host_world world;
     server only;
     char text[64];
@@ -632,9 +644,13 @@ static void a_provider_that_comes_in_late_cuts_no_answer(void) {
     socket_handle running = asks("9000 own\n");
     CHECK(is_layer_replaced(&world, LOADER_ID, anchor, 8000));
     expect_runs(&only, 1, "a late provider, while the server still answers");
-    double silence = longest_silence(&only, 2 * REPAIR_MILLISECONDS);
-    printf("a provider comes in late: at most %.0f ms without an answer\n", silence);
-    CHECK(!SWAP_BUDGET_HOLDS || silence < SWAP_MILLISECONDS);
+    start_ruler(&ruler);
+    silence longest = longest_silence(&only, 2 * REPAIR_MILLISECONDS);
+    stop_ruler(&ruler);
+    double slowness = slowness_between(&ruler, longest.since, longest.since + longest.milliseconds);
+    printf("a provider comes in late: at most %.0f ms without an answer, pauses %.2f times as long as asked\n",
+           longest.milliseconds, slowness);
+    CHECK(!SWAP_BUDGET_HOLDS || longest.milliseconds < SWAP_MILLISECONDS * slowness);
     expect_runs(&only, 2, "a late provider");
     snprintf(expected, sizeof expected, "18000 %ld\n", only.process.child.pid);
     CHECK(hears(running, text, sizeof text) && strcmp(text, expected) == 0);
