@@ -923,11 +923,14 @@ static void a_proxy_that_failed_is_told_with_who_named_it_and_never_its_login(vo
 #if defined(DOWNLOAD_TEST_OPENSSL)
 #define TLS_START_MILLISECONDS 20000.0
 
-/** Makes a certificate for localhost that no system trusts, beside its key, in the scratch place. */
-static int make_untrusted_certificate(void) {
-    static const char settings[] = "[req]\nprompt = no\ndistinguished_name = name\nx509_extensions = here\n"
-                                   "[name]\nCN = localhost\n[here]\nsubjectAltName = DNS:localhost\n";
+/** Makes a certificate for `host` that no system trusts, beside its key, in the scratch place. */
+static int make_untrusted_certificate(const char *host) {
+    char settings[256];
     char arguments[4096];
+    snprintf(settings, sizeof settings,
+             "[req]\nprompt = no\ndistinguished_name = name\nx509_extensions = here\n"
+             "[name]\nCN = %s\n[here]\nsubjectAltName = DNS:%s\n",
+             host, host);
     char *file = write_manifest(&place, "certificate.cnf", settings);
     snprintf(arguments, sizeof arguments,
              "req -x509 -newkey rsa:2048 -nodes -days 2 -config \"%s\" -keyout \"%s.key\" -out \"%s.pem\"", file, file,
@@ -955,13 +958,14 @@ static unsigned short free_port(void) {
     return port;
 }
 
-static void a_certificate_the_system_does_not_trust_is_told_as_one(void) {
+/** What the refusal of localhost's certificate for `host` holds in its detail, and whether its fix says to trust it. */
+static void expect_told_certificate(const char *id, const char *host, const char *told, int is_to_trust) {
     unsigned port = free_port();
     char origin[96];
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
     snprintf(origin, sizeof origin, "https://localhost:%u", port);
-    char *manifest = plugin_manifest("untrusting", SETTING_ACCESS, origin, "");
-    CHECK(make_untrusted_certificate());
+    char *manifest = plugin_manifest(id, SETTING_ACCESS, origin, "");
+    CHECK(make_untrusted_certificate(host));
     openssl_program *server = start_untrusted_server(port);
     CHECK(server != NULL && open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
     const runtime_http *http = http_of(&scope);
@@ -973,9 +977,11 @@ static void a_certificate_the_system_does_not_trust_is_told_as_one(void) {
         runtime_http_response response = SPISOR_INIT(runtime_http_response);
         spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
         CHECK(http->open(http->context, &request, &response, &refusal) == SPISOR_REFUSED);
-        is_told = holds(refusal.detail, origin) &&
-                  holds(refusal.detail, "the certificate it was reached with comes from an issuer this system") &&
-                  holds(refusal.fix, "install the issuer's certificate in the system's certificate store");
+        is_told = holds(refusal.detail, origin) && holds(refusal.detail, "the certificate it was reached with ");
+        if (is_told && (!holds(refusal.detail, told) || holds(refusal.fix, "install the issuer's") != is_to_trust)) {
+            fprintf(stderr, "a certificate for %s: \"%s\" / \"%s\"\n", host, refusal.detail, refusal.fix);
+            check_failures++;
+        }
         http->release_refusal(http->context, &refusal);
         runtime_pause_milliseconds(is_told ? 0 : 50);
     }
@@ -984,7 +990,43 @@ static void a_certificate_the_system_does_not_trust_is_told_as_one(void) {
     release_scope(&scope);
     spisor_memory_release(manifest);
 }
+
+static void a_certificate_the_system_does_not_trust_is_told_as_one(void) {
+    expect_told_certificate("untrusting", "localhost", "comes from an issuer this system does not trust", 1);
+}
+
+#if defined(_WIN32)
+/** @implNote Elsewhere libcurl tells the first fault it finds alone. */
+static void a_certificate_with_a_further_fault_is_not_to_be_trusted(void) {
+    expect_told_certificate("doubting", "elsewhere.invalid",
+                            "comes from an issuer this system does not trust and is for another name", 0);
+}
 #endif
+#endif
+
+static void a_setting_whose_host_is_not_ascii_is_told_with_the_form_a_request_has(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = plugin_manifest("foreign", SETTING_ACCESS, "https://b\xc3\xbc" "cher.example/v1", "");
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    CHECK(http != NULL);
+    if (http != NULL) {
+        runtime_http_request request = request_of("https://xn--bcher-kva.example/v1");
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_REFUSED);
+        if (!holds(refusal.detail, "the setting api is a url whose host is not in its ASCII form") ||
+            holds(refusal.detail, "cher.example") ||
+            !holds(refusal.fix, "if https://xn--bcher-kva.example:443 is the server a setting names, write its host "
+                                "there in that form; otherwise declare it")) {
+            fprintf(stderr, "a host beyond ASCII: \"%s\" / \"%s\"\n", refusal.detail, refusal.fix);
+            check_failures++;
+        }
+        http->release_refusal(http->context, &refusal);
+    }
+    release_scope(&scope);
+    spisor_memory_release(manifest);
+}
 
 static void a_plugin_without_network_access_reaches_nothing(void) {
     http_route route = small_route();
@@ -2811,7 +2853,11 @@ static const named_test TESTS[] = {
     NAMED(a_proxy_that_failed_is_told_with_who_named_it_and_never_its_login),
 #if defined(DOWNLOAD_TEST_OPENSSL)
     NAMED(a_certificate_the_system_does_not_trust_is_told_as_one),
+#if defined(_WIN32)
+    NAMED(a_certificate_with_a_further_fault_is_not_to_be_trusted),
 #endif
+#endif
+    NAMED(a_setting_whose_host_is_not_ascii_is_told_with_the_form_a_request_has),
     NAMED(a_plugin_without_network_access_reaches_nothing),
     NAMED(a_body_streams_whole_and_in_order),
     NAMED(a_byte_limit_ends_the_body),

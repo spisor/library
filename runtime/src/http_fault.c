@@ -7,7 +7,6 @@
 #define PART_SIZE 512
 #define PLACE_SIZE 64
 
-#define TRUST_FIX "if you trust its issuer, install the issuer's certificate in the system's certificate store"
 
 typedef struct fault_text {
     unsigned fault;
@@ -42,10 +41,12 @@ static void write_certificate_faults(unsigned faults, char *text, size_t size) {
 
 static const char *certificate_fix(unsigned faults) {
     if (faults == DOWNLOAD_CERTIFICATE_UNTRUSTED) {
-        return TRUST_FIX;
+        return "check that the certificate is this server's own; if it is and you trust its issuer, install the "
+               "issuer's certificate in the system's certificate store";
     }
     if ((faults & DOWNLOAD_CERTIFICATE_UNTRUSTED) != 0) {
-        return "have the certificate corrected first; then, " TRUST_FIX;
+        return "check the host's name and this machine's date, or ask whoever runs that server to correct the "
+               "certificate; trusting its issuer would not be enough";
     }
     if (faults == DOWNLOAD_CERTIFICATE_OUT_OF_DATE) {
         return "check this machine's date, or ask whoever runs that server to renew the certificate";
