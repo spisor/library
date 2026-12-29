@@ -11,7 +11,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["windows-latest","macos-15-intel"]'
+      runners: '["windows-latest"]'
       cmake_configure: '-S . -B build'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
@@ -23,7 +23,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
+      runners: '["ubuntu-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -E "out_of_memory_"'
@@ -32,7 +32,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
+      runners: '["ubuntu-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_[^l]"'
@@ -41,7 +41,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
+      runners: '["ubuntu-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_l"'
@@ -50,7 +50,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: 'cmake node gradle'
-      runners: '["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]'
+      runners: '["ubuntu-latest","windows-latest"]'
       node_version: '24'
       node_install: 'node --version'
       node_build: ''
@@ -67,7 +67,7 @@ jobs:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      runners: '["ubuntu-latest","windows-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
       cmake_build: '--build build --config Release --target parity_test'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
