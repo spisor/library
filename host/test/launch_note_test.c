@@ -30,7 +30,7 @@ static cJSON *inside_a_launch(void) {
     cJSON *before = cJSON_Parse("{\"HOME\": \"/me\", \"ACME_REPLY\": \"5\"}");
     cJSON *environment = cJSON_Parse("{\"HOME\": \"/me\", \"ACME_REPLY\": \"5\", \"ACME_WINDOW\": \"64000\", \"ACME_MODEL\": \"m\"}");
     cJSON *told = cJSON_Parse("[\"spisor: one\\n\", \"spisor: two\\n\"]");
-    CHECK(runtime_add_launch_note(environment, before, "acme-loader") && host_add_told_lines(environment, told));
+    CHECK(runtime_add_launch_note(environment, before, NULL, "acme-loader") && host_add_told_lines(environment, told));
     cJSON_Delete(told);
     cJSON_Delete(before);
     return environment;
@@ -45,13 +45,36 @@ static void what_a_launch_set_is_not_the_users_own_inside_it(void) {
     cJSON_Delete(inside);
 }
 
+/** The note is readable for every program inside the application, so what a launch hid from it must not stand there. */
+static void a_secret_is_noted_by_its_name_alone_and_stays_as_the_launch_left_it(void) {
+    cJSON *before = cJSON_Parse("{\"HOME\": \"/me\", \"ACME_KEY\": \"users-key\", \"ACME_OLD\": \"users-old\"}");
+    cJSON *inside = cJSON_Parse("{\"HOME\": \"/me\", \"ACME_KEY\": \"\", \"ACME_TOKEN\": \"session-token\"}");
+    cJSON *secrets = cJSON_Parse("[\"ACME_KEY\", \"ACME_TOKEN\", \"ACME_OLD\", \"HOME\"]");
+    CHECK(runtime_add_launch_note(inside, before, secrets, "acme-loader"));
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(inside, RUNTIME_LAUNCH_NOTE));
+    check_text(note,
+               "{\"changed\":{\"ACME_KEY\":{\"secret\":true},\"ACME_TOKEN\":{\"secret\":true},"
+               "\"ACME_OLD\":{\"secret\":true}},"
+               "\"loader\":\"acme-loader\"}",
+               "the note");
+    expect_users(inside, "{\"HOME\": \"/me\", \"ACME_KEY\": \"\", \"ACME_TOKEN\": \"session-token\"}", "secrets inside a launch");
+    cJSON *unrestored = runtime_unrestored_names(inside);
+    cJSON *expected = cJSON_Parse("[\"ACME_KEY\", \"ACME_TOKEN\", \"ACME_OLD\"]");
+    CHECK(cJSON_Compare(unrestored, expected, 1));
+    cJSON_Delete(expected);
+    cJSON_Delete(unrestored);
+    cJSON_Delete(secrets);
+    cJSON_Delete(inside);
+    cJSON_Delete(before);
+}
+
 /** Else a launch inside a launch passes over what the user set, as a proxy they need or headers of their own. */
 static void what_a_launch_replaced_is_the_users_own_again_inside_it(void) {
     cJSON *before = cJSON_Parse("{\"NO_PROXY\": \"intra\", \"ACME_HEADERS\": \"mine\", \"ACME_KEY\": \"k\", "
                                 "\"ACME_GONE\": \"g\", \"ACME_EMPTY\": \"\"}");
     cJSON *inside = cJSON_Parse("{\"NO_PROXY\": \"intra,local\", \"ACME_HEADERS\": \"ours\", \"ACME_KEY\": \"\", "
                                 "\"ACME_EMPTY\": \"full\"}");
-    CHECK(runtime_add_launch_note(inside, before, "acme-loader") && runtime_add_launch_note(inside, before, "acme-loader"));
+    CHECK(runtime_add_launch_note(inside, before, NULL, "acme-loader") && runtime_add_launch_note(inside, before, NULL, "acme-loader"));
     expect_users(inside, "{\"NO_PROXY\": \"intra\", \"ACME_HEADERS\": \"mine\", \"ACME_KEY\": \"k\", "
                          "\"ACME_GONE\": \"g\", \"ACME_EMPTY\": \"\"}",
                  "what the launch replaced, emptied and took out");
@@ -70,6 +93,14 @@ static void an_environment_without_a_note_or_with_a_broken_one_is_the_users(void
     expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", "no note");
     cJSON_AddStringToObject(plain, RUNTIME_LAUNCH_NOTE, "{\"set\": [");
     expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", "a broken note");
+    static const char *const MISSHAPEN[] = {"{\"changed\": [{\"set\": \"64000\"}]}", "{\"changed\": \"ACME_WINDOW\"}", "[1]", "3"};
+    for (size_t index = 0; index < sizeof MISSHAPEN / sizeof *MISSHAPEN; index++) {
+        cJSON_ReplaceItemInObject(plain, RUNTIME_LAUNCH_NOTE, cJSON_CreateString(MISSHAPEN[index]));
+        expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", MISSHAPEN[index]);
+        cJSON *unrestored = runtime_unrestored_names(plain);
+        CHECK(cJSON_IsArray(unrestored) && unrestored->child == NULL);
+        cJSON_Delete(unrestored);
+    }
     cJSON_Delete(plain);
 }
 
@@ -92,7 +123,7 @@ static void what_was_told_is_noted_up_to_a_few_thousand_bytes_and_the_rest_count
         snprintf(line, sizeof line, "spisor: line %03d %080d\n", index, 0);
         cJSON_AddItemToArray(told, cJSON_CreateString(line));
     }
-    CHECK(runtime_add_launch_note(environment, before, "acme-loader") && host_add_told_lines(environment, told));
+    CHECK(runtime_add_launch_note(environment, before, NULL, "acme-loader") && host_add_told_lines(environment, told));
     CHECK(strlen(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, RUNTIME_LAUNCH_NOTE))) < 5000);
     char *noted = host_told_at_launch(environment, "acme-loader");
     size_t lines = 0;
@@ -113,6 +144,7 @@ int main(void) {
     what_was_told_is_noted_up_to_a_few_thousand_bytes_and_the_rest_counted();
     what_a_launch_set_is_not_the_users_own_inside_it();
     what_a_launch_replaced_is_the_users_own_again_inside_it();
+    a_secret_is_noted_by_its_name_alone_and_stays_as_the_launch_left_it();
     an_environment_without_a_note_or_with_a_broken_one_is_the_users();
     what_a_launch_told_is_read_by_its_own_loader_alone();
     return check_summary("launch_note_test");

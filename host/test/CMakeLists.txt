@@ -170,6 +170,18 @@ foreach(part joining unstartable optional needed)
         set_tests_properties(out_of_memory_launch_session_${part}_${mode}_test PROPERTIES TIMEOUT 3000)
     endforeach()
 endforeach()
+add_executable(out_of_memory_layers_test out_of_memory_layers_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_runtime_objects} $<TARGET_OBJECTS:runtime_layers_definition>)
+target_link_libraries(out_of_memory_layers_test PRIVATE spisor_cli runtime_objects runtime_testing_objects
+    spisor_allocator_counting ${launch_session_libraries})
+runtime_link_naula(out_of_memory_layers_test)
+target_include_directories(out_of_memory_layers_test PRIVATE ${PROJECT_SOURCE_DIR}/test
+    ${PROJECT_SOURCE_DIR}/runtime/test ${PROJECT_SOURCE_DIR}/host/src ${PROJECT_SOURCE_DIR}/runtime/src
+    ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(out_of_memory_layers_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+spisor_strict_warnings(out_of_memory_layers_test)
+add_test(NAME out_of_memory_layers_test COMMAND out_of_memory_layers_test)
+set_tests_properties(out_of_memory_layers_test PROPERTIES TIMEOUT 1200)
 host_executable(session_caller_test session_caller_test session_caller_test.c $<TARGET_OBJECTS:host_objects>
     ${host_test_runtime_objects})
 target_link_libraries(session_caller_test PRIVATE runtime_testing_objects)

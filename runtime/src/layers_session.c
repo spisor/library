@@ -10,6 +10,7 @@
 #include "launch_note.h"
 #include "loader_layers.h"
 #include "loader_versions.h"
+#include "process_alive.h"
 #include "refusal_json.h"
 #include "registry.h"
 #include "required_plugins.h"
@@ -29,15 +30,27 @@
 /** How many sessions this process has, above 1 only until one that is refused has found that out. */
 static volatile long session_count;
 
+/** How many calls of the program's own the current thread is inside, so what it calls from there is refused. */
+static _Thread_local unsigned caller_calls_on_this_thread;
+
+int runtime_is_inside_caller(void) {
+    return caller_calls_on_this_thread != 0;
+}
+
 static void tell_program(void *context, const char *line, const char *fix, int is_passing) {
     const runtime_layers_caller *program = context;
+    caller_calls_on_this_thread++;
     (void)program->say(program->context, line, fix, is_passing ? 1u : 0u);
+    caller_calls_on_this_thread--;
 }
 
 static int is_program_stopping(void *context, runtime_wait wait) {
     const runtime_layers_caller *program = context;
     uint32_t asked = wait == RUNTIME_WAIT_LEAVING ? RUNTIME_LAYERS_WAIT_LEAVING : RUNTIME_LAYERS_WAIT_OPENING;
-    return program->asks_to_stop(program->context, asked) == SPISOR_REFUSED;
+    caller_calls_on_this_thread++;
+    int is_stopping = program->asks_to_stop(program->context, asked) == SPISOR_REFUSED;
+    caller_calls_on_this_thread--;
+    return is_stopping;
 }
 
 static void queue_entry(void *context, const char *line, const char *fix, int is_passing) {
@@ -65,9 +78,11 @@ static int copy_place(runtime_layers_session *session, const runtime_layers_open
  * Decides the plugins this start runs and reads how each layer of them is started; 0 with *refusal set or out of
  * memory.
  */
-static int read_starts(runtime_layers_session *session, const char *version, cJSON **refusal) {
-    session->plugins =
-        runtime_switch_plugin_versions(&session->place, session->loader_id, session->registration, version, refusal);
+static int read_starts(runtime_layers_session *session, const runtime_layers_opening *opening, cJSON **refusal) {
+    session->plugins = opening->plugins != NULL
+                           ? cJSON_Duplicate(opening->plugins, 1)
+                           : runtime_switch_plugin_versions(&session->place, session->loader_id, session->registration,
+                                                            opening->version, refusal);
     int is_ready = session->plugins != NULL &&
                    runtime_check_required_plugins(session->place.cache, session->place.portable, session->loader_id,
                                                   runtime_json_text(session->registration, "home"),
@@ -93,7 +108,7 @@ static int open_all(runtime_layers_session *session, const runtime_layers_openin
         return 0;
     }
     session->registration = runtime_usable_registration(session->place.state, session->loader_id, refusal);
-    return session->registration != NULL && read_starts(session, opening->version, refusal) &&
+    return session->registration != NULL && read_starts(session, opening, refusal) &&
            open_launch(session, opening, refusal);
 }
 
@@ -136,8 +151,8 @@ runtime_layers_end runtime_open_layers(const runtime_layers_opening *opening, ru
     runtime_drain_said(&session->said);
     int is_stopped = runtime_asks_to_stop(&session->outside, RUNTIME_WAIT_OPENING);
     if (is_opened && !is_stopped) {
-        if (!opening->is_watched_once_held) {
-            runtime_start_watching(&session->launch);
+        if (!opening->is_watched_later) {
+            runtime_watch_layers(session);
         }
         *opened = session;
         return RUNTIME_LAYERS_OPENED;
@@ -254,19 +269,27 @@ void runtime_free_front_door(cJSON *front_door) {
     }
 }
 
-void runtime_hold_layers_for(runtime_layers_session *session, double process) {
-    runtime_hold_beside_watch(&session->launch, process);
+void runtime_watch_layers(runtime_layers_session *session) {
+    runtime_start_watching(&session->launch);
+}
+
+void runtime_await_all_said(runtime_layers_session *session) {
+    runtime_drain_said(&session->said);
+}
+
+void runtime_hold_layers_for(runtime_layers_session *session, double process, double started) {
+    runtime_hold_beside_watch(&session->launch, process, started);
 }
 
 void runtime_hold_for_launched(runtime_layers_session *session, double process) {
-    runtime_hold_for_application(&session->launch, process);
-    runtime_start_watching(&session->launch);
+    runtime_hold_for_application(&session->launch, process, runtime_process_start(process));
+    runtime_watch_layers(session);
 }
 
 void runtime_close_layers(runtime_layers_session *session) {
     if (session->is_open) {
-        runtime_close_session(&session->launch);
         session->is_open = 0;
+        runtime_close_session(&session->launch);
     }
     runtime_drain_said(&session->said);
 }

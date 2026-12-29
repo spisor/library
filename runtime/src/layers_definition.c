@@ -1,5 +1,6 @@
 #include "runtime/layers.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "answer_storage.h"
@@ -8,6 +9,7 @@
 #include "launch_note.h"
 #include "layers_look.h"
 #include "layers_session.h"
+#include "process_alive.h"
 #include "refusal_json.h"
 
 #define HEADER "the layers header"
@@ -15,7 +17,7 @@
 #define OPEN_SHAPE SPISOR_SHAPE_THROUGH(runtime_layers_open_argument, is_kept)
 #define OPEN_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_layers_open_answer, storage)
 #define LOOK_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_layers_look_answer, storage)
-#define NOTE_SHAPE SPISOR_SHAPE_THROUGH(runtime_layers_note_argument, users_count)
+#define NOTE_SHAPE SPISOR_SHAPE_THROUGH(runtime_layers_note_argument, secret_count)
 #define ENVIRONMENT_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_layers_environment_answer, storage)
 
 static const cJSON *member(const cJSON *object, const char *name) {
@@ -83,7 +85,7 @@ static int fill_front_door(const cJSON *found, runtime_layers_open_answer *answe
            fill_declared(storage, member(found, "access"), &front_door->access);
 }
 
-/** Answers session, NULL for one that was stopped, which is closed again when memory runs out. */
+/** Answers session, watched from then on, NULL for one that was stopped; it is closed again when memory runs out. */
 static spisor_status answer_opened(runtime_layers_session *session, runtime_layers_open_answer *answer) {
     cJSON *found = session == NULL ? NULL : runtime_layers_front_door_of(session);
     int is_filled = runtime_start_storage(&answer->storage) == SPISOR_OK && (session == NULL || found != NULL) &&
@@ -96,7 +98,16 @@ static spisor_status answer_opened(runtime_layers_session *session, runtime_laye
     }
     answer->is_stopped = session == NULL ? 1 : 0;
     answer->session = session;
+    if (session != NULL) {
+        runtime_watch_layers(session);
+    }
     return SPISOR_OK;
+}
+
+static spisor_status refuse_inside(spisor_refusal *refusal) {
+    return runtime_refuse_json(refusal, runtime_refusal(
+                                            "a session of layers takes no call from inside `say` or `asks_to_stop`",
+                                            "return from it first, then call"));
 }
 
 static spisor_status open_session(void *context, const runtime_layers_open_argument *argument,
@@ -106,6 +117,9 @@ static spisor_status open_session(void *context, const runtime_layers_open_argum
     if (argument == NULL || !spisor_has_shape(argument->size, OPEN_SHAPE) || !is_caller(caller) ||
         !SPISOR_IS_EMPTY_ANSWER(answer, OPEN_ANSWER_SHAPE)) {
         return spisor_refuse_shape(refusal, "layers' open");
+    }
+    if (runtime_is_inside_caller()) {
+        return refuse_inside(refusal);
     }
     SPISOR_CLEAR_ANSWER(answer, OPEN_ANSWER_SHAPE);
     spisor_status status = check_open(argument, refusal);
@@ -119,7 +133,8 @@ static spisor_status open_session(void *context, const runtime_layers_open_argum
     }
     runtime_layers_opening opening = {.program = caller, .environment = environment, .portable = argument->portable,
                                       .state = argument->state, .cache = argument->cache, .loader_id = argument->loader,
-                                      .version = argument->version, .is_kept = argument->is_kept != 0};
+                                      .version = argument->version, .is_kept = argument->is_kept != 0,
+                                      .is_watched_later = 1};
     runtime_layers_session *session = NULL;
     cJSON *why = NULL;
     runtime_layers_end end = runtime_open_layers(&opening, &session, &why);
@@ -131,16 +146,34 @@ static spisor_status refuse_closed(spisor_refusal *refusal) {
     return runtime_refuse_json(refusal, runtime_refusal("the session of layers was closed", "open another one"));
 }
 
+static spisor_status refuse_process(spisor_refusal *refusal, int64_t process, const char *why, const char *fix) {
+    char id[32];
+    snprintf(id, sizeof id, "%lld", (long long)process);
+    const char *parts[3] = {"process ", id, why};
+    return runtime_refuse_json(refusal, spisor_refusal_json(parts, 3, fix));
+}
+
 static spisor_status hold_for(void *context, runtime_layers_session *session, int64_t process,
                               spisor_refusal *refusal) {
     (void)context;
     if (session == NULL || process <= 0) {
         return runtime_refuse_member(refusal, session == NULL ? "session" : "process", HEADER);
     }
+    if (runtime_is_inside_caller()) {
+        return refuse_inside(refusal);
+    }
     if (!session->is_open) {
         return refuse_closed(refusal);
     }
-    runtime_hold_layers_for(session, (double)process);
+    if ((double)process == session->launch.holder) {
+        return refuse_process(refusal, process, " is this program, which holds the session already",
+                              "hold it for the process of the application");
+    }
+    double started = runtime_process_start((double)process);
+    if (!runtime_may_be_process((double)process, started)) {
+        return refuse_process(refusal, process, " does not run any more", "hold the session for a process that runs");
+    }
+    runtime_hold_layers_for(session, (double)process, started);
     return SPISOR_OK;
 }
 
@@ -202,6 +235,9 @@ static spisor_status look(void *context, runtime_layers_session *session, runtim
     if (session == NULL) {
         return runtime_refuse_member(refusal, "session", HEADER);
     }
+    if (runtime_is_inside_caller()) {
+        return refuse_inside(refusal);
+    }
     if (!session->is_open) {
         return refuse_closed(refusal);
     }
@@ -212,6 +248,9 @@ static spisor_status close_session(void *context, runtime_layers_session *sessio
     (void)context;
     if (session == NULL) {
         return runtime_refuse_member(refusal, "session", HEADER);
+    }
+    if (runtime_is_inside_caller()) {
+        return refuse_inside(refusal);
     }
     runtime_close_layers(session);
     return SPISOR_OK;
@@ -239,7 +278,7 @@ static spisor_status fill_environment(const cJSON *environment, void *filled) {
 
 static int is_note_call(const runtime_layers_note_argument *argument, const runtime_layers_environment_answer *answer) {
     return argument != NULL && spisor_has_shape(argument->size, NOTE_SHAPE) &&
-           SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, ENVIRONMENT_ANSWER_SHAPE, answer->variable_count);
+           SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, ENVIRONMENT_ANSWER_SHAPE, answer->variable_count | answer->kept_count);
 }
 
 /** variables as JSON, refused as an environment that is none. */
@@ -256,13 +295,43 @@ static spisor_status users_environment(void *context, const runtime_layers_note_
         return spisor_refuse_shape(refusal, "layers' users_environment");
     }
     cJSON *given = NULL;
+    cJSON *users = NULL;
+    cJSON *kept = NULL;
     spisor_status status = read_environment(argument->given, argument->given_count, &given, refusal);
     if (status == SPISOR_OK) {
-        status = runtime_serve_answered(runtime_users_environment(given), NULL, fill_environment, answer,
-                                        ENVIRONMENT_ANSWER_SHAPE, refusal);
+        users = runtime_users_environment(given);
+        kept = runtime_unrestored_names(given);
+        status = users != NULL && kept != NULL ? fill_environment(users, answer) : SPISOR_OUT_OF_MEMORY;
     }
+    if (status == SPISOR_OK && !runtime_storage_texts(&answer->storage, kept, &answer->kept, &answer->kept_count)) {
+        status = SPISOR_OUT_OF_MEMORY;
+    }
+    if (status == SPISOR_OUT_OF_MEMORY) {
+        runtime_release_stored_answer(answer, ENVIRONMENT_ANSWER_SHAPE);
+    }
+    cJSON_Delete(kept);
+    cJSON_Delete(users);
     cJSON_Delete(given);
     return status;
+}
+
+/** The names as JSON; MALFORMED, refused, for one that is no text. */
+static spisor_status read_secrets(const runtime_layers_note_argument *argument, cJSON **names, spisor_refusal *refusal) {
+    if (argument->secrets == NULL && argument->secret_count != 0) {
+        return runtime_refuse_member(refusal, "secrets", HEADER);
+    }
+    *names = cJSON_CreateArray();
+    for (size_t index = 0; index < argument->secret_count; index++) {
+        if (!runtime_is_text(argument->secrets[index])) {
+            return runtime_refuse_member(refusal, "secrets", HEADER);
+        }
+        cJSON *name = cJSON_CreateString(argument->secrets[index]);
+        if (!cJSON_AddItemToArray(*names, name)) {
+            cJSON_Delete(name);
+            return SPISOR_OUT_OF_MEMORY;
+        }
+    }
+    return *names == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
 static spisor_status add_note(void *context, const runtime_layers_note_argument *argument,
@@ -273,6 +342,7 @@ static spisor_status add_note(void *context, const runtime_layers_note_argument 
     }
     cJSON *given = NULL;
     cJSON *users = NULL;
+    cJSON *secrets = NULL;
     spisor_status status = runtime_check_host_id(refusal, argument->loader, HEADER);
     if (status == SPISOR_OK) {
         status = read_environment(argument->given, argument->given_count, &given, refusal);
@@ -281,12 +351,16 @@ static spisor_status add_note(void *context, const runtime_layers_note_argument 
         status = read_environment(argument->users, argument->users_count, &users, refusal);
     }
     if (status == SPISOR_OK) {
-        status = runtime_add_launch_note(given, users, argument->loader) ? fill_environment(given, answer)
-                                                                         : SPISOR_OUT_OF_MEMORY;
+        status = read_secrets(argument, &secrets, refusal);
+    }
+    if (status == SPISOR_OK) {
+        status = runtime_add_launch_note(given, users, secrets, argument->loader) ? fill_environment(given, answer)
+                                                                                  : SPISOR_OUT_OF_MEMORY;
         if (status != SPISOR_OK) {
             runtime_release_stored_answer(answer, ENVIRONMENT_ANSWER_SHAPE);
         }
     }
+    cJSON_Delete(secrets);
     cJSON_Delete(users);
     cJSON_Delete(given);
     return status;
@@ -294,7 +368,9 @@ static spisor_status add_note(void *context, const runtime_layers_note_argument 
 
 static void release_session(void *context, runtime_layers_session *session) {
     (void)context;
-    runtime_free_layers_session(session);
+    if (session != NULL && !session->is_open && !runtime_is_inside_caller()) {
+        runtime_free_layers_session(session);
+    }
 }
 
 static void release_look_answer(void *context, runtime_layers_look_answer *answer) {

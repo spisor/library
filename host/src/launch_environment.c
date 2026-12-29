@@ -9,8 +9,10 @@
 #include "front_door_window.h"
 #include "host_output.h"
 #include "json_members.h"
+#include "environment_names.h"
 #include "known_sizes.h"
 #include "launch_note.h"
+#include "paths.h"
 #include "told_note.h"
 #include "session_awaited.h"
 #include "session_entry.h"
@@ -251,24 +253,94 @@ static int hand_address(const loader_start *loader, const launch_models *models,
     return 1;
 }
 
+static int add_name(cJSON *names, const char *name) {
+    cJSON *added = name == NULL ? NULL : cJSON_CreateString(name);
+    if (name == NULL || cJSON_AddItemToArray(names, added)) {
+        return 1;
+    }
+    cJSON_Delete(added);
+    return 0;
+}
+
+/**
+ * [name] of the variables that can hold a secret: the front door's address, which has the session's in it where that asks
+ * for one, the token it is handed with, and what the application takes a login of the user's from; NULL out of memory.
+ */
+static cJSON *secret_variables(const launch_session *session, const loader_start *loader) {
+    const cJSON *proxy = proxy_of(loader);
+    cJSON *names = cJSON_CreateArray();
+    int added = names != NULL && add_name(names, runtime_json_text(member(proxy, "placeholder"), "variable")) &&
+                (!session->asks_entry || add_name(names, runtime_json_text(proxy, "baseUrlVariable")));
+    const cJSON *login;
+    cJSON_ArrayForEach(login, member(member(proxy, "ownLogin"), "variables")) {
+        added = added && add_name(names, cJSON_GetStringValue(login));
+    }
+    if (!added) {
+        cJSON_Delete(names);
+        return NULL;
+    }
+    return names;
+}
+
+static int is_same_text(const char *left, const char *right) {
+    return left != NULL && right != NULL && strcmp(left, right) == 0;
+}
+
+/** Whether environment has name as the launch around this one left it, and not since this one hands the same. */
+static int is_left_as_found(const launch_session *session, const cJSON *environment, const cJSON *handed,
+                            const char *name) {
+    const char *found = spisor_environment_variable(session->place->environment, name, RUNTIME_HOST_IS_WINDOWS);
+    const char *now = spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    const char *given = spisor_environment_variable(handed, name, RUNTIME_HOST_IS_WINDOWS);
+    return found == NULL ? now == NULL : is_same_text(found, now) && !is_same_text(given, now);
+}
+
+/** Tells of each variable that a launch around this one changed and only named, and that stays so; 0 out of memory. */
+static int tell_unrestored(const launch_session *session, const cJSON *environment, const cJSON *handed) {
+    cJSON *names = runtime_unrestored_names(session->place->environment);
+    int is_read = names != NULL;
+    const cJSON *name;
+    cJSON_ArrayForEach(name, names) {
+        if (is_left_as_found(session, environment, handed, name->valuestring)) {
+            const char *parts[3] = {"spisor: ", name->valuestring,
+                                    " stays as the application around this one was given it, as a secret is not kept"};
+            runtime_tell_with_fix(session, parts, 3, "set it again if you need another value here");
+        }
+    }
+    cJSON_Delete(names);
+    return is_read;
+}
+
 cJSON *host_launch_environment(launch_session *session, const loader_start *loader, launch_models *models,
                                cJSON **refusal) {
     cJSON *users = runtime_users_environment(session->place->environment);
     cJSON *warnings = cJSON_CreateArray();
-    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->place, session->loader_id), NULL, NULL, NULL, 1, 0};
-    int ready = users != NULL && warnings != NULL && models->known != NULL && runtime_mapped_models_init(&models->mapped);
+    cJSON *secrets = secret_variables(session, loader);
+    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->place, session->loader_id), NULL, NULL,
+                              NULL, 1, 0};
+    int ready = users != NULL && warnings != NULL && secrets != NULL && models->known != NULL &&
+                runtime_mapped_models_init(&models->mapped);
     ready = ready && read_addresses(session, loader, models, refusal);
     cJSON *environment = ready ? with_mapped_models(session, loader, users, models, warnings, refusal) : NULL;
     int added = environment != NULL && add_session(session, loader, models, environment, warnings) &&
                 hand_address(loader, models, environment);
+    added = added && tell_unrestored(session, environment, models->handed);
     tell_warnings(session, warnings);
-    if (!added || !runtime_add_launch_note(environment, users, session->loader_id) ||
+    if (!added || !runtime_add_launch_note(environment, users, secrets, session->loader_id) ||
         !host_add_told_lines(environment, session->told_before)) {
         cJSON_Delete(environment);
         environment = NULL;
     }
+    cJSON_Delete(secrets);
     cJSON_Delete(warnings);
     cJSON_Delete(users);
+    return environment;
+}
+
+cJSON *host_session_environment(runtime_layers_session *session, const loader_start *loader, launch_models *models,
+                                cJSON **refusal) {
+    cJSON *environment = host_launch_environment(&session->launch, loader, models, refusal);
+    runtime_await_all_said(session);
     return environment;
 }
 
