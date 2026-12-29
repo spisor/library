@@ -168,9 +168,9 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
 
   neutral:
-    uses: intisy/workflows/.github/workflows/neutral-core.yml@d4e135add617b2ac1639244da4cd92734b94ad25
+    uses: intisy/workflows/.github/workflows/neutral.yml@67018dd07fab2897d56031acca3af3a66ff90171
     with:
-      commit: d4e135add617b2ac1639244da4cd92734b94ad25
+      commit: 67018dd07fab2897d56031acca3af3a66ff90171
 
   numbers:
     uses: intisy/workflows/.github/workflows/released-numbers.yml@adcfce49ecca43a8039a7d87fb26f846e1704752
@@ -184,6 +184,7 @@ jobs:
     uses: intisy/workflows/.github/workflows/promote.yml@main
     with:
       neutral: true
+      neutral_check: neutral
     permissions:
       contents: write
       statuses: write
@@ -195,6 +196,7 @@ jobs:
     uses: intisy/workflows/.github/workflows/readme.yml@main
     with:
       neutral: true
+      neutral_check: neutral
     permissions:
       contents: write
       statuses: write
