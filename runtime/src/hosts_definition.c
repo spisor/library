@@ -459,8 +459,7 @@ static spisor_status fill_identity(void **storage, const cJSON *identity, runtim
         return SPISOR_OUT_OF_MEMORY;
     }
     answer->requires_command = flag_of(identity, "requiresCommand");
-    return runtime_storage_value(storage, cJSON_GetObjectItemCaseSensitive(identity, "application"),
-                                 &answer->application);
+    return SPISOR_OK;
 }
 
 static spisor_status fill_start(const cJSON *answered, runtime_hosts_start_answer *answer) {

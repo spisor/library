@@ -127,8 +127,7 @@ typedef struct runtime_hosts_timers {
 
 /**
  * A host's start: the places the environment resolves to; the `version` the plan runs the host at, else the one it is
- * registered at, its `home`, `requires_command`, and `application` as its registration records them, NULL for none;
- * the ecosystem `settings` of that home; the `plan` updates' apply answers, which carries no next or rollback for a
+ * registered at, its `home` and `requires_command` as its registration records them; the ecosystem `settings` of that home; the `plan` updates' apply answers, which carries no next or rollback for a
  * reused recorded run; `reused_recorded_run` 1 when a start that is not the session start reused the run a live run
  * record names; the `timers` of the session start, NULL for any other start; and `no_color` 1 when the environment
  * sets NO_COLOR to a value that is not empty, as no-color.org defines it. `places` and `plan` live in this answer's
@@ -140,7 +139,6 @@ typedef struct runtime_hosts_start_answer {
     const char *version;
     const char *home;
     uint32_t requires_command;
-    const spisor_value *application;
     const spisor_value *settings;
     const runtime_updates_apply_answer *plan;
     uint32_t reused_recorded_run;
