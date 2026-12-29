@@ -470,7 +470,7 @@ static int repair_beside(launch_session *session, cJSON *wire, const cJSON *laye
 /** A front door still waiting for its layers has them started, as whoever formed the session may be gone. */
 static int complete_session(launch_session *session, cJSON **refusal) {
     return host_join_layers(session, session->holder, refusal) &&
-           host_form_layers(session, runtime_clock_milliseconds() + host_forming_milliseconds(session), refusal);
+           host_form_beside_front(session, runtime_clock_milliseconds() + host_forming_milliseconds(session), refusal);
 }
 
 /** Repairs what is beside a front door that runs; 1 when that has to be replaced now to reach a layer that is back. */

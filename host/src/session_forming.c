@@ -543,14 +543,14 @@ static int hold_in_place(launch_session *session, const cJSON *layer, cJSON **re
     return 1;
 }
 
-/** Holds every layer not left out, each once the one before has planned its run. */
-static int hold_layers(launch_session *session, double deadline, cJSON **refusal) {
+/** Holds every layer from the first-th on that is not left out, each once the one before has planned its run. */
+static int hold_layers(launch_session *session, int first, double deadline, cJSON **refusal) {
     int count = cJSON_GetArraySize(session->layers);
     int held = 1;
     for (int index = 0; held && index < count; index++) {
         const cJSON *layer = cJSON_GetArrayItem(session->layers, index);
         held = is_left_out(session, layer) ||
-               (hold_in_place(session, layer, refusal) &&
+               ((index < first || hold_in_place(session, layer, refusal)) &&
                 (count == 1 || await_layers(session, index + 1, GOAL_PLANNED, deadline, refusal)));
     }
     return held;
@@ -580,10 +580,18 @@ static int read_left_out(launch_session *session) {
     return left_out != NULL;
 }
 
-int host_form_layers(launch_session *session, double deadline, cJSON **refusal) {
+static int form_layers_from(launch_session *session, int first, double deadline, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     return (cJSON_GetArraySize(session->layers) < 2 || runtime_settle_session_wire(&place, NULL, refusal)) &&
-           read_left_out(session) && hold_layers(session, deadline, refusal);
+           read_left_out(session) && hold_layers(session, first, deadline, refusal);
+}
+
+int host_form_layers(launch_session *session, double deadline, cJSON **refusal) {
+    return form_layers_from(session, 0, deadline, refusal);
+}
+
+int host_form_beside_front(launch_session *session, double deadline, cJSON **refusal) {
+    return form_layers_from(session, 1, deadline, refusal);
 }
 
 /** Whether the layer looked at runs and wrote no record yet, as one whose launch failed before it planned its run. */
