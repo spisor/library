@@ -27,6 +27,16 @@ static void write_console(HANDLE output, const char *text) {
     CHECK(WriteConsoleA(output, text, (DWORD)strlen(text), &written, NULL));
 }
 
+static UINT other_page(UINT page) {
+    return page == 850 ? 437 : 850;
+}
+
+/** Changes the code pages alone, as `chcp` does, and ends with code. */
+static int change_pages(int code) {
+    CHECK(SetConsoleCP(other_page(GetConsoleCP())) && SetConsoleOutputCP(other_page(GetConsoleOutputCP())));
+    return code;
+}
+
 /** Sets the console as a program that draws does, on a second screen with enters_screen, and ends with code. */
 static int draw(int enters_screen, int code) {
     HANDLE input = open_console("CONIN$");
@@ -47,10 +57,22 @@ static DWORD input_mode(void) {
     return mode;
 }
 
+/** Runs this program as a child with words. */
+static void run_self(const char *const *words, int count, int expected) {
+    char own_path[MAX_PATH];
+    cJSON *arguments = cJSON_CreateStringArray(words, count);
+    cJSON *refusal = NULL;
+    int exit_code = -1;
+    GetModuleFileNameA(NULL, own_path, sizeof own_path);
+    CHECK(cli_run_child(own_path, arguments, NULL, NULL, NULL, &exit_code, &refusal));
+    CHECK(exit_code == expected);
+    cJSON_Delete(refusal);
+    cJSON_Delete(arguments);
+}
+
 /** Puts the cursor at its place, after an older place was kept, and has draw run as a child with these words. */
 static void run_drawing(const char *enters_screen, const char *code) {
     HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
-    char own_path[MAX_PATH];
     COORD kept_before = {1, 1};
     COORD place = {CURSOR_COLUMN, CURSOR_ROW};
     DWORD mode = 0;
@@ -60,15 +82,8 @@ static void run_drawing(const char *enters_screen, const char *code) {
     write_console(output, "\033" "7");
     SetConsoleMode(output, mode);
     SetConsoleCursorPosition(output, place);
-    GetModuleFileNameA(NULL, own_path, sizeof own_path);
     const char *words[3] = {"draw", enters_screen, code};
-    cJSON *arguments = cJSON_CreateStringArray(words, 3);
-    cJSON *refusal = NULL;
-    int exit_code = -1;
-    CHECK(cli_run_child(own_path, arguments, NULL, NULL, NULL, &exit_code, &refusal));
-    CHECK(exit_code == atoi(code));
-    cJSON_Delete(refusal);
-    cJSON_Delete(arguments);
+    run_self(words, 3, atoi(code));
 }
 
 static void check_cursor(const char *what) {
@@ -78,6 +93,24 @@ static void check_cursor(const char *what) {
         fprintf(stderr, "%s: the cursor is at %d, %d\n", what, info.dwCursorPosition.X, info.dwCursorPosition.Y);
         check_failures++;
     }
+}
+
+/** Windows itself calls a program that still runs by this code. */
+static void a_child_may_end_with_the_code_of_a_running_one(void) {
+    DWORD before = input_mode();
+    run_drawing("0", "259");
+    CHECK(input_mode() == before);
+}
+
+static void the_code_pages_are_put_back_as_the_modes_are(void) {
+    const char *failing[2] = {"change-pages", "1"};
+    const char *ending[2] = {"change-pages", "0"};
+    UINT input = GetConsoleCP();
+    UINT output = GetConsoleOutputCP();
+    run_self(failing, 2, 1);
+    CHECK(GetConsoleCP() == input && GetConsoleOutputCP() == output);
+    run_self(ending, 2, 0);
+    CHECK(GetConsoleCP() == other_page(input) && GetConsoleOutputCP() == other_page(output));
 }
 
 static int run_in_console(void) {
@@ -90,6 +123,8 @@ static int run_in_console(void) {
     run_drawing("1", "1");
     CHECK(input_mode() == before);
     check_cursor("from a second screen");
+    a_child_may_end_with_the_code_of_a_running_one();
+    the_code_pages_are_put_back_as_the_modes_are();
     run_drawing("0", "0");
     CHECK(input_mode() != before);
     return check_summary("cli_child_console_test");
@@ -119,6 +154,9 @@ static int start_in_console(void) {
 int main(int count, char **arguments) {
     if (count == 4 && strcmp(arguments[1], "draw") == 0) {
         return draw(atoi(arguments[2]), atoi(arguments[3]));
+    }
+    if (count == 3 && strcmp(arguments[1], "change-pages") == 0) {
+        return change_pages(atoi(arguments[2]));
     }
     return count == 2 && strcmp(arguments[1], "in-console") == 0 ? run_in_console() : start_in_console();
 }
