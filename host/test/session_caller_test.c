@@ -51,8 +51,9 @@ static runtime_launch_place place;
  */
 typedef struct listener {
     cJSON *lines;
-    volatile int ends[2];
-    volatile int is_asked[2];
+    spisor_mutex lock;
+    int ends[2];
+    int is_asked[2];
     double front_door;
 } listener;
 
@@ -65,8 +66,17 @@ static void hear(void *heard, const char *line, const char *fix, int is_passing)
 
 static int answer_stop(void *asked, runtime_wait wait) {
     listener *told = asked;
+    spisor_mutex_lock(&told->lock);
     told->is_asked[wait] = 1;
-    return told->ends[wait];
+    int is_ended = told->ends[wait];
+    spisor_mutex_unlock(&told->lock);
+    return is_ended;
+}
+
+static void end_wait(listener *told, runtime_wait wait) {
+    spisor_mutex_lock(&told->lock);
+    told->ends[wait] = 1;
+    spisor_mutex_unlock(&told->lock);
 }
 
 static double front_door_process(void);
@@ -74,12 +84,12 @@ static double front_door_process(void);
 static void stop_opening(void *argument) {
     runtime_pause_milliseconds(STOP_AFTER_MILLISECONDS);
     ((listener *)argument)->front_door = front_door_process();
-    ((listener *)argument)->ends[RUNTIME_WAIT_OPENING] = 1;
+    end_wait(argument, RUNTIME_WAIT_OPENING);
 }
 
 static void stop_leaving(void *argument) {
     runtime_pause_milliseconds(STOP_AFTER_MILLISECONDS);
-    ((listener *)argument)->ends[RUNTIME_WAIT_LEAVING] = 1;
+    end_wait(argument, RUNTIME_WAIT_LEAVING);
 }
 
 /** A front door that is this program again, only standing there, so one that is started is never ready. */
@@ -191,7 +201,7 @@ static double opened_until_stopped(listener *told, const char *label) {
 }
 
 static void a_stop_ends_the_wait_for_a_layer_and_leaves_none(void) {
-    listener told = {.lines = cJSON_CreateArray()};
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
     CHECK(opened_until_stopped(&told, "a layer that is not ready") < STOPPED_WITHIN_MILLISECONDS);
     CHECK(told.front_door > 0);
     CHECK(wait_until(is_gone, &told.front_door, STOPPED_WITHIN_MILLISECONDS));
@@ -199,7 +209,7 @@ static void a_stop_ends_the_wait_for_a_layer_and_leaves_none(void) {
 }
 
 static void a_stop_ends_the_wait_for_another_launch(void) {
-    listener told = {.lines = cJSON_CreateArray()};
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
     char *problem = NULL;
     char *path = runtime_holders_path(state, FRONT, RUNTIME_LAUNCH_LOCK_EXTENSION, &problem);
     spisor_lock *lock = NULL;
@@ -212,7 +222,7 @@ static void a_stop_ends_the_wait_for_another_launch(void) {
 
 /** An opening that is called off starts nothing beside a layer that saves, and still gives that its time. */
 static void a_layer_that_leaves_keeps_its_time_though_the_opening_is_ended(void) {
-    listener told = {.lines = cJSON_CreateArray()};
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
     child_process child = start_standing("3000");
     lay_serving(&child);
     lay_leaving();
@@ -224,7 +234,7 @@ static void a_layer_that_leaves_keeps_its_time_though_the_opening_is_ended(void)
 }
 
 static void a_stop_ends_the_wait_for_a_layer_that_leaves(void) {
-    listener told = {.lines = cJSON_CreateArray()};
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
     runtime_caller caller = {&told, hear, answer_stop};
     cJSON *layers = front_layer();
     launch_session session = session_for(layers, &caller);
@@ -287,7 +297,7 @@ static const char *line_of(const listener *told, int index) {
 #define WITH_FIX "spisor: said while the application runs|close \\x1b[2Jit"
 
 static void every_line_goes_to_the_caller_and_none_to_a_stream(void) {
-    listener told = {.lines = cJSON_CreateArray()};
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
     runtime_caller caller = {&told, hear, answer_stop};
     cJSON *layers = front_layer();
     cJSON *warnings = parsed_json("[\"the key is old\\u001b[31m\"]");
