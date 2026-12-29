@@ -273,6 +273,14 @@ void spisor_program_say(spisor_program *program, const char *text, const char *f
     program_say_entry(&program->said, text, fix);
 }
 
+void spisor_program_say_passing(spisor_program *program, const char *text, const char *fix) {
+    program_say_passing_entry(&program->said, text, fix);
+}
+
+const char *spisor_program_version(const spisor_program *program) {
+    return program->place.version;
+}
+
 void spisor_program_say_again(spisor_program *program) {
     program_say_entries_again(&program->said);
 }
