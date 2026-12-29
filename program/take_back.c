@@ -14,7 +14,7 @@
 #include "spisor/allocation.h"
 #include "text_builder.h"
 
-#define REGISTRY_REVISION 2
+#define REGISTRY_REVISION 1
 
 int program_is_registered(const spisor_program *program, const char *version) {
     cJSON *registration = NULL;

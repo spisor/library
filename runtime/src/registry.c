@@ -441,6 +441,11 @@ static int add_stored_list(cJSON *target, const cJSON *stored, const char *membe
     return list != NULL;
 }
 
+/** Whether registration has what a host.json says, of which each names the application. */
+static int says_host_facts(const cJSON *registration) {
+    return cJSON_GetObjectItemCaseSensitive(registration, "label") != NULL;
+}
+
 static const cJSON *provenance_source(const cJSON *given, const cJSON *stored, int keep_stored_provenance) {
     int keeps = keep_stored_provenance && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(stored, "provenance"));
     return keeps ? stored : given;
@@ -450,8 +455,9 @@ static const cJSON *provenance_source(const cJSON *given, const cJSON *stored, i
  * The record to store: the given registration's own fields, with commands, changes and the
  * changes service's nextSequence counter carried over from stored (empty when stored is NULL), and
  * the stored provenance in place of the given one when keep_stored_provenance asks for it and stored
- * has one. Anything else in the given registration or the stored one is dropped, so the file never
- * holds a member nothing owns.
+ * has one. What its host.json says is stored's too unless given says it, as a registration made through
+ * the service, which has no words for it, never does. Anything else in the given registration or the
+ * stored one is dropped, so the file never holds a member nothing owns.
  *
  * @implNote Commands and changes are owned by the services that record them, never by a host
  * registering itself, so a host's start cannot erase what an install or a command left behind.
@@ -463,7 +469,7 @@ static cJSON *merged_registration(const cJSON *given, const cJSON *stored, int k
                    add_copy(merged, given, "version") && add_copy(merged, given, "home") &&
                    add_copy(merged, given, "application") && add_copy(merged, provenance, "provenance") &&
                    add_copy(merged, given, "requiresCommand") && add_copy(merged, given, "start") &&
-                   runtime_registry_copy_host_facts(merged, given) &&
+                   runtime_registry_copy_host_facts(merged, says_host_facts(given) ? given : stored) &&
                    add_stored_list(merged, stored, "commands") &&
                    add_stored_list(merged, stored, "changes") && add_copy(merged, stored, "nextSequence");
     if (!complete) {

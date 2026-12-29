@@ -38,15 +38,42 @@ static catalog_answer publish(const char *tail) {
     return publish_call(call_with(tail));
 }
 
+/** Publishes as a layer does, which tells where its front door answers. */
+static void publish_front_door(double pid, const char *address, const char *authorization) {
+    cJSON *front_door = cJSON_CreateObject();
+    cJSON_AddStringToObject(front_door, "address", address);
+    if (authorization != NULL) {
+        cJSON_AddStringToObject(front_door, "authorization", authorization);
+    }
+    runtime_processes_publication publication = {.state = state, .host_id = HOST, .pid = pid, .front_door = front_door};
+    cJSON *refusal = NULL;
+    CHECK(runtime_processes_ready(&publication, &refusal));
+    cJSON_Delete(refusal);
+    cJSON_Delete(front_door);
+}
+
+static void expect_front_door(double pid, const char *expected_json, const char *label) {
+    cJSON *refusal = NULL;
+    cJSON *answered = runtime_processes_await_ready(state, HOST, pid, 2000, &refusal);
+    CHECK(answered != NULL && refusal == NULL);
+    cJSON *expected = parsed(expected_json);
+    char *text = cJSON_PrintUnformatted(answered);
+    char *expected_text = cJSON_PrintUnformatted(expected);
+    check_text(text, expected_text, label);
+    cJSON_free(expected_text);
+    cJSON_free(text);
+    cJSON_Delete(expected);
+    cJSON_Delete(refusal);
+    cJSON_Delete(answered);
+}
+
 static catalog_answer await_ready(const char *tail) {
     return processes_call(PROCESSES_AWAIT_READY, call_with(tail));
 }
 
 static void it_writes_the_record_with_the_front_door_it_publishes(void) {
     fresh_state("write");
-    catalog_answer answer = publish("\"pid\":7,\"address\":\"http://one\",\"authorization\":\"Acme 1\"");
-    CHECK(answer.status == SPISOR_OK);
-    cJSON_Delete(answer.tree);
+    publish_front_door(7, "http://one", "Acme 1");
     char path[1100];
     snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
     cJSON *record = read_json_file(path);
@@ -59,12 +86,8 @@ static void it_writes_the_record_with_the_front_door_it_publishes(void) {
 
 static void it_answers_the_front_door_published_for_the_pid_awaited(void) {
     fresh_state("answer");
-    cJSON_Delete(publish("\"pid\":7,\"address\":\"http://b\"").tree);
-    catalog_answer answer = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000");
-    CHECK(answer.status == SPISOR_OK);
-    check_text(text_at(answer.tree, "address"), "http://b", "address answered");
-    CHECK(value_at(answer.tree, "authorization") == NULL);
-    cJSON_Delete(answer.tree);
+    publish_front_door(7, "http://b", NULL);
+    expect_front_door(7, "{\"frontDoor\": {\"address\": \"http://b\"}}", "address answered");
     runtime_remove_tree(state);
 }
 
@@ -73,14 +96,14 @@ static void it_answers_no_front_door_for_a_host_with_nothing_to_publish(void) {
     cJSON_Delete(publish("\"pid\":7").tree);
     catalog_answer answer = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000");
     CHECK(answer.status == SPISOR_OK);
-    CHECK(cJSON_IsObject(answer.tree) && answer.tree->child == NULL);
     cJSON_Delete(answer.tree);
+    expect_front_door(7, "{}", "nothing published");
     runtime_remove_tree(state);
 }
 
 static void it_ignores_a_record_of_another_pid_and_times_out_naming_the_host(void) {
     fresh_state("stale");
-    cJSON_Delete(publish("\"pid\":7,\"address\":\"http://b\"").tree);
+    publish_front_door(7, "http://b", NULL);
     catalog_answer answer = await_ready("\"pid\":8,\"timeoutMilliseconds\":300");
     expect_cache_refusal(answer, SPISOR_REFUSED, "the session host of " HOST " did not become ready within 0.3 seconds",
                          "stale record");
@@ -108,15 +131,12 @@ static void it_answers_a_published_refusal_as_it_is(void) {
 
 static void it_refuses_a_record_that_is_no_usable_publication(void) {
     fresh_state("invalid");
-    catalog_answer unaddressed = publish("\"pid\":7,\"authorization\":\"Acme 1\"");
-    expect_cache_refusal(unaddressed, SPISOR_MALFORMED, "address", "an authorization for no address");
-    cJSON_Delete(unaddressed.tree);
     catalog_answer unfixed = publish("\"pid\":7,\"refused\":\"no\"");
     expect_cache_refusal(unfixed, SPISOR_MALFORMED, "fix", "refusal without a fix");
     cJSON_Delete(unfixed.tree);
-    catalog_answer both = publish("\"pid\":7,\"address\":\"http://b\",\"refused\":\"no\",\"fix\":\"yes\"");
-    expect_cache_refusal(both, SPISOR_MALFORMED, "address beside refused", "address and refusal together");
-    cJSON_Delete(both.tree);
+    char record[1200];
+    snprintf(record, sizeof record, "%s/processes/" HOST ".ready.json", state);
+    CHECK(spisor_probe_file(record) != SPISOR_FILE_PRESENT);
     runtime_remove_tree(state);
 }
 
@@ -128,32 +148,14 @@ static void it_refuses_a_record_that_is_no_usable_publication(void) {
 #define fixture_process_id() getpid()
 #endif
 
-static void expect_front_door_refused(const char *tail, const char *named) {
-    catalog_answer answer = publish(tail);
-    expect_cache_refusal(answer, SPISOR_MALFORMED, named, tail);
-    cJSON_Delete(answer.tree);
-}
-
-static void it_refuses_an_unusable_front_door_writing_nothing(void) {
-    fresh_state("front-door");
-    expect_front_door_refused("\"pid\":7,\"address\":\"\"", "address");
-    expect_front_door_refused("\"pid\":7,\"address\":\"http://b\",\"authorization\":\"\"", "authorization");
-    char record[1200];
-    snprintf(record, sizeof record, "%s/processes/" HOST ".ready.json", state);
-    CHECK(spisor_probe_file(record) != SPISOR_FILE_PRESENT);
-    runtime_remove_tree(state);
-}
-
 static void it_replaces_the_record_of_an_earlier_pid(void) {
     fresh_state("replace");
-    cJSON_Delete(publish("\"pid\":7,\"address\":\"http://old\"").tree);
-    cJSON_Delete(publish("\"pid\":9,\"address\":\"http://new\"").tree);
+    publish_front_door(7, "http://old", NULL);
+    publish_front_door(9, "http://new", NULL);
     catalog_answer old = await_ready("\"pid\":7,\"timeoutMilliseconds\":300");
     expect_cache_refusal(old, SPISOR_REFUSED, "did not become ready", "earlier pid");
     cJSON_Delete(old.tree);
-    catalog_answer current = await_ready("\"pid\":9,\"timeoutMilliseconds\":2000");
-    check_text(text_at(current.tree, "address"), "http://new", "later pid");
-    cJSON_Delete(current.tree);
+    expect_front_door(9, "{\"frontDoor\": {\"address\": \"http://new\"}}", "later pid");
     runtime_remove_tree(state);
 }
 
@@ -170,10 +172,10 @@ static void it_waits_past_a_planned_record(void) {
     publish_planned_as(7);
     catalog_answer waited = await_ready("\"pid\":7,\"timeoutMilliseconds\":300");
     CHECK(waited.status == SPISOR_REFUSED);
-    cJSON_Delete(publish("\"pid\":7,\"address\":\"http://b\"").tree);
+    publish_front_door(7, "http://b", NULL);
     catalog_answer ready = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000");
     CHECK(ready.status == SPISOR_OK);
-    check_text(text_at(ready.tree, "address"), "http://b", "a ready record settles the wait");
+    expect_front_door(7, "{\"frontDoor\": {\"address\": \"http://b\"}}", "a ready record settles the wait");
     cJSON_Delete(ready.tree);
     cJSON_Delete(waited.tree);
     runtime_remove_tree(state);
@@ -241,7 +243,6 @@ int main(void) {
     it_times_out_when_nothing_was_published();
     it_answers_a_published_refusal_as_it_is();
     it_refuses_a_record_that_is_no_usable_publication();
-    it_refuses_an_unusable_front_door_writing_nothing();
     it_replaces_the_record_of_an_earlier_pid();
     return check_summary("processes_ready_test");
 }

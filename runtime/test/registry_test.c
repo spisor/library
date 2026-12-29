@@ -236,6 +236,22 @@ static void re_registration_keeps_commands_and_changes_and_replaces_the_rest(voi
     cJSON_Delete(stored);
 }
 
+/** Registers registration, which it takes, as a host whose host.json was read is; the service has no words for that. */
+static void register_read(const scratch *place, cJSON *registration) {
+    cJSON *refusal = NULL;
+    cJSON *registered = runtime_registry_register(place->state, registration, &refusal);
+    CHECK(registered != NULL);
+    cJSON_Delete(registered);
+    cJSON_Delete(refusal);
+    cJSON_Delete(registration);
+}
+
+static void expect_unregistrable(cJSON *registration, const char *named) {
+    const char *defect = runtime_registration_defect(registration);
+    CHECK(defect != NULL && strstr(defect, named) != NULL);
+    cJSON_Delete(registration);
+}
+
 static cJSON *registration_saying(const char *label, const char *front_door, const char *requires_json) {
     cJSON *registration = registration_for("acme", "1.0.0", "npm", FIXTURE_HOME);
     cJSON_AddStringToObject(registration, "label", label);
@@ -248,15 +264,17 @@ static cJSON *registration_saying(const char *label, const char *front_door, con
     return registration;
 }
 
-/** What a host says of itself is what the version registered last says, so nothing of an earlier one is left standing. */
+/** What a host.json says is what the one read last says, and a registration that read none takes nothing of it away. */
 static void a_registration_keeps_what_its_host_says_of_itself_until_the_next_says_otherwise(void) {
     scratch place;
     fresh_scratch(&place, "facts");
     cJSON *first = registration_saying("Acme", "quill", "[\"nib\"]");
     cJSON_AddStringToObject(first, "closing", "Close Acme.");
     cJSON_AddTrueToObject(first, "servesInside");
-    CHECK(register_host(&place, first));
-    cJSON *fetched = get_registration(&place, "acme");
+    register_read(&place, first);
+    CHECK(register_host(&place, registration_for("acme", "1.1.0", "npm", FIXTURE_HOME)));
+    cJSON *fetched = loaded_directly(&place, "acme");
+    check_text(runtime_json_text(fetched, "version"), "1.1.0", "what the service registers");
     check_text(runtime_json_text(fetched, "label"), "Acme", "label");
     check_text(runtime_json_text(fetched, "closing"), "Close Acme.", "closing");
     check_text(runtime_json_text(fetched, "frontDoor"), "quill", "front door");
@@ -265,8 +283,8 @@ static void a_registration_keeps_what_its_host_says_of_itself_until_the_next_say
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(fetched, "servesInside")));
     cJSON_Delete(fetched);
 
-    CHECK(register_host(&place, registration_saying("Acme", NULL, "[]")));
-    fetched = get_registration(&place, "acme");
+    register_read(&place, registration_saying("Acme", NULL, "[]"));
+    fetched = loaded_directly(&place, "acme");
     const cJSON *requires_nothing = cJSON_GetObjectItemCaseSensitive(fetched, "requires");
     CHECK(cJSON_IsArray(requires_nothing) && cJSON_GetArraySize(requires_nothing) == 0);
     CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "frontDoor") == NULL);
@@ -274,8 +292,8 @@ static void a_registration_keeps_what_its_host_says_of_itself_until_the_next_say
     CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "servesInside") == NULL);
     cJSON_Delete(fetched);
 
-    CHECK(register_host(&place, registration_saying("Acme", NULL, NULL)));
-    fetched = get_registration(&place, "acme");
+    register_read(&place, registration_saying("Acme", NULL, NULL));
+    fetched = loaded_directly(&place, "acme");
     CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "requires") == NULL);
     cJSON_Delete(fetched);
 }
@@ -469,10 +487,9 @@ static void an_unusable_registration_is_refused(void) {
     cJSON *listed_application = registration_for("h", "1", "npm", "/x");
     cJSON_AddItemToObject(listed_application, "application", cJSON_CreateArray());
     CHECK(malformed(REGISTRY_REGISTER, register_request(&place, listed_application), "application"));
-    CHECK(malformed(REGISTRY_REGISTER, register_request(&place, registration_saying("", NULL, NULL)), "label"));
-    CHECK(malformed(REGISTRY_REGISTER, register_request(&place, registration_saying("Acme", "", NULL)), "front door"));
-    CHECK(malformed(REGISTRY_REGISTER, register_request(&place, registration_saying("Acme", NULL, "[\"\"]")), "requires"));
-    CHECK(!host_file_exists(&place, "acme"));
+    expect_unregistrable(registration_saying("", NULL, NULL), "label");
+    expect_unregistrable(registration_saying("Acme", "", NULL), "front door");
+    expect_unregistrable(registration_saying("Acme", NULL, "[\"\"]"), "requires");
     CHECK(!host_file_exists(&place, "h"));
 }
 

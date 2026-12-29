@@ -2,6 +2,7 @@
 #include "directory_listing.h"
 #include "native_host_fixture.h"
 #include "old_starter.h"
+#include "processes_ready.h"
 #include "runtime/hosts.h"
 #include "runtime/processes.h"
 
@@ -485,13 +486,12 @@ static char *address_once_ready(const host_world *world, const runtime_hosts_lay
     const runtime_processes_definition *processes = runtime_processes_definition_of();
     runtime_processes_hold_argument hold = SPISOR_INIT(runtime_processes_hold_argument);
     runtime_processes_hold_answer held = SPISOR_INIT(runtime_processes_hold_answer);
-    runtime_processes_await_argument await = SPISOR_INIT(runtime_processes_await_argument);
-    runtime_processes_await_answer ready = SPISOR_INIT(runtime_processes_await_answer);
+    cJSON *unready = NULL;
     runtime_processes_holder_argument release = SPISOR_INIT(runtime_processes_holder_argument);
     runtime_processes_release_answer released = SPISOR_INIT(runtime_processes_release_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    hold.state = await.state = release.state = world->base.state;
-    hold.host_id = await.host_id = release.host_id = layer->host_id;
+    hold.state = release.state = world->base.state;
+    hold.host_id = release.host_id = layer->host_id;
     hold.holder = release.holder = (int64_t)current_process_id();
     hold.executable = layer->executable;
     hold.arguments = layer->arguments;
@@ -499,18 +499,20 @@ static char *address_once_ready(const host_world *world, const runtime_hosts_lay
     hold.environment = layer->environment;
     hold.environment_count = layer->environment_count;
     CHECK(processes->hold(processes->context, &hold, &held, &refusal) == SPISOR_OK && held.started);
-    await.pid = held.pid;
-    await.timeout_milliseconds = START_TIMEOUT;
-    if (processes->await_ready(processes->context, &await, &ready, &refusal) != SPISOR_OK) {
-        fprintf(stderr, "%s: %s\n", layer->host_id, refusal.detail == NULL ? "not ready" : refusal.detail);
+    cJSON *ready = runtime_processes_await_ready(hold.state, layer->host_id, (double)held.pid, START_TIMEOUT, &unready);
+    if (ready == NULL) {
+        const char *why = runtime_json_text(unready, "message");
+        fprintf(stderr, "%s: %s\n", layer->host_id, why == NULL ? "not ready" : why);
         check_failures++;
     }
-    char *address = copy_text(ready.address == NULL ? "none" : ready.address);
+    const char *published = runtime_json_text(cJSON_GetObjectItemCaseSensitive(ready, "frontDoor"), "address");
+    char *address = copy_text(published == NULL ? "none" : published);
+    cJSON_Delete(unready);
+    cJSON_Delete(ready);
     CHECK(processes->release(processes->context, &release, &released, &refusal) == SPISOR_OK);
     CHECK(gone_within((long)held.pid, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive((long)held.pid);
     processes->release_release_answer(processes->context, &released);
-    processes->release_await_answer(processes->context, &ready);
     processes->release_hold_answer(processes->context, &held);
     processes->release_refusal(processes->context, &refusal);
     return address;

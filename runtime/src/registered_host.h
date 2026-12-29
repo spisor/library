@@ -2,14 +2,13 @@
 #define RUNTIME_REGISTERED_HOST_H
 
 #include "cJSON.h"
-#include "runtime/registry.h"
-#include "spisor/status.h"
 
 /**
  * @file
  * What a host's layers read of its registration: the plugins it cannot run without, as {frontDoor?: <plugin>,
  * requires?: [<plugin>]} says, and whether its front door runs in a process that is not ours. A registration that is
- * NULL says nothing of all this.
+ * NULL says nothing of all this. No program sets these through the services: a host.json says them, or the standard of a
+ * loader that has none, and registry's and hosts' register_host keep them.
  */
 
 /** The index-th plugin the host cannot run without, the one holding its front door first, borrowed; NULL past the last. */
@@ -28,20 +27,11 @@ int runtime_runs_session(const cJSON *registration);
 int runtime_serves_inside(const cJSON *registration);
 
 /**
- * Adds to json, a registration's record, what registration says of its host.json: {label?, closing?, frontDoor?,
- * requires?, servesInside?}, nothing for one of the first shape. 0 when memory runs out.
- */
-int runtime_add_host_facts(cJSON *json, const runtime_registration *registration);
-
-/**
  * Adds to json, an identity to be registered, what standard, the host.json of a loader our program is not linked into,
  * says under other names: the application's label, its first plugin as the front door, the rest as what it requires,
  * and an entry that runs in the application's process as servesInside. 0 when memory runs out.
  */
 int runtime_add_standard_facts(cJSON *json, const cJSON *standard);
-
-/** Fills registration with what json, a record, says of the host.json, in storage; 0 when memory runs out. */
-int runtime_fill_host_facts(void **storage, const cJSON *json, runtime_registration *registration);
 
 /** Why what json, a record, says of the host.json cannot be registered, NULL when it can. */
 const char *runtime_host_facts_defect(const cJSON *json);

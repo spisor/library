@@ -4,13 +4,12 @@
 
 #include "allocation.h"
 #include "install_definition.h"
-#include "registered_host.h"
+#include "registry.h"
 #include "spisor/json_value.h"
 #include "json_members.h"
 #include "paths.h"
 #include "user_home.h"
 
-static const char *const START_RUNTIMES[] = {NULL, "javascript", "jvm", "native"};
 static const char *const SOURCE_OUTCOMES[] = {NULL, "skipped", "unchanged", "changed", "failed"};
 static const char *const APPLICATION_OPERATIONS[] = {NULL, "update", "remove"};
 
@@ -45,73 +44,12 @@ cJSON *host_refusal_json(const spisor_refusal *refusal) {
     return json;
 }
 
-static int add_provenance(cJSON *registration, const runtime_registry_provenance *provenance) {
-    cJSON *json = provenance == NULL ? NULL : cJSON_AddObjectToObject(registration, "provenance");
-    return provenance == NULL || (json != NULL && runtime_json_add_text(json, "method", provenance->method) &&
-                                  runtime_json_add_text(json, "package", provenance->package) &&
-                                  runtime_json_add_text(json, "version", provenance->version) &&
-                                  runtime_json_add_text(json, "location", provenance->location) &&
-                                  runtime_json_add_text(json, "os", provenance->os) &&
-                                  runtime_json_add_text(json, "architecture", provenance->architecture) &&
-                                  runtime_json_add_text(json, "installedAt", provenance->installed_at) &&
-                                  add_value(json, "options", provenance->options));
-}
-
-static int add_start(cJSON *registration, const runtime_registry_start *start) {
-    int known = start != NULL && start->runtime >= RUNTIME_REGISTRY_START_JAVASCRIPT &&
-                start->runtime <= RUNTIME_REGISTRY_START_NATIVE;
-    cJSON *json = start == NULL ? NULL : cJSON_AddObjectToObject(registration, "start");
-    return start == NULL ||
-           (json != NULL && runtime_json_add_text(json, "runtime", known ? START_RUNTIMES[start->runtime] : NULL) &&
-            runtime_json_add_text(json, "entry", start->entry));
-}
-
-cJSON *host_registration_json(const runtime_registration *registration) {
-    cJSON *json = cJSON_CreateObject();
-    if (json == NULL || !runtime_json_add_text(json, "id", registration->id) ||
-        !runtime_json_add_text(json, "kind", "host") ||
-        !runtime_json_add_text(json, "version", registration->version) ||
-        !runtime_json_add_text(json, "home", registration->home) ||
-        cJSON_AddBoolToObject(json, "requiresCommand", registration->requires_command != 0) == NULL ||
-        !add_value(json, "application", registration->application) || !add_provenance(json, registration->provenance) ||
-        !add_start(json, registration->start) || !runtime_add_host_facts(json, registration)) {
-        cJSON_Delete(json);
-        return NULL;
-    }
-    return json;
-}
-
 static cJSON *texts_json(const char *const *texts, size_t count) {
     cJSON *json = cJSON_CreateArray();
     int complete = json != NULL;
     for (size_t index = 0; complete && index < count; index++) {
         complete = add_to_array(json, cJSON_CreateString(texts[index]));
     }
-    if (!complete) {
-        cJSON_Delete(json);
-        return NULL;
-    }
-    return json;
-}
-
-static cJSON *listed_host(const runtime_registry_host *host) {
-    cJSON *entry = cJSON_CreateObject();
-    if (entry == NULL || !add_owned(entry, "registration", host_registration_json(host->registration)) ||
-        cJSON_AddBoolToObject(entry, "orphan", host->orphan != 0) == NULL) {
-        cJSON_Delete(entry);
-        return NULL;
-    }
-    return entry;
-}
-
-static cJSON *host_listing_json(const runtime_registry_listing *listing) {
-    cJSON *json = cJSON_CreateObject();
-    cJSON *hosts = json == NULL ? NULL : cJSON_AddArrayToObject(json, "hosts");
-    int complete = hosts != NULL;
-    for (size_t index = 0; complete && index < listing->host_count; index++) {
-        complete = add_to_array(hosts, listed_host(&listing->hosts[index]));
-    }
-    complete = complete && add_owned(json, "unreadable", texts_json(listing->unreadable, listing->unreadable_count));
     if (!complete) {
         cJSON_Delete(json);
         return NULL;
@@ -202,17 +140,16 @@ static cJSON *host_sweep_json(const runtime_cache_sweep_answer *sweep) {
 }
 
 cJSON *host_listing_of(const char *state, cJSON **refusal) {
-    const runtime_registry_definition *registry = runtime_registry_definition_of();
-    runtime_registry_list_argument argument = SPISOR_INIT(runtime_registry_list_argument);
-    runtime_registry_listing listing = SPISOR_INIT(runtime_registry_listing);
-    spisor_refusal declined = SPISOR_INIT(spisor_refusal);
-    argument.state = state;
-    spisor_status status = registry->list(registry->context, &argument, &listing, &declined);
-    cJSON *json = status == SPISOR_OK ? host_listing_json(&listing) : NULL;
-    *refusal = status == SPISOR_OK ? NULL : host_refusal_json(&declined);
-    registry->release_listing(registry->context, &listing);
-    registry->release_refusal(registry->context, &declined);
-    return json;
+    static const char *const KEPT_BY_SERVICES[] = {"commands", "changes", "nextSequence"};
+    cJSON *listing = runtime_registry_list(state, refusal);
+    cJSON *host;
+    cJSON_ArrayForEach(host, cJSON_GetObjectItemCaseSensitive(listing, "hosts")) {
+        cJSON *registration = cJSON_GetObjectItemCaseSensitive(host, "registration");
+        for (size_t index = 0; index < sizeof KEPT_BY_SERVICES / sizeof KEPT_BY_SERVICES[0]; index++) {
+            cJSON_DeleteItemFromObjectCaseSensitive(registration, KEPT_BY_SERVICES[index]);
+        }
+    }
+    return listing;
 }
 
 cJSON *host_installed_of(const char *cache_place, cJSON **refusal) {

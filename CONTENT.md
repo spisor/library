@@ -1013,8 +1013,9 @@ to close what keeps an install waiting; `frontDoor`, the plugin its application 
 run without beside that; and `servesInside`, true when the front door runs in a process of the application. A host with a
 `frontDoor` or a `requires`, even an empty one, runs a session of plugins. For a loader that is only a `host.json` with a
 standard, install fills them from its `application` and its `plugins`, the first being the front door. `register_host`
-replaces `version`, `home`, `application`, `provenance`, `requiresCommand`, `start` and these five and keeps the stored `commands` and
-`changes`, which the services that record them own, so a host may call it on every start.
+replaces `version`, `home`, `application`, `provenance`, `requiresCommand` and `start` and keeps the stored `commands` and `changes`, which the services that record them own,
+so a host may call it on every start. The five stay as well: no program says or reads them through a service, since who
+reads the `host.json`, or the standard, writes them, and always all five.
 `hosts.register_host` is what a host calls on every start: it keeps the provenance its first start
 recorded, decided under the registry lock, then requests its commands. `get` answers the registration, or NONE for an unknown
 host. `list` answers every host sorted by id with an `orphan` flag, set when `provenance.location` no

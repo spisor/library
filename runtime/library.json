@@ -12,7 +12,7 @@
     { "id": "settings", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "log", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "secrets", "revision": 1, "hostOnly": true, "kind": "definition" },
-    { "id": "registry", "revision": 2, "hostOnly": true, "kind": "definition" },
+    { "id": "registry", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "changes", "revision": 2, "hostOnly": true, "kind": "definition" },
     { "id": "commands", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "install", "revision": 1, "hostOnly": true, "kind": "definition" },

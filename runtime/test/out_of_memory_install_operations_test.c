@@ -1015,8 +1015,6 @@ static spisor_status run_ready(void) {
     argument.state = base.state;
     argument.host_id = BACKGROUND_HOST;
     argument.pid = (int64_t)fixture_process_id();
-    argument.address = "http://127.0.0.1:2";
-    argument.authorization = "Acme 1";
     last_status = processes->ready(processes->context, &argument, &refusal);
     keep_refusal(&refusal);
     return last_status;
@@ -1025,19 +1023,12 @@ static spisor_status run_ready(void) {
 static spisor_status run_await_ready(void) {
     const runtime_processes_definition *processes = processes_service();
     runtime_processes_await_argument argument = SPISOR_INIT(runtime_processes_await_argument);
-    runtime_processes_await_answer answer;
-    start_empty(&answer, sizeof answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     argument.state = base.state;
     argument.host_id = BACKGROUND_HOST;
     argument.pid = (int64_t)fixture_process_id();
     argument.timeout_milliseconds = 200;
-    last_status = processes->await_ready(processes->context, &argument, &answer, &refusal);
-    if (last_status == SPISOR_OK && (answer.address == NULL || answer.authorization == NULL)) {
-        last_status = WRONG_RUN;
-    }
-    last_status = empty_unless_answered(last_status, &answer, sizeof answer);
-    processes->release_await_answer(processes->context, &answer);
+    last_status = processes->await_ready(processes->context, &argument, &refusal);
     keep_refusal(&refusal);
     return last_status;
 }
