@@ -13,7 +13,8 @@
 /**
  * The JSON of `answer`'s standard output, freed by the caller; NULL with *refusal set to why there is none: what the
  * command said on standard error, that it said more than is kept, or that it is no JSON. A byte order mark before it is
- * passed over.
+ * passed over. JSON is answered whatever the command ended with, so who needs it to have succeeded looks at
+ * `answer`'s exit_code.
  */
 cJSON *spisor_program_said_json(const cli_quiet_answer *answer, const char *command, cJSON **refusal);
 
