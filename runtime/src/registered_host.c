@@ -38,27 +38,6 @@ int runtime_serves_inside(const cJSON *registration) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(registration, "servesInside"));
 }
 
-static int add_required(cJSON *json, const runtime_registration *registration) {
-    cJSON *required = registration->requires == NULL ? NULL : cJSON_AddArrayToObject(json, "requires");
-    int added = registration->requires == NULL || required != NULL;
-    for (size_t index = 0; added && index < registration->requires_count; index++) {
-        cJSON *id = cJSON_CreateString(registration->requires[index] == NULL ? "" : registration->requires[index]);
-        added = id != NULL && cJSON_AddItemToArray(required, id);
-        if (!added) {
-            cJSON_Delete(id);
-        }
-    }
-    return added;
-}
-
-int runtime_add_host_facts(cJSON *json, const runtime_registration *registration) {
-    return !spisor_has_shape(registration->size, SPISOR_SHAPE_THROUGH(runtime_registration, serves_inside)) ||
-           (runtime_json_add_text(json, "label", registration->label) &&
-            runtime_json_add_text(json, "closing", registration->closing) &&
-            runtime_json_add_text(json, "frontDoor", registration->front_door) && add_required(json, registration) &&
-            (registration->serves_inside == 0 || cJSON_AddTrueToObject(json, "servesInside") != NULL));
-}
-
 /** The plugins standard requires beside the first, which holds the front door; NULL when memory runs out. */
 static cJSON *required_beside_door(const cJSON *standard) {
     cJSON *required = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(standard, "plugins"), 1);
@@ -75,24 +54,6 @@ int runtime_add_standard_facts(cJSON *json, const cJSON *standard) {
            runtime_json_add_text(json, "frontDoor", cJSON_GetStringValue(front_door)) &&
            runtime_add_owned(json, "requires", required_beside_door(standard)) &&
            (!is_inside || cJSON_AddTrueToObject(json, "servesInside") != NULL);
-}
-
-/** Fills what the host requires beside its front door, an empty list kept apart from none; 0 when memory runs out. */
-static int fill_required(void **storage, const cJSON *required, runtime_registration *registration) {
-    static const char *const NOTHING[1] = {NULL};
-    int filled = runtime_storage_texts(storage, required, &registration->requires, &registration->requires_count);
-    if (filled && required != NULL && registration->requires_count == 0) {
-        registration->requires = NOTHING;
-    }
-    return filled;
-}
-
-int runtime_fill_host_facts(void **storage, const cJSON *json, runtime_registration *registration) {
-    registration->serves_inside = (uint32_t)runtime_serves_inside(json);
-    return runtime_storage_copy(storage, runtime_json_text(json, "label"), &registration->label) &&
-           runtime_storage_copy(storage, runtime_json_text(json, "closing"), &registration->closing) &&
-           runtime_storage_copy(storage, runtime_json_text(json, "frontDoor"), &registration->front_door) &&
-           fill_required(storage, required_beside(json), registration);
 }
 
 static int is_text_or_absent(const cJSON *json, const char *name) {

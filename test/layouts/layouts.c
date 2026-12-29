@@ -571,12 +571,6 @@ static void print_registry_layouts(void) {
     FIELD(runtime_registration, provenance);
     FIELD(runtime_registration, requires_command);
     FIELD(runtime_registration, start);
-    FIELD(runtime_registration, label);
-    FIELD(runtime_registration, closing);
-    FIELD(runtime_registration, front_door);
-    FIELD(runtime_registration, requires);
-    FIELD(runtime_registration, requires_count);
-    FIELD(runtime_registration, serves_inside);
     SIZE(runtime_registration);
     FIELD(runtime_registry_register_argument, size);
     FIELD(runtime_registry_register_argument, state);
@@ -1832,8 +1826,6 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_ready_argument, state);
     FIELD(runtime_processes_ready_argument, host_id);
     FIELD(runtime_processes_ready_argument, pid);
-    FIELD(runtime_processes_ready_argument, address);
-    FIELD(runtime_processes_ready_argument, authorization);
     FIELD(runtime_processes_ready_argument, refused);
     FIELD(runtime_processes_ready_argument, fix);
     SIZE(runtime_processes_ready_argument);
@@ -1843,11 +1835,6 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_await_argument, pid);
     FIELD(runtime_processes_await_argument, timeout_milliseconds);
     SIZE(runtime_processes_await_argument);
-    FIELD(runtime_processes_await_answer, size);
-    FIELD(runtime_processes_await_answer, address);
-    FIELD(runtime_processes_await_answer, authorization);
-    FIELD(runtime_processes_await_answer, storage);
-    SIZE(runtime_processes_await_answer);
     FIELD(runtime_processes_record_argument, size);
     FIELD(runtime_processes_record_argument, state);
     FIELD(runtime_processes_record_argument, host_id);
@@ -1914,7 +1901,6 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_definition, release_hold_answer);
     FIELD(runtime_processes_definition, release_release_answer);
     FIELD(runtime_processes_definition, release_prune_answer);
-    FIELD(runtime_processes_definition, release_await_answer);
     FIELD(runtime_processes_definition, release_record_answer);
     FIELD(runtime_processes_definition, release_live_answer);
     FIELD(runtime_processes_definition, release_refusal);

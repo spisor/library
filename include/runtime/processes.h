@@ -94,17 +94,14 @@ typedef struct runtime_processes_prune_answer {
 } runtime_processes_prune_answer;
 
 /**
- * The session host `host_id`, running as `pid`, ready with the `address` its front door answers at and the whole
- * `authorization` that one accepts, NULL for a front door that asks for none, both NULL for a host without an address,
- * or, with `refused` and its `fix`, unable to serve, which excludes both. First shape ends at `fix`.
+ * The background host `host_id`, running as `pid`, ready, or, with `refused` and its `fix`, unable to serve. First shape
+ * ends at `fix`.
  */
 typedef struct runtime_processes_ready_argument {
     uint32_t size;
     const char *state;
     const char *host_id;
     int64_t pid;
-    const char *address;
-    const char *authorization;
     const char *refused;
     const char *fix;
 } runtime_processes_ready_argument;
@@ -120,14 +117,6 @@ typedef struct runtime_processes_await_argument {
     int64_t pid;
     int64_t timeout_milliseconds;
 } runtime_processes_await_argument;
-
-/** How the ready host published that its front door is reached, NULL as in the argument. First shape ends at `storage`. */
-typedef struct runtime_processes_await_answer {
-    uint32_t size;
-    const char *address;
-    const char *authorization;
-    void *storage;
-} runtime_processes_await_answer;
 
 /**
  * What this process runs as a start of `host_id`, stamped by a timer every `check_milliseconds`, 0 for 5000; with
@@ -290,12 +279,12 @@ typedef struct runtime_processes_definition {
     spisor_status (*prune)(void *context, const runtime_processes_prune_argument *argument,
                            runtime_processes_prune_answer *answer, spisor_refusal *refusal);
     /**
-     * Publishes that the session host is ready, or cannot serve, by writing state/processes/<host id>.ready.json
-     * whole, naming its pid so a reader ignores a record an earlier run left.
+     * Publishes that the host is ready, or cannot serve, by writing state/processes/<host id>.ready.json whole, naming
+     * its pid so a reader ignores a record an earlier run left. A layer of a session publishes itself, with where its
+     * front door answers, which `layers.0` tells who opened the session.
      *
-     * @return OK; MALFORMED, also for a refusal without its fix or beside an address and an authorization
-     * without an address; REFUSED when the record
-     * cannot be written; OUT_OF_MEMORY, having written nothing.
+     * @return OK; MALFORMED, also for a refusal without its fix; REFUSED when the record cannot be written;
+     * OUT_OF_MEMORY, having written nothing.
      */
     spisor_status (*ready)(void *context, const runtime_processes_ready_argument *argument, spisor_refusal *refusal);
     /**
@@ -306,7 +295,7 @@ typedef struct runtime_processes_definition {
      * in time; OUT_OF_MEMORY.
      */
     spisor_status (*await_ready)(void *context, const runtime_processes_await_argument *argument,
-                                 runtime_processes_await_answer *answer, spisor_refusal *refusal);
+                                 spisor_refusal *refusal);
     /**
      * Records what this process runs as a start of the host, stamped alive now, or stamps the record given again.
      *
@@ -334,7 +323,6 @@ typedef struct runtime_processes_definition {
     void (*release_hold_answer)(void *context, runtime_processes_hold_answer *answer);
     void (*release_release_answer)(void *context, runtime_processes_release_answer *answer);
     void (*release_prune_answer)(void *context, runtime_processes_prune_answer *answer);
-    void (*release_await_answer)(void *context, runtime_processes_await_answer *answer);
     void (*release_record_answer)(void *context, runtime_processes_record_answer *answer);
     void (*release_live_answer)(void *context, runtime_processes_live_answer *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
