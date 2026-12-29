@@ -59,13 +59,8 @@ typedef struct runtime_registry_start {
 /**
  * One host's registration. `version` is non-empty and `home` absolute; `application` is the application the host's
  * loader describes, data whose shape belongs to that loader, or NULL; `requires_command` is 1 when the host needs a
- * command on the PATH; `start` is NULL for a host no launcher starts. What a host's layers and an install have to know
- * of it: `label`, what the user knows it by; `closing`, what they do before an install may replace it while it runs;
- * `front_door`, the plugin its application is reached through, and `requires`, the further plugins it cannot run
- * without, each a plugin id, where a list of none says that it runs plugins and needs none, and NULL says nothing;
- * `serves_inside`, 1 when the front door runs inside the application itself. Each text is NULL for none. An answered
- * registration holds what the record stores, so a field a record written by hand lacks is NULL. First shape ends at
- * `start`.
+ * command on the PATH; `start` is NULL for a host no launcher starts. An answered registration holds what the record
+ * stores, so a field a record written by hand lacks is NULL. First shape ends at `start`.
  */
 typedef struct runtime_registration {
     uint32_t size;
@@ -76,12 +71,6 @@ typedef struct runtime_registration {
     const runtime_registry_provenance *provenance;
     uint32_t requires_command;
     const runtime_registry_start *start;
-    const char *label;
-    const char *closing;
-    const char *front_door;
-    const char *const *requires;
-    size_t requires_count;
-    uint32_t serves_inside;
 } runtime_registration;
 
 /** A registration to record in the `state` place. First shape ends at `registration`. */
@@ -155,7 +144,7 @@ typedef struct runtime_registry_forget_answer {
  *
  * @implNote `register_host` and not `register`, which is a C keyword.
  *
- * @revision 2
+ * @revision 1
  */
 typedef struct runtime_registry_definition {
     uint32_t size;

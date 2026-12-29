@@ -35,13 +35,9 @@ static void await_a_host_never_ready(void *argument) {
     blocking_wait *blocked = argument;
     const runtime_processes_definition *processes = runtime_processes_definition_of();
     runtime_processes_await_argument await = {sizeof await, NULL, "never-ready", 1, AWAIT_MILLISECONDS};
-    runtime_processes_await_answer answer;
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    memset(&answer, 0, sizeof answer);
-    answer.size = (uint32_t)sizeof answer;
     await.state = blocked->state;
-    blocked->status = processes->await_ready(processes->context, &await, &answer, &refusal);
-    processes->release_await_answer(processes->context, &answer);
+    blocked->status = processes->await_ready(processes->context, &await, &refusal);
     processes->release_refusal(processes->context, &refusal);
     runtime_atomic_increment(&blocked->finished);
 }

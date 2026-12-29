@@ -95,23 +95,21 @@ static void publish_ready(const host_context *context, const char *host_id, cons
     if (strcmp(mode, "none") == 0) {
         return;
     }
-    const runtime_processes_definition *processes = runtime_processes_definition_of();
-    runtime_processes_ready_argument argument = SPISOR_INIT(runtime_processes_ready_argument);
     cJSON *front_door = strcmp(mode, "refuse") == 0 || mode[0] == 0 ? NULL : cJSON_Parse(mode);
     if (front_door != NULL && language != NULL &&
         host_text(context->environment, "SPISOR_FIXTURE_TAG_LAYER") != NULL) {
         tag_with_language(front_door, language);
     }
-    argument.state = context->state;
-    argument.host_id = host_id;
-    argument.pid = (int64_t)host_process_id();
-    argument.address = host_text(front_door, "address");
-    argument.authorization = host_text(front_door, "authorization");
-    if (strcmp(mode, "refuse") == 0) {
-        argument.refused = "the fixture session host refused";
-        argument.fix = "the fixture fix";
-    }
-    processes->ready(processes->context, &argument, NULL);
+    int is_refusing = strcmp(mode, "refuse") == 0;
+    runtime_processes_publication publication = {.state = context->state,
+                                                 .host_id = host_id,
+                                                 .pid = host_process_id(),
+                                                 .front_door = front_door,
+                                                 .refused = is_refusing ? "the fixture session host refused" : NULL,
+                                                 .fix = is_refusing ? "the fixture fix" : NULL};
+    cJSON *refusal = NULL;
+    runtime_processes_ready(&publication, &refusal);
+    cJSON_Delete(refusal);
     cJSON_Delete(front_door);
 }
 
