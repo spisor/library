@@ -119,7 +119,8 @@ static void run_question(void *argument) {
                          .directory = place->directory,
                          .timeout_milliseconds = asker->question->timeout_milliseconds,
                          .most_bytes = MOST_BYTES,
-                         .stop = asker->stop};
+                         .stop = asker->stop,
+                         .may_be_left = asker->question->goes_on};
     double started_at = runtime_clock_milliseconds();
     cli_quiet_answer said;
     cJSON *refusal = NULL;

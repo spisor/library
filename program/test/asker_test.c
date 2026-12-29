@@ -33,6 +33,9 @@
 #define OUTLIVE "[\"outlive\", \"" SCRATCH_PATH "\"]"
 /** Far below what a command that outlives takes. */
 #define AT_ONCE_MILLISECONDS 3000
+#define SAID_ON SCRATCH_PATH "/said-on"
+#define SAID_ON_BESIDE SCRATCH_PATH "/said-on-beside"
+#define SAY_ON "[\"say-on\", \"" SCRATCH_PATH "\"]"
 #define STAY "[\"stay\", \"" SCRATCH_PATH "\"]"
 #define SAY_LATE "[\"say-late\", \"" SCRATCH_PATH "\", \"3\"]"
 
@@ -236,6 +239,32 @@ static void a_command_that_goes_on_outlives_its_question(void) {
     goes_on_without_the_asker(spisor_program_close_asker);
 }
 
+static void what_goes_on_can_still_say_something(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    remove(SAID_ON);
+    remove(SAID_ON_BESIDE);
+    spisor_program_asker *asker = open_running(&place, &LASTING_QUESTION, SAY_ON);
+    spisor_program_leave_asker(asker);
+    CHECK(spisor_probe_file(SAID_ON) != SPISOR_FILE_PRESENT);
+    wait_for_mark(SAID_ON);
+    wait_for_mark(SAID_ON_BESIDE);
+    spisor_program_close_asker(asker);
+}
+
+static void one_that_may_go_on_is_answered_as_any_other(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    spisor_program_asker *asker = spisor_program_open_asker(&place, &LASTING_QUESTION);
+    CHECK(ask(asker, SAY("plum", "", "0")));
+    spisor_program_answer answer = settled(asker);
+    expect_said(&answer, "plum", "one that may go on");
+    spisor_program_free_answer(&answer);
+    CHECK(ask(asker, SAY("", "no plums left", "1")));
+    answer = settled(asker);
+    expect_failed(&answer, "no plums left", "ask graft");
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+}
+
 #define LEAVE_ONE "leave-one"
 
 /** What this test does when it is started with LEAVE_ONE: it ends while a question of its own goes on. */
@@ -309,7 +338,7 @@ static void a_program_that_is_not_there_has_failed(void) {
 }
 
 /** Fails each allocation in turn: the question is answered, or has failed or was never opened, and nothing is left. */
-static void answers_or_fails_without_memory(allocation_failure_mode mode) {
+static void answers_or_fails_without_memory(const spisor_program_question *question, allocation_failure_mode mode) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
     cJSON *words = cJSON_Parse(SAY("plum", "", "0"));
     int has_failed = 1;
@@ -318,7 +347,7 @@ static void answers_or_fails_without_memory(allocation_failure_mode mode) {
         memset(&answer, 0, sizeof answer);
         int64_t blocks = spisor_memory_live_blocks();
         fail_allocation(mode, attempt);
-        spisor_program_asker *asker = spisor_program_open_asker(&place, &QUESTION);
+        spisor_program_asker *asker = spisor_program_open_asker(&place, question);
         if (asker != NULL) {
             spisor_program_ask(asker, words);
             spisor_program_wait_for_asker(asker, PATIENT_MILLISECONDS);
@@ -348,12 +377,16 @@ int main(int count, char **arguments) {
     a_change_ends_beside_a_page_that_is_left();
     a_command_that_goes_on_outlives_its_question();
     what_goes_on_holds_nothing_of_the_program_that_left_it(arguments[0]);
+    what_goes_on_can_still_say_something();
+    one_that_may_go_on_is_answered_as_any_other();
     a_change_that_goes_on_says_to_look_again();
     a_change_cut_short_says_to_look_again();
     what_takes_too_long_has_failed();
     a_program_that_is_not_there_has_failed();
-    answers_or_fails_without_memory(FAIL_ONE_ALLOCATION);
-    answers_or_fails_without_memory(FAIL_EVERY_LATER_ALLOCATION);
+    answers_or_fails_without_memory(&QUESTION, FAIL_ONE_ALLOCATION);
+    answers_or_fails_without_memory(&QUESTION, FAIL_EVERY_LATER_ALLOCATION);
+    answers_or_fails_without_memory(&LASTING_QUESTION, FAIL_ONE_ALLOCATION);
+    answers_or_fails_without_memory(&LASTING_QUESTION, FAIL_EVERY_LATER_ALLOCATION);
     CHECK(spisor_memory_live_blocks() == blocks);
     return check_summary("asker_test");
 }

@@ -26,6 +26,7 @@
 #include "group_watcher.h"
 #include "late_reap.h"
 #include "monotonic_clock.h"
+#include "nameless_file.h"
 #include "spawn_posix.h"
 
 #define POLL_MILLISECONDS 10
@@ -35,11 +36,15 @@
 
 extern char **environ;
 
-/** One stream that is kept: the end read here, -1 once it ended, the end the child writes, and the text it goes to. */
+/**
+ * One stream that is kept: the end read here, -1 once it ended, the end the child writes, the text it goes to, and how
+ * much of it was taken.
+ */
 typedef struct kept_stream {
     int read_end;
     int write_end;
     spisor_quiet_text *text;
+    uint64_t taken;
 } kept_stream;
 
 typedef struct posix_run {
@@ -75,10 +80,20 @@ static int open_pipe(int ends[2]) {
 #endif
 }
 
-/** Opens the pipe of a stream that is kept; 0, also for no text, or the errno. */
-static int open_kept(kept_stream *kept, spisor_quiet_text *text) {
+/** Whether what is kept goes through files, which take what is written once nobody reads it, and not through pipes. */
+static int is_in_files(const posix_run *run) {
+    return run->asked->is_left != NULL;
+}
+
+static int open_file_ends(int ends[2]) {
+    unsigned long error = 0;
+    return spisor_open_nameless_file(&ends[1], &ends[0], &error) ? 0 : (int)error;
+}
+
+/** Opens the pipe or the file of a stream that is kept; 0, also for no text, or the errno. */
+static int open_kept(const posix_run *run, kept_stream *kept, spisor_quiet_text *text) {
     int ends[2] = {-1, -1};
-    int error = text == NULL ? 0 : open_pipe(ends);
+    int error = text == NULL ? 0 : is_in_files(run) ? open_file_ends(ends) : open_pipe(ends);
     kept->text = text;
     kept->read_end = error == 0 ? ends[0] : -1;
     kept->write_end = error == 0 ? ends[1] : -1;
@@ -236,6 +251,7 @@ static size_t drain(kept_stream *kept) {
     ssize_t read_now = read(kept->read_end, buffer, sizeof buffer);
     if (read_now > 0) {
         spisor_quiet_text_take(kept->text, buffer, (size_t)read_now);
+        kept->taken += (uint64_t)read_now;
         return (size_t)read_now;
     }
     if (read_now == 0 || errno != EINTR) {
@@ -244,8 +260,31 @@ static size_t drain(kept_stream *kept) {
     return 0;
 }
 
+/** Takes what the file of a stream held as this was called, also while more is written; how much. */
+static size_t take_file(kept_stream *kept) {
+    uint64_t end = kept->read_end < 0 ? 0 : spisor_nameless_file_bytes(kept->read_end);
+    size_t taken = 0;
+    while (kept->read_end >= 0 && kept->taken < end) {
+        taken += drain(kept);
+    }
+    return taken;
+}
+
+/** @implNote No system says when a regular file grew, so one that did not is looked at again after a pause. */
+static size_t take_files(posix_run *run, int milliseconds) {
+    size_t taken = take_file(&run->kept[0]);
+    taken += take_file(&run->kept[1]);
+    if (taken == 0) {
+        poll(NULL, 0, milliseconds);
+    }
+    return taken;
+}
+
 /** Takes what the kept streams hold, waiting milliseconds at most for it; how much. */
 static size_t take_streams(posix_run *run, int milliseconds) {
+    if (is_in_files(run)) {
+        return take_files(run, milliseconds);
+    }
     struct pollfd waiting[2] = {{run->kept[0].read_end, POLLIN, 0}, {run->kept[1].read_end, POLLIN, 0}};
     size_t taken = 0;
     int ready;
@@ -271,6 +310,10 @@ static int is_silent(const posix_run *run) {
  * answer that lacks a part would look whole.
  */
 static void take_rest(posix_run *run, double deadline) {
+    if (is_in_files(run)) {
+        take_files(run, 0);
+        return;
+    }
     double grace = spisor_monotonic_milliseconds() + OUTPUT_GRACE_MILLISECONDS;
     double until = grace < deadline ? grace : deadline;
     size_t rest = 0;
@@ -345,8 +388,8 @@ static spisor_quiet_end await_end(posix_run *run) {
 }
 
 static spisor_quiet_end run_child(posix_run *run) {
-    int error = open_kept(&run->kept[0], run->asked->output);
-    error = error != 0 ? error : open_kept(&run->kept[1], run->asked->errors);
+    int error = open_kept(run, &run->kept[0], run->asked->output);
+    error = error != 0 ? error : open_kept(run, &run->kept[1], run->asked->errors);
     error = error != 0 ? error : spawn_child(run);
     close_end(&run->kept[0].write_end);
     close_end(&run->kept[1].write_end);
@@ -367,7 +410,7 @@ static spisor_quiet_end run_child(posix_run *run) {
 
 spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
     posix_run run = {.asked = asked,
-                     .kept = {{-1, -1, NULL}, {-1, -1, NULL}},
+                     .kept = {{-1, -1, NULL, 0}, {-1, -1, NULL, 0}},
                      .stop = asked->stop,
                      .is_grouped = asked->is_grouped || asked->stop != NULL,
                      .watcher = {0, -1, 0}};
