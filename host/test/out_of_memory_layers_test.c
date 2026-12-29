@@ -52,7 +52,7 @@ static int read_users(void *unused) {
     runtime_layers_note_argument argument = {sizeof argument, FRONT, inside, 4, NULL, 0, NULL, 0};
     runtime_layers_environment_answer answer = SPISOR_INIT(runtime_layers_environment_answer);
     spisor_status status = service()->users_environment(NULL, &argument, &answer, NULL);
-    int answered = outcome(status, answer.variable_count == 2 && answer.kept_count == 1);
+    int answered = outcome(status, answer.variable_count == 3 && answer.kept_count == 1);
     service()->release_environment_answer(NULL, &answer);
     return answered;
 }
