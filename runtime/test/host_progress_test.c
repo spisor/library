@@ -2247,7 +2247,7 @@ static void a_child_that_hears_for_itself_wakes_no_one_else(void) {
 static void a_start_that_is_refused_hands_the_signal_back(void) {
     CHECK(signal(SIGTERM, hear_nothing) != SIG_ERR);
     start_held_host_world("refused-hands-back");
-    write_loader_standard("{\"plugins\": [\"z\"]}");
+    register_facts_in(state, LOADER, "{\"requires\": [\"z\"]}");
     started_run run = start_with(serve_arguments, 2);
     CHECK(run.status == WEIVEL_STATUS_REFUSED);
     CHECK(hears(hear_nothing));
