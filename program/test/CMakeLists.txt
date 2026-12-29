@@ -17,6 +17,22 @@ quill_loader(quill_loader_stopped spisor_program_test_hooks)
 quill_loader(quill_loader_drawn spisor_program)
 target_sources(quill_loader_drawn PRIVATE $<TARGET_OBJECTS:cli_terminal_attached_test_hook>)
 
+# Holds every object of the frame, so a function that draws in one the frame lacks fails to link here, and not in the
+# loader that calls it first.
+add_executable(whole_frame_test whole_frame_test.c)
+target_link_libraries(whole_frame_test PRIVATE spisor_program spisor_allocator)
+if(MSVC)
+    target_link_options(whole_frame_test PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:spisor_program>")
+elseif(APPLE)
+    target_link_options(whole_frame_test PRIVATE "-Wl,-force_load,$<TARGET_FILE:spisor_program>")
+else()
+    target_link_options(whole_frame_test PRIVATE -Wl,--whole-archive "$<TARGET_FILE:spisor_program>"
+        -Wl,--no-whole-archive)
+endif()
+set_target_properties(whole_frame_test PROPERTIES SPISOR_TEST_ONLY TRUE)
+spisor_strict_warnings(whole_frame_test)
+add_test(NAME whole_frame_test COMMAND whole_frame_test)
+
 foreach(name environment_test answer_test running_process_test said_lines_test page_table_test service_refusal_test
         shown_pages_test)
     add_executable(${name} ${name}.c)

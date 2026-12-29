@@ -6,7 +6,8 @@ set(program_sources action.c answer.c cache_files.c environment.c layer_json.c o
     secret_answers.c service_refusal.c take_back.c)
 # An archive hands a program the objects it needs and no other, so naming a whole group of them costs it nothing.
 set(program_runtime_objects)
-foreach(group objects cache catalog catalog_refresh fetch install processes secret_store updates)
+foreach(group objects cache catalog catalog_refresh change_reversal commands fetch hosts identity install install_by_id
+        path_entry processes secret_store updates)
     list(APPEND program_runtime_objects $<TARGET_OBJECTS:runtime_${group}>)
 endforeach()
 
