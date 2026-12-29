@@ -223,7 +223,7 @@ static void a_serve_run_started_publishes_that_it_is_ready(void) {
 }
 
 #define PROXY_STANDARD                                                                                           \
-    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"ANTHROPIC_BASE_URL\", "        \
+    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"CALENDULA_BASE_URL\", "        \
     "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
@@ -302,7 +302,7 @@ static void expect_front_door_environment(const char *manifest, const char *labe
     started_run run = serving_front_door(label, manifest);
     cJSON *record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                ported("{\"CALENDULA_BASE_URL\": \"http://127.0.0.1:43123\", "
                        "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 label);
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
@@ -365,7 +365,7 @@ static void a_front_door_whose_port_is_taken_gets_a_free_one(void) {
     started_run run = serving_front_door_set("front-door-port-taken", LISTENING_MANIFEST, settings);
     cJSON *record = ready_record();
     const char *base_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
-        cJSON_GetObjectItemCaseSensitive(record, "environment"), "ANTHROPIC_BASE_URL"));
+        cJSON_GetObjectItemCaseSensitive(record, "environment"), "CALENDULA_BASE_URL"));
     const char *told = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(record, "warnings"), 0));
     snprintf(address, sizeof address, "http://127.0.0.1:%d", port);
     CHECK(base_url != NULL && strcmp(base_url, address) != 0);
@@ -396,7 +396,7 @@ static void a_front_door_waits_for_a_port_that_is_being_let_go(void) {
     runtime_thread_join(&letting_go);
     cJSON *record = ready_record();
     const char *base_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
-        cJSON_GetObjectItemCaseSensitive(record, "environment"), "ANTHROPIC_BASE_URL"));
+        cJSON_GetObjectItemCaseSensitive(record, "environment"), "CALENDULA_BASE_URL"));
     snprintf(address, sizeof address, "http://127.0.0.1:%d", port);
     check_text(base_url, address, "the address of a front door whose port was being let go");
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "warnings") == NULL);
@@ -532,7 +532,7 @@ static void a_front_door_hands_the_standard_its_start_read(void) {
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                ported("{\"CALENDULA_BASE_URL\": \"http://127.0.0.1:43123\", "
                        "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 "the standard the start read");
     cJSON_Delete(record);
@@ -575,7 +575,7 @@ static void a_front_door_port_is_never_one_its_plugin_wrote(void) {
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                ported("{\"CALENDULA_BASE_URL\": \"http://127.0.0.1:43123\", "
                        "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 "a port the home sets over the portable one");
     cJSON_Delete(record);
@@ -603,7 +603,7 @@ static void expect_placeholder_handed(const char *settings, const char *standard
 static void a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed(void) {
     expect_placeholder_handed("{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer sk-ant-changed\"}}",
                               PROXY_STANDARD,
-                              "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                              "{\"CALENDULA_BASE_URL\": \"http://127.0.0.1:43123\", "
                               "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-changed\"}",
                               "a placeholder the user changed");
     expect_placeholder_handed(PORT_SETTING,
