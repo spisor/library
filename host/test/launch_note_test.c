@@ -94,6 +94,23 @@ static void a_secret_of_a_launch_around_is_noted_by_its_name_however_deep(void) 
     cJSON_Delete(before);
 }
 
+/** Two variables, where names are told apart by their case, of which only one is the note. */
+static void a_users_variable_named_like_the_note_but_for_its_case_stays(void) {
+    cJSON *before = cJSON_Parse("{\"spisor_launch\": \"mine\"}");
+    cJSON *environment = cJSON_Duplicate(before, 1);
+    CHECK(runtime_add_launch_note(environment, before, NULL, "acme-loader"));
+    CHECK(runtime_add_launch_note(environment, before, NULL, "acme-loader"));
+#if defined(_WIN32)
+    CHECK(cJSON_GetArraySize(environment) == 1);
+#else
+    CHECK(cJSON_GetArraySize(environment) == 2);
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "spisor_launch")), "mine", "the user's own");
+#endif
+    CHECK(cJSON_GetObjectItemCaseSensitive(environment, RUNTIME_LAUNCH_NOTE) != NULL);
+    cJSON_Delete(environment);
+    cJSON_Delete(before);
+}
+
 /** Else a launch inside a launch passes over what the user set, as a proxy they need or headers of their own. */
 static void what_a_launch_replaced_is_the_users_own_again_inside_it(void) {
     cJSON *before = cJSON_Parse("{\"NO_PROXY\": \"intra\", \"ACME_HEADERS\": \"mine\", \"ACME_KEY\": \"k\", "
@@ -114,20 +131,64 @@ static void what_a_launch_replaced_is_the_users_own_again_inside_it(void) {
     cJSON_Delete(before);
 }
 
-static void an_environment_without_a_note_or_with_a_broken_one_is_the_users(void) {
+static void expect_unrestored(const cJSON *environment, const char *expected_json, const char *label) {
+    cJSON *unrestored = runtime_unrestored_names(environment);
+    cJSON *expected = cJSON_Parse(expected_json);
+    if (!cJSON_Compare(unrestored, expected, 1)) {
+        fprintf(stderr, "%s: not what is named to the user\n", label);
+        check_failures++;
+    }
+    cJSON_Delete(expected);
+    cJSON_Delete(unrestored);
+}
+
+static void an_environment_without_a_note_is_the_users(void) {
     cJSON *plain = cJSON_Parse("{\"ACME_WINDOW\": \"64000\"}");
     expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", "no note");
-    cJSON_AddStringToObject(plain, RUNTIME_LAUNCH_NOTE, "{\"set\": [");
-    expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", "a broken note");
-    static const char *const MISSHAPEN[] = {"{\"changed\": [{\"set\": \"64000\"}]}", "{\"changed\": \"ACME_WINDOW\"}", "[1]", "3"};
-    for (size_t index = 0; index < sizeof MISSHAPEN / sizeof *MISSHAPEN; index++) {
-        cJSON_ReplaceItemInObject(plain, RUNTIME_LAUNCH_NOTE, cJSON_CreateString(MISSHAPEN[index]));
-        expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", MISSHAPEN[index]);
-        cJSON *unrestored = runtime_unrestored_names(plain);
-        CHECK(cJSON_IsArray(unrestored) && unrestored->child == NULL);
-        cJSON_Delete(unrestored);
-    }
+    expect_unrestored(plain, "[]", "no note");
+    cJSON_AddStringToObject(plain, RUNTIME_LAUNCH_NOTE, "");
+    expect_users(plain, "{\"ACME_WINDOW\": \"64000\"}", "an empty note, which a system may make of none");
+    expect_unrestored(plain, "[]", "an empty note");
     cJSON_Delete(plain);
+}
+
+#define UNREAD_NOTE "{\\\"changed\\\":{},\\\"unreadable\\\":true}"
+
+/** Launches twice inside what noted unreadable: neither may note in clear what may be a secret of the launch around. */
+static void expect_names_alone_after(const char *unreadable, const char *label) {
+    cJSON *environment = cJSON_Parse("{\"ACME_KEY\": \"outer-secret\", \"ACME_WINDOW\": \"64000\"}");
+    cJSON_AddStringToObject(environment, RUNTIME_LAUNCH_NOTE, unreadable);
+    expect_users(environment, "{\"ACME_KEY\": \"outer-secret\", \"ACME_WINDOW\": \"64000\", \"SPISOR_LAUNCH\": \"" UNREAD_NOTE "\"}", label);
+    expect_unrestored(environment, "[\"SPISOR_LAUNCH\"]", label);
+    static const char *const REPLACED[] = {"ACME_WINDOW", "ACME_KEY"};
+    static const char *const UNRESTORED[] = {"[\"SPISOR_LAUNCH\"]", "[\"ACME_WINDOW\"]"};
+    static const char *const NOTES[] = {
+        "{\"changed\":{\"ACME_WINDOW\":{\"secret\":true}},\"unread\":true,\"loader\":\"acme-loader\"}",
+        "{\"changed\":{\"ACME_WINDOW\":{\"secret\":true},\"ACME_KEY\":{\"secret\":true}},\"unread\":true,\"loader\":\"acme-loader\"}"};
+    for (size_t depth = 0; depth < 2; depth++) {
+        cJSON *users = runtime_users_environment(environment);
+        expect_unrestored(users, UNRESTORED[depth], "what a launch tells from the environment its session keeps");
+        cJSON_Delete(environment);
+        environment = cJSON_Duplicate(users, 1);
+        cJSON_ReplaceItemInObject(environment, REPLACED[depth], cJSON_CreateString("inner"));
+        CHECK(runtime_add_launch_note(environment, users, NULL, "acme-loader"));
+        check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, RUNTIME_LAUNCH_NOTE)), NOTES[depth], label);
+        cJSON_Delete(users);
+    }
+    expect_unrestored(environment, "[\"ACME_WINDOW\", \"ACME_KEY\"]", "the note is told of once");
+    cJSON_Delete(environment);
+}
+
+static void beside_a_note_nobody_can_read_names_alone_are_noted(void) {
+    static const char *const UNREADABLE[] = {"{\"set\": [", "{\"changed\": [{\"set\": \"64000\"}]}", "{\"changed\": \"ACME_WINDOW\"}",
+                                             "{\"changed\": {\"ACME_KEY\": \"outer-secret\"}}", "{}", "[1]", "3"};
+    for (size_t index = 0; index < sizeof UNREADABLE / sizeof *UNREADABLE; index++) {
+        expect_names_alone_after(UNREADABLE[index], UNREADABLE[index]);
+    }
+    static char nested[10001];
+    memset(nested, '[', 5000);
+    memset(nested + 5000, ']', 5000);
+    expect_names_alone_after(nested, "a note nested 5,000 deep");
 }
 
 static void what_a_launch_told_is_read_by_its_own_loader_alone(void) {
@@ -172,7 +233,9 @@ int main(void) {
     what_a_launch_replaced_is_the_users_own_again_inside_it();
     a_secret_is_noted_by_its_name_alone_and_stays_as_the_launch_left_it();
     a_secret_of_a_launch_around_is_noted_by_its_name_however_deep();
-    an_environment_without_a_note_or_with_a_broken_one_is_the_users();
+    an_environment_without_a_note_is_the_users();
+    beside_a_note_nobody_can_read_names_alone_are_noted();
+    a_users_variable_named_like_the_note_but_for_its_case_stays();
     what_a_launch_told_is_read_by_its_own_loader_alone();
     return check_summary("launch_note_test");
 }
