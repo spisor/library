@@ -234,7 +234,8 @@ static void answers_or_fails_without_memory(allocation_failure_mode mode) {
     cJSON *words = cJSON_Parse(SAY("plum", "", "0"));
     int has_failed = 1;
     for (uint64_t attempt = 1; has_failed && check_failures == 0; attempt++) {
-        spisor_program_answer answer = {SPISOR_PROGRAM_NOT_ASKED};
+        spisor_program_answer answer;
+        memset(&answer, 0, sizeof answer);
         int64_t blocks = spisor_memory_live_blocks();
         fail_allocation(mode, attempt);
         spisor_program_asker *asker = spisor_program_open_asker(&place, &QUESTION);
