@@ -4,7 +4,7 @@
 file(READ "${WORKFLOW}" workflow)
 string(REGEX MATCHALL "SPISOR_SANITIZE=ON" sanitized "${workflow}")
 list(LENGTH sanitized jobs)
-if(NOT jobs EQUAL 3 OR NOT workflow MATCHES "ctest [^\n]* -E \"([^\"]+)\"")
+if(NOT jobs EQUAL 3 OR NOT workflow MATCHES "ctest [^\n]* -E \"([^\"^]+)\"")
     message(FATAL_ERROR "${WORKFLOW} has ${jobs} sanitized jobs; there are to be three, the first leaving tests out with -E")
 endif()
 set(left_out "${CMAKE_MATCH_1}")
