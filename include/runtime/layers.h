@@ -18,6 +18,7 @@
 #include "runtime/definition.h"
 #include "runtime/environment.h"
 #include "spisor/status.h"
+#include "spisor/value.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -83,7 +84,9 @@ typedef struct runtime_layers_open_argument {
  * `why_missing` says why and what to do about it, NULL when that is not known. `address` is as the user is told it,
  * NULL for one that declares no port; `asked_address` is the one the application is given, which has the session's
  * secret in it where the front door asks for one, NULL when that cannot be read; `authorization` is what a request
- * carries in its header instead, NULL for none. Part of an answer, so it has no size.
+ * carries in its header instead, NULL for none. `config` and `access` are what the plugin that is the front door says of
+ * its settings, in the version the session runs, as runtime/config.h takes both of a plugin; each NULL where it says
+ * nothing of it, or where its files are damaged. Part of an answer, so it has no size.
  */
 typedef struct runtime_layers_front_door {
     uint32_t is_missing;
@@ -91,6 +94,8 @@ typedef struct runtime_layers_front_door {
     const char *address;
     const char *asked_address;
     const char *authorization;
+    const spisor_value *config;
+    const spisor_value *access;
 } runtime_layers_front_door;
 
 /**

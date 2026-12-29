@@ -63,8 +63,10 @@ runtime_layers_end runtime_open_layers(const runtime_layers_opening *opening, ru
                                        cJSON **refusal);
 
 /**
- * The front door as it stands: {missing?: true, why?, address?, askedAddress?, authorization?}; NULL when memory runs
- * out. It holds the session's secret, so it is freed with runtime_free_front_door.
+ * The front door as it stands: {missing?: true, why?, address?, askedAddress?, authorization?, config?, access?}; NULL
+ * when memory runs out. `config` and `access` are what its plugin.json says in the version its layer runs, or is to run
+ * while there is no layer of it, absent where that says nothing or cannot be read. It holds the session's secret, so it
+ * is freed with runtime_free_front_door.
  */
 cJSON *runtime_layers_front_door_of(const runtime_layers_session *session);
 void runtime_free_front_door(cJSON *front_door);

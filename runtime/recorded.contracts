@@ -2959,6 +2959,8 @@ struct runtime_layers_definition runtime_layers_front_door unsized 0
   member address text none - - -
   member asked_address text none - - -
   member authorization text none - - -
+  member config pointer value - - -
+  member access pointer value - - -
 struct runtime_layers_definition runtime_layers_open_answer sized 5
   member size u32 none - - -
   member is_stopped u32 none - - -
@@ -3808,4 +3810,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3810
+end 3812

@@ -42,6 +42,9 @@ typedef int socket_handle;
 #define OWN_PROVIDER "numbers-own"
 #define PROVIDER "numbers-provider"
 #define SECOND_LANGUAGE "fixture-two"
+/** The plugins of a loader whose front door runs beside its provider, and of one where a layer of its own has that. */
+#define ONE_LAYER "[\"" CONSUMER "\", \"" OWN_PROVIDER "\"]"
+#define TWO_LAYERS "[\"" CONSUMER "\", \"" PROVIDER "\"]"
 #define PROVIDES_NUMBERS "{\"provides\": [\"session.numbers\"]}"
 #define PROVIDER_IDENTITY LOADER_ID "." SECOND_LANGUAGE
 /** The one library id, beside runtime, an install names in a language host's boot hint. */
@@ -199,7 +202,7 @@ static inline void install_session_world_requiring(host_world *world, const char
 }
 
 static inline void install_session_world(host_world *world, const char *label) {
-    install_session_world_requiring(world, label, "[\"" CONSUMER "\", \"" PROVIDER "\"]");
+    install_session_world_requiring(world, label, TWO_LAYERS);
 }
 
 static inline void start_window(host_world *world, window *opened, const char *tag) {
