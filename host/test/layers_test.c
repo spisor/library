@@ -41,7 +41,7 @@ typedef struct listener {
     char heard[8192];
     int is_shut;
     int is_kept;
-    volatile int is_inside;
+    int is_inside;
     int ends_opening;
     volatile int asked;
     double front_door;
@@ -71,6 +71,13 @@ static void set_gate(listener *told, int is_shut) {
     told->is_shut = is_shut;
     runtime_condition_wake_all(&told->changed);
     spisor_mutex_unlock(&told->lock);
+}
+
+static int is_say_kept(listener *told) {
+    spisor_mutex_lock(&told->lock);
+    int is_kept = told->is_inside;
+    spisor_mutex_unlock(&told->lock);
+    return is_kept;
 }
 
 static spisor_status answer_stop(void *context, uint32_t wait) {
@@ -541,13 +548,13 @@ static void a_say_that_does_not_return_keeps_no_other_launch_from_forming_the_se
     set_gate(&told, 1);
     CHECK(runtime_thread_start(&opener, open_and_close, &told));
     double since = runtime_now_milliseconds();
-    while (!told.is_inside && runtime_now_milliseconds() - since < START_TIMEOUT) {
+    while (!is_say_kept(&told) && runtime_now_milliseconds() - since < START_TIMEOUT) {
         runtime_pause_milliseconds(10);
     }
-    CHECK(told.is_inside);
+    CHECK(is_say_kept(&told));
     open_window(&world, &other, "beside");
     close_window(&world, &other);
-    CHECK(told.is_inside);
+    CHECK(is_say_kept(&told));
     set_gate(&told, 0);
     runtime_thread_join(&opener);
     expect_contains(told.heard, PROVIDER, "what was said while nobody took it");

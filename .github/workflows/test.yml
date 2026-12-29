@@ -176,8 +176,8 @@ jobs:
 
   promote:
     needs: [test, test_memory, test_memory_host, test_memory_more, sanitized, sanitized_memory, sanitized_memory_more,
-            sanitized_launches, release, release_memory, release_memory_host, release_memory_more, release_arm, parity,
-            neutral, numbers]
+            sanitized_launches, sanitized_threads, release, release_memory, release_memory_host, release_memory_more,
+            release_arm, parity, neutral, numbers]
     uses: intisy/workflows/.github/workflows/promote.yml@main
     with:
       neutral: true
