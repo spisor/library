@@ -68,16 +68,16 @@ static inline int create_link(const char *link_path, const char *target_path) {
 
 /** Has link lead to folder: a junction on Windows, which any user may make, elsewhere a symbolic link. */
 static inline void link_folder(const char *folder, const char *link) {
-    char command[3000];
 #if defined(_WIN32)
+    char command[3000];
     snprintf(command, sizeof command, "mklink /J \"%s\" \"%s\" >NUL", link, folder);
     for (char *at = strchr(command, '"'); *at != '\0'; at++) {
         *at = *at == '/' ? '\\' : *at;
     }
-#else
-    snprintf(command, sizeof command, "ln -s '%s' '%s'", folder, link);
-#endif
     CHECK(system(command) == 0);
+#else
+    CHECK(symlink(folder, link) == 0);
+#endif
 }
 
 /** Removes a link to a folder and nothing it leads to; 0 when none stood there. */
