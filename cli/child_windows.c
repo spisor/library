@@ -91,8 +91,8 @@ static int wait_for(HANDLE process, const cli_child_watch *watch, int *exit_code
     while ((waited = WaitForSingleObject(process, interval)) == WAIT_TIMEOUT) {
         watch->tick(watch->context);
     }
-    DWORD code = STILL_ACTIVE;
-    if (waited != WAIT_OBJECT_0 || !GetExitCodeProcess(process, &code) || code == STILL_ACTIVE) {
+    DWORD code = 0;
+    if (waited != WAIT_OBJECT_0 || !GetExitCodeProcess(process, &code)) {
         *error = waited == WAIT_OBJECT_0 ? GetLastError() : waited;
         return 0;
     }

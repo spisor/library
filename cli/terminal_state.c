@@ -25,9 +25,13 @@
 struct cli_terminal_state {
     DWORD input;
     DWORD output;
+    UINT input_page;
+    UINT output_page;
 };
 
 static int read_state(cli_terminal_state *state) {
+    state->input_page = GetConsoleCP();
+    state->output_page = GetConsoleOutputCP();
     return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &state->input) &&
            GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &state->output);
 }
@@ -38,6 +42,16 @@ static int is_in_front(void) {
 
 static int is_same(const cli_terminal_state *left, const cli_terminal_state *right) {
     return left->input == right->input;
+}
+
+/** Puts back what a program may change without drawing, such as `chcp`. */
+static void put_pages_back(const cli_terminal_state *kept, const cli_terminal_state *now) {
+    if (now->input_page != kept->input_page) {
+        SetConsoleCP(kept->input_page);
+    }
+    if (now->output_page != kept->output_page) {
+        SetConsoleOutputCP(kept->output_page);
+    }
 }
 
 static void put_back(const cli_terminal_state *kept) {
@@ -100,6 +114,10 @@ static void put_back(const cli_terminal_state *kept) {
     tcsetattr(STDIN_FILENO, TCSANOW, &kept->settings);
     pthread_sigmask(SIG_SETMASK, &before, NULL);
 }
+
+static void put_pages_back(const cli_terminal_state *kept, const cli_terminal_state *now) {
+    (void)kept, (void)now;
+}
 #endif
 
 cli_terminal_state *cli_keep_terminal(void) {
@@ -114,8 +132,11 @@ cli_terminal_state *cli_keep_terminal(void) {
 void cli_restore_terminal(cli_terminal_state *kept) {
     cli_terminal_state now;
     memset(&now, 0, sizeof now);
-    if (kept != NULL && is_in_front() && read_state(&now) && !is_same(kept, &now)) {
-        put_back(kept);
+    if (kept != NULL && is_in_front() && read_state(&now)) {
+        put_pages_back(kept, &now);
+        if (!is_same(kept, &now)) {
+            put_back(kept);
+        }
     }
     spisor_memory_release(kept);
 }
