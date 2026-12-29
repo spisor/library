@@ -25,7 +25,16 @@ jobs:
       runners: '["windows-latest","macos-15-intel"]'
       cmake_configure: '-S . -B build'
       cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_[a-h]"'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_[a-g]"'
+  test_memory_host:
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      timeout_minutes: 100
+      toolchains: cmake
+      runners: '["windows-latest","macos-15-intel"]'
+      cmake_configure: '-S . -B build'
+      cmake_build: '--build build --config Debug'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "^out_of_memory_h"'
   test_memory_more:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
@@ -157,8 +166,9 @@ jobs:
       commit: adcfce49ecca43a8039a7d87fb26f846e1704752
 
   promote:
-    needs: [test, test_memory, test_memory_more, sanitized, sanitized_memory, sanitized_memory_more, sanitized_launches,
-            release, release_memory, release_memory_host, release_memory_more, release_arm, parity, neutral, numbers]
+    needs: [test, test_memory, test_memory_host, test_memory_more, sanitized, sanitized_memory, sanitized_memory_more,
+            sanitized_launches, release, release_memory, release_memory_host, release_memory_more, release_arm, parity,
+            neutral, numbers]
     uses: intisy/workflows/.github/workflows/promote.yml@main
     with:
       neutral: true
