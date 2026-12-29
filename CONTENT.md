@@ -607,22 +607,25 @@ is planned, a SERVE run that is not in-process publishes that it is planned, and
 start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
 layer's refusal or its end is the run's own refusal, naming both layers, and the wait ends once nobody holds the run,
 as when its launch gave up. Each record is `{pid, started, publishedAt, publishedAwake}`, `started` telling the process from a later one
-of its id and `publishedAwake` its age on a clock that stands still while the machine sleeps, with `environment`, `refused` and `fix`, or
+of its id and `publishedAwake` its age on a clock that stands still while the machine sleeps, with `frontDoor`, or `refused` and `fix`, or
 `planned: true`, `waits` beside a refusal, and `session` and `warnings` for a layer that crosses; processes' `await_ready` waits past a
 planned record, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
-door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
-`http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with
+door publishes `frontDoor`: `address`, `http://127.0.0.1:<port>`, and `authorization`, the whole value of the
+`Authorization` header it accepts. The front door declares that port as `port` access with
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
 `frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
-so the plugin reports nothing, and hands the application the token that setting holds after the standard's
-`authorizationPrefix`, so the placeholder has one owner (S-126). A front door that says `frontDoor.entry`, `path`, lets in
+so the plugin reports nothing and the authorization has one owner (S-126). One that names no such setting is published
+without an `authorization`, one that declares no such port, as it runs inside its application, without a `frontDoor`,
+and one whose port or setting cannot be used refuses. Under which names an application reads the two is the loader's to
+know: `spisor-host launch` writes `application.proxy`'s `baseUrlVariable` and its placeholder's `variable`, the token
+after the `authorizationPrefix`, and starts nothing where such a loader's front door gives no address or no such token. A
+front door that says `frontDoor.entry`, `path`, lets in
 only the windows of its session: it is told a secret (`include/runtime/session.h`, `entry`), its record says `asksEntry`, and
 a launch hands the application `http://127.0.0.1:<port>/<secret>`. The secret is in `<state>/wire/<loader id>.entry`, which only
 the user may read (`runtime/src/session_entry.h`), one for all windows of a session; a front door started again keeps it, and
 the first window of the next session has another drawn. The last eight are kept beside it, so a front door can tell a window left
 over from another program, and removing the loader deletes them all. No record, message or log holds it, a front door that cannot be told
-it does not start, and a launch that finds none refuses. Any other layer, and a loader with no proxy,
-publishes an empty environment (S-114). `tick` is a
+it does not start, and a launch that finds none refuses. Any other layer publishes no `frontDoor` (S-114). `tick` is a
 SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only through its `now`: at hosts.start's timers
 it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions
 `cache.locate` could not run as damaged, every hour in the layer holding the front door alone, the first tick taking

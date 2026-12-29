@@ -74,22 +74,17 @@ static char *identity_of(const host_context *context, int count, char **argument
     return identity;
 }
 
-/** Appends `@<language>` to every value of environment, so a test reads which layer published what it sees. */
-static void tag_with_language(cJSON *environment, const char *language) {
-    cJSON *variable;
-    cJSON_ArrayForEach(variable, environment) {
-        char tagged[1024];
-        if (cJSON_IsString(variable)) {
-            snprintf(tagged, sizeof tagged, "%s@%s", variable->valuestring, language);
-            cJSON_SetValuestring(variable, tagged);
-        }
-    }
+/** Appends `@<language>` to the address of front_door, so a test reads which layer published what it sees. */
+static void tag_with_language(cJSON *front_door, const char *language) {
+    char tagged[1024];
+    snprintf(tagged, sizeof tagged, "%s@%s", host_text(front_door, "address"), language);
+    cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(front_door, "address"), tagged);
 }
 
 /**
  * Publishes the ready record a session host does on every start, through the library as the real one does: a refusal
- * when SPISOR_FIXTURE_READY is refuse or SPISOR_FIXTURE_REFUSING names the layer's language, each value tagged with
- * the layer's language when SPISOR_FIXTURE_TAG_LAYER is set.
+ * when SPISOR_FIXTURE_READY is refuse or SPISOR_FIXTURE_REFUSING names the layer's language, else the front door it
+ * holds, {address, authorization?}, the address tagged with the layer's language when SPISOR_FIXTURE_TAG_LAYER is set.
  */
 static void publish_ready(const host_context *context, const char *host_id, const char *language) {
     const char *configured = host_text(context->environment, "SPISOR_FIXTURE_READY");
@@ -102,24 +97,22 @@ static void publish_ready(const host_context *context, const char *host_id, cons
     }
     const runtime_processes_definition *processes = runtime_processes_definition_of();
     runtime_processes_ready_argument argument = SPISOR_INIT(runtime_processes_ready_argument);
-    cJSON *environment = strcmp(mode, "refuse") == 0 || mode[0] == 0 ? NULL : cJSON_Parse(mode);
-    if (environment != NULL && language != NULL &&
+    cJSON *front_door = strcmp(mode, "refuse") == 0 || mode[0] == 0 ? NULL : cJSON_Parse(mode);
+    if (front_door != NULL && language != NULL &&
         host_text(context->environment, "SPISOR_FIXTURE_TAG_LAYER") != NULL) {
-        tag_with_language(environment, language);
+        tag_with_language(front_door, language);
     }
-    runtime_variable *variables =
-        environment == NULL ? NULL : host_variables_of(environment, &argument.environment_count);
     argument.state = context->state;
     argument.host_id = host_id;
     argument.pid = (int64_t)host_process_id();
-    argument.environment = variables;
+    argument.address = host_text(front_door, "address");
+    argument.authorization = host_text(front_door, "authorization");
     if (strcmp(mode, "refuse") == 0) {
         argument.refused = "the fixture session host refused";
         argument.fix = "the fixture fix";
     }
     processes->ready(processes->context, &argument, NULL);
-    spisor_memory_release(variables);
-    cJSON_Delete(environment);
+    cJSON_Delete(front_door);
 }
 
 static int prune_says_exit(const host_context *context, const char *host_id, double interval) {

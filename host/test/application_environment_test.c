@@ -222,10 +222,63 @@ static void the_models_the_launch_read_are_set_over_the_environment(void) {
     cJSON_Delete(base);
 }
 
+static cJSON *variables_of(const char *front_door_json, const char *standard_json, cJSON **refusal) {
+    cJSON *front_door = front_door_json == NULL ? NULL : cJSON_Parse(front_door_json);
+    cJSON *registration = cJSON_Parse("{\"frontDoor\": \"quill\"}");
+    cJSON *standard = cJSON_Parse(standard_json);
+    cJSON *variables = host_front_door_variables(front_door, registration, standard, refusal);
+    cJSON_Delete(standard);
+    cJSON_Delete(registration);
+    cJSON_Delete(front_door);
+    return variables;
+}
+
+#define PROXY(prefix)                                                                                               \
+    "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "                                                \
+    "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"" prefix "\"}}}}"
+#define SERVED "{\"address\": \"http://quill\", \"authorization\": \"Acme one\"}"
+
+static void expect_variables(const char *front_door, const char *standard, const char *where, const char *token) {
+    cJSON *refusal = NULL;
+    cJSON *variables = variables_of(front_door, standard, &refusal);
+    CHECK(refusal == NULL && cJSON_GetArraySize(variables) == (where == NULL ? 0 : 2));
+    if (where != NULL) {
+        check_text(value_of(variables, "WHERE"), where, standard);
+        check_text(value_of(variables, "TOKEN"), token, standard);
+    }
+    cJSON_Delete(variables);
+}
+
+/** What the application writes before its token is its own affair, so the front door only says the whole. */
+static void a_front_door_is_handed_under_the_names_the_application_reads(void) {
+    expect_variables(SERVED, PROXY("Acme "), "http://quill", "one");
+    expect_variables(SERVED, PROXY(""), "http://quill", "Acme one");
+    expect_variables(SERVED, "{\"application\": {}}", NULL, NULL);
+    expect_variables(NULL, PROXY("Acme "), NULL, NULL);
+}
+
+static void a_front_door_that_accepts_no_token_the_application_can_write_is_refused(void) {
+    static const char *const FRONT_DOORS[] = {"{\"address\": \"http://quill\"}",
+                                              "{\"address\": \"http://quill\", \"authorization\": \"Other one\"}",
+                                              "{\"address\": \"http://quill\", \"authorization\": \"Acme \"}",
+                                              "{\"address\": \"http://quill\", \"authorization\": \"Acme  one\"}"};
+    for (size_t index = 0; index < sizeof FRONT_DOORS / sizeof FRONT_DOORS[0]; index++) {
+        cJSON *refusal = NULL;
+        CHECK(variables_of(FRONT_DOORS[index], PROXY("Acme "), &refusal) == NULL);
+        const char *message = value_of(refusal, "message");
+        CHECK(message != NULL && strstr(message, "quill accepts no authorization that begins with \"Acme \"") != NULL);
+        check_text(value_of(refusal, "fix"), "set the authorization quill accepts to \"Acme \" followed by a token",
+                   FRONT_DOORS[index]);
+        cJSON_Delete(refusal);
+    }
+}
+
 int main(void) {
     snprintf(scratch, sizeof scratch, "%s/application-environment", RUNTIME_SCRATCH_PATH);
     make_folder("empty");
     write_standard(0);
+    a_front_door_is_handed_under_the_names_the_application_reads();
+    a_front_door_that_accepts_no_token_the_application_can_write_is_refused();
     a_login_variable_keeps_the_placeholder_out();
     a_token_of_its_own_in_the_placeholder_variable_is_kept();
     an_account_the_state_file_records_keeps_the_placeholder_out();
