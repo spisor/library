@@ -27,10 +27,12 @@ typedef enum runtime_http_hop {
  * What a transfer asks and tells whoever started it, on its own thread: `reachable` judges a url a redirect leads to,
  * and `finished` hears that the transfer is over and its thread about to return, which only a join is left to wait for.
  * The transfer reads nothing of its own after it, so `finished` may have it freed once that join returned.
+ * `cancelled` hears on the canceller's thread that the request's cancel was cancelled; it calls nothing of the cancel.
  */
 typedef struct runtime_http_listener {
     runtime_http_hop (*reachable)(void *context, const char *url);
     void (*finished)(void *context);
+    void (*cancelled)(void *context);
     void *context;
 } runtime_http_listener;
 
@@ -58,16 +60,26 @@ const char *runtime_http_transfer_url(const runtime_http_transfer *transfer);
 const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer);
 
 /**
- * Starts a prepared transfer on a thread of its own and waits for the response's head. The copied cancel, when the
- * request named one, serves this transfer until it is let go. `*started` says whether a thread runs, which then tells
- * `finished` and is to be joined, whatever the answer.
+ * Has `listener` hear of a prepared transfer, and the cancel its request named, when it named one, serve it until it is
+ * let go, so it can be cancelled before it starts.
  *
- * @return OK with the transfer running; MALFORMED for a cancel serving another transfer; REFUSED for a cancel already
- * cancelled or cancelled while waiting, saying so, for a transfer ended before or while it waited, and for one that
- * ended before its head; OUT_OF_MEMORY. The transfer stays the caller's to free whatever the answer.
+ * @return OK; MALFORMED for a cancel serving another transfer; REFUSED for one already cancelled.
  */
-spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, const runtime_http_listener *listener,
-                                          int *started, spisor_refusal *refusal);
+spisor_status runtime_http_transfer_listen(runtime_http_transfer *transfer, const runtime_http_listener *listener,
+                                           spisor_refusal *refusal);
+
+/** OK for a transfer nobody cancelled or ended, else REFUSED saying which. */
+spisor_status runtime_http_transfer_check(runtime_http_transfer *transfer, spisor_refusal *refusal);
+
+/**
+ * Starts a transfer that has its listener on a thread of its own and waits for the response's head. `*started` says
+ * whether a thread runs, which then tells `finished` and is to be joined, whatever the answer.
+ *
+ * @return OK with the transfer running; REFUSED for a transfer cancelled or ended before or while it waited, at once
+ * even when its thread hears of it late, and for one that ended before its head; OUT_OF_MEMORY. The transfer stays the
+ * caller's to free whatever the answer.
+ */
+spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, int *started, spisor_refusal *refusal);
 
 int64_t runtime_http_transfer_status(const runtime_http_transfer *transfer);
 
