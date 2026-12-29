@@ -16,6 +16,14 @@
 #include "spisor/json_allocation.h"
 #include "spisor/mutex.h"
 
+#if defined(_WIN32)
+#define open_run(command) _popen(command, "rb")
+#define close_run(run) _pclose(run)
+#else
+#define open_run(command) popen(command, "r")
+#define close_run(run) pclose(run)
+#endif
+
 /** @file One question of a page: that its answer is never mixed up with an earlier one, and that it can be left. */
 
 #define PATIENT_MILLISECONDS 60000
@@ -228,6 +236,28 @@ static void a_command_that_goes_on_outlives_its_question(void) {
     goes_on_without_the_asker(spisor_program_close_asker);
 }
 
+#define LEAVE_ONE "leave-one"
+
+/** What this test does when it is started with LEAVE_ONE: it ends while a question of its own goes on. */
+static int leave_one(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    spisor_program_close_asker(open_running(&place, &LASTING_QUESTION, OUTLIVE));
+    return check_failures;
+}
+
+/** @implNote The pipe ends only once no process holds the output of the one that left, as a terminal waits for it too. */
+static void what_goes_on_holds_nothing_of_the_program_that_left_it(const char *this_program) {
+    char command[1024];
+    CHECK((size_t)snprintf(command, sizeof command, "\"%s\" " LEAVE_ONE, this_program) < sizeof command);
+    remove(OUTLIVED);
+    FILE *output = open_run(command);
+    while (output != NULL && fgetc(output) != EOF) {
+    }
+    CHECK(output != NULL && close_run(output) == 0);
+    CHECK(spisor_probe_file(OUTLIVED) != SPISOR_FILE_PRESENT);
+    wait_for_mark(OUTLIVED);
+}
+
 static void a_change_that_goes_on_says_to_look_again(void) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
     remove(OUTLIVED);
@@ -305,8 +335,11 @@ static void answers_or_fails_without_memory(allocation_failure_mode mode) {
     cJSON_Delete(words);
 }
 
-int main(void) {
+int main(int count, char **arguments) {
     spisor_json_use_library_allocator();
+    if (count == 2 && strcmp(arguments[1], LEAVE_ONE) == 0) {
+        return leave_one();
+    }
     int64_t blocks = spisor_memory_live_blocks();
     an_answer_comes_with_its_time_and_is_told();
     the_words_of_the_question_come_first();
@@ -314,6 +347,7 @@ int main(void) {
     a_question_that_is_left_was_never_asked();
     a_change_ends_beside_a_page_that_is_left();
     a_command_that_goes_on_outlives_its_question();
+    what_goes_on_holds_nothing_of_the_program_that_left_it(arguments[0]);
     a_change_that_goes_on_says_to_look_again();
     a_change_cut_short_says_to_look_again();
     what_takes_too_long_has_failed();
