@@ -83,9 +83,9 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
 
   neutral:
-    uses: intisy/workflows/.github/workflows/neutral-core.yml@8d541b061de56d8065952f8b975f619a4eec4ee1
+    uses: intisy/workflows/.github/workflows/neutral-core.yml@d4e135add617b2ac1639244da4cd92734b94ad25
     with:
-      commit: 8d541b061de56d8065952f8b975f619a4eec4ee1
+      commit: d4e135add617b2ac1639244da4cd92734b94ad25
 
   promote:
     needs: [test, sanitized, sanitized_memory, sanitized_launches, sanitized_threads, release, parity, neutral]
