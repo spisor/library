@@ -42,6 +42,7 @@ typedef struct registry_parts {
     runtime_registry_start start;
     spisor_value_tree application;
     spisor_value_tree options;
+    const char *requires[8];
 } registry_parts;
 
 static inline const spisor_value *registry_member_value(const cJSON *object, const char *name,
@@ -64,6 +65,21 @@ static inline uint32_t registry_runtime_of(const char *runtime) {
                                               : 99;
 }
 
+/** Reads what a test's JSON says of the host's own host.json. */
+static inline void registry_facts_of(const cJSON *json, registry_parts *parts) {
+    const cJSON *required = cJSON_GetObjectItemCaseSensitive(json, "requires");
+    const cJSON *id;
+    parts->registration.label = runtime_json_text(json, "label");
+    parts->registration.closing = runtime_json_text(json, "closing");
+    parts->registration.front_door = runtime_json_text(json, "frontDoor");
+    parts->registration.requires = required == NULL ? NULL : parts->requires;
+    cJSON_ArrayForEach(id, required) {
+        CHECK(parts->registration.requires_count < sizeof parts->requires / sizeof parts->requires[0]);
+        parts->requires[parts->registration.requires_count++] = cJSON_GetStringValue(id);
+    }
+    parts->registration.serves_inside = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "servesInside"));
+}
+
 /** Reads a registration from a test's JSON; a provenance or start that is not an object is left out. */
 static inline const runtime_registration *registry_parts_of(const cJSON *json, registry_parts *parts) {
     const cJSON *provenance = cJSON_GetObjectItemCaseSensitive(json, "provenance");
@@ -78,6 +94,7 @@ static inline const runtime_registration *registry_parts_of(const cJSON *json, r
     parts->registration.home = runtime_json_text(json, "home");
     parts->registration.application = registry_member_value(json, "application", &parts->application);
     parts->registration.requires_command = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "requiresCommand"));
+    registry_facts_of(json, parts);
     parts->options.size = (uint32_t)sizeof parts->options;
     if (cJSON_IsObject(provenance)) {
         parts->provenance.size = (uint32_t)sizeof parts->provenance;
@@ -118,6 +135,19 @@ static inline void registry_add_text(cJSON *object, const char *name, const char
     }
 }
 
+static inline void registry_add_facts(cJSON *json, const runtime_registration *registration) {
+    cJSON *required = registration->requires == NULL ? NULL : cJSON_AddArrayToObject(json, "requires");
+    registry_add_text(json, "label", registration->label);
+    registry_add_text(json, "closing", registration->closing);
+    registry_add_text(json, "frontDoor", registration->front_door);
+    for (size_t index = 0; index < registration->requires_count; index++) {
+        cJSON_AddItemToArray(required, cJSON_CreateString(registration->requires[index]));
+    }
+    if (registration->serves_inside) {
+        cJSON_AddTrueToObject(json, "servesInside");
+    }
+}
+
 /** A registration as the record stores it, so a test reads it as it reads the file. */
 static inline cJSON *registry_json_of(const runtime_registration *registration) {
     static const char *const runtimes[] = {NULL, "javascript", "jvm", "native"};
@@ -151,6 +181,7 @@ static inline cJSON *registry_json_of(const runtime_registration *registration) 
                                                                                : NULL);
         registry_add_text(object, "entry", registration->start->entry);
     }
+    registry_add_facts(json, registration);
     return json;
 }
 
