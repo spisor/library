@@ -20,4 +20,7 @@ int spisor_environment_names_match(int windows, const char *left, const char *ri
  */
 const char *spisor_environment_variable(const cJSON *environment, const char *name, int windows);
 
+/** Takes name out of environment, in every spelling that is the same variable on the OS named by windows. */
+void spisor_drop_environment_variable(cJSON *environment, const char *name, int windows);
+
 #endif

@@ -295,13 +295,21 @@ static int is_left_as_found(const launch_session *session, const cJSON *environm
     return found == NULL ? now == NULL : is_same_text(found, now) && !is_same_text(given, now);
 }
 
+static void tell_unread_note(const launch_session *session) {
+    const char *parts[1] = {"spisor: the note in " RUNTIME_LAUNCH_NOTE " of the application around this one cannot be read, "
+                            "so what that one was given stays"};
+    runtime_tell_with_fix(session, parts, 1, "set again what you need otherwise here, or start from a terminal outside of it");
+}
+
 /** Tells of each variable that a launch around this one changed and only named, and that stays so; 0 out of memory. */
 static int tell_unrestored(const launch_session *session, const cJSON *environment, const cJSON *handed) {
     cJSON *names = runtime_unrestored_names(session->place->environment);
     int is_read = names != NULL;
     const cJSON *name;
     cJSON_ArrayForEach(name, names) {
-        if (is_left_as_found(session, environment, handed, name->valuestring)) {
+        if (strcmp(name->valuestring, RUNTIME_LAUNCH_NOTE) == 0) {
+            tell_unread_note(session);
+        } else if (is_left_as_found(session, environment, handed, name->valuestring)) {
             const char *parts[3] = {"spisor: ", name->valuestring,
                                     " stays as the application around this one was given it, as a secret is not kept"};
             runtime_tell_with_fix(session, parts, 3, "set it again if you need another value here");
