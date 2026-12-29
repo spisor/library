@@ -39,14 +39,15 @@ static const char *token_of(const cJSON *front_door, const char *prefix) {
                : NULL;
 }
 
-static cJSON *no_token_refusal(const cJSON *registration, const char *prefix) {
+static cJSON *no_token_refusal(const cJSON *registration, const char *setting, const char *prefix) {
     const char *plugin = runtime_json_text(registration, "frontDoor");
     const char *parts[5] = {plugin == NULL ? "the front door" : plugin, " accepts no authorization that begins with \"",
                             prefix == NULL ? "" : prefix, "\" and names a token after it, so its application cannot be ",
                             "handed one"};
-    const char *fix_parts[5] = {"set the authorization ", plugin == NULL ? "of the front door" : plugin, " accepts to \"",
+    const char *fix_parts[7] = {"set ", setting == NULL ? "the authorization" : setting, setting == NULL ? " that " : " of ",
+                                plugin == NULL ? "the front door" : plugin, setting == NULL ? " accepts to \"" : " to \"",
                                 prefix == NULL ? "" : prefix, "\" followed by a token"};
-    char *fix = spisor_joined_text(fix_parts, 5);
+    char *fix = spisor_joined_text(fix_parts, 7);
     cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 5, fix);
     spisor_memory_release(fix);
     return refusal;
@@ -64,7 +65,7 @@ cJSON *host_front_door_variables(const cJSON *front_door, const cJSON *registrat
         return cJSON_CreateObject();
     }
     if (token == NULL) {
-        *refusal = no_token_refusal(registration, prefix);
+        *refusal = no_token_refusal(registration, runtime_json_text(front_door, "authorizationSetting"), prefix);
         return NULL;
     }
     cJSON *variables = cJSON_CreateObject();

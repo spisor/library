@@ -631,8 +631,8 @@ as when its launch gave up. Each record is `{pid, started, publishedAt, publishe
 of its id and `publishedAwake` its age on a clock that stands still while the machine sleeps, with `frontDoor`, or `refused` and `fix`, or
 `planned: true`, `waits` beside a refusal, and `session` and `warnings` for a layer that crosses; processes' `await_ready` waits past a
 planned record, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
-door publishes `frontDoor`: `address`, `http://127.0.0.1:<port>`, and `authorization`, the whole value of the
-`Authorization` header it accepts. The front door declares that port as `port` access with
+door publishes `frontDoor`: `address`, `http://127.0.0.1:<port>`, `authorization`, the whole value of the
+`Authorization` header it accepts, and `authorizationSetting`, the key of the setting that holds it, for a refusal to name. The front door declares that port as `port` access with
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
 `frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
 so the plugin reports nothing and the authorization has one owner (S-126). One that names no such setting is published

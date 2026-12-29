@@ -5,11 +5,11 @@
 #include "host_run.h"
 
 /**
- * Sets *front_door to how the front door that `run` holds is reached, {address, authorization?}, or to NULL for a run
- * without one and for one that declares no port it listens on, as one inside its application. The address is
+ * Sets *front_door to how the front door that `run` holds is reached, {address, authorization?,
+ * authorizationSetting?}, or to NULL for a run without one and for one that declares no port it listens on, as one inside its application. The address is
  * `http://127.0.0.1:<port>`, the port that of the first `port` access of its manifest with mode `listen`, whose target
  * is a port number or `setting:<key>`. The authorization is the whole of what the setting its manifest names as
- * `frontDoor.placeholderAuthorization`, `setting:<key>`, holds, absent for one that names none. Each key is read from
+ * `frontDoor.placeholderAuthorization`, `setting:<key>`, holds, and the setting that key, both absent for one that names none. Each key is read from
  * the plugin's merged settings as its scope's config answers them. Which variables the application takes them in, and
  * whether it has a login of its own, are each launch's to decide: one run serves every launch holding it.
  *
