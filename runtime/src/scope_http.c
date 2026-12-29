@@ -17,6 +17,7 @@
 
 #define REQUEST_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, route_key)
 #define RESPONSE_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_response, storage)
+#define WHOLE_RESPONSE_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_response, all_header_count)
 #define CHUNK_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_chunk, storage)
 #define REQUEST_HEADER "runtime/http.h's runtime_http_request"
 
@@ -135,15 +136,28 @@ static const char *unusable_member(const runtime_http_request *request) {
     if (!runtime_are_texts(request->response_header_names, request->response_header_name_count, 0)) {
         return "response_header_names";
     }
+    if (spisor_has_shape(request->size, SPISOR_SHAPE_THROUGH(runtime_http_request, redirects_answered)) &&
+        request->redirects_answered > 1) {
+        return "redirects_answered";
+    }
     return request->limited > 1 ? "limited" : NULL;
+}
+
+static int takes_all_headers(const runtime_http_response *response) {
+    return spisor_has_shape(response->size, WHOLE_RESPONSE_SHAPE);
+}
+
+static int is_empty_response(const runtime_http_response *response) {
+    return SPISOR_IS_EMPTY_COUNTED_ANSWER(response, RESPONSE_SHAPE, response->header_count) &&
+           response->headers == NULL &&
+           (!takes_all_headers(response) || (response->all_headers == NULL && response->all_header_count == 0));
 }
 
 static spisor_status check_request(const runtime_http_request *request, runtime_http_response *response,
                                    spisor_refusal *refusal) {
     const char *member;
     if (request == NULL || !spisor_has_shape(request->size, REQUEST_SHAPE) ||
-        !SPISOR_IS_EMPTY_COUNTED_ANSWER(response, RESPONSE_SHAPE, response->header_count) ||
-        response->headers != NULL) {
+        !is_empty_response(response)) {
         return spisor_refuse_shape(refusal, "http's open");
     }
     member = unusable_member(request);
@@ -262,6 +276,16 @@ static spisor_status start_routed(runtime_plugin_scope *scope, runtime_http_tran
     return status;
 }
 
+static void fill_response(runtime_http_response *response, runtime_scope_response *opened) {
+    response->status = runtime_http_transfer_status(opened->transfer);
+    response->headers = runtime_http_transfer_headers(opened->transfer, &response->header_count);
+    response->storage = opened;
+    if (takes_all_headers(response)) {
+        response->all_headers = runtime_http_transfer_all_headers(opened->transfer, &response->all_header_count);
+    }
+    runtime_zero_beyond(response, sizeof *response);
+}
+
 /** The request is copied first and the copy checked and sent, so nothing the caller changes meanwhile is read. */
 static spisor_status open_response(void *context, const runtime_http_request *request,
                                    runtime_http_response *response, spisor_refusal *refusal) {
@@ -290,10 +314,7 @@ static spisor_status open_response(void *context, const runtime_http_request *re
     if (status != SPISOR_OK) {
         return status;
     }
-    response->status = runtime_http_transfer_status(opened->transfer);
-    response->headers = runtime_http_transfer_headers(opened->transfer, &response->header_count);
-    response->storage = opened;
-    runtime_zero_beyond(response, sizeof *response);
+    fill_response(response, opened);
     return SPISOR_OK;
 }
 
@@ -371,7 +392,7 @@ static void release_response(void *context, runtime_http_response *response) {
     opened = response->storage;
     unlist_response(&opened->scope->responses, opened);
     drop_response(opened);
-    SPISOR_CLEAR_ANSWER(response, RESPONSE_SHAPE);
+    SPISOR_CLEAR_ANSWER(response, takes_all_headers(response) ? WHOLE_RESPONSE_SHAPE : RESPONSE_SHAPE);
 }
 
 static void release_chunk(void *context, runtime_http_chunk *chunk) {

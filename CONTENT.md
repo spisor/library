@@ -725,19 +725,23 @@ text while `open` runs changes nothing. Origins are read and compared by intisy/
 reads a url exactly as the transfer that sends it does. `open` answers once the response's head arrived, with its
 status and the headers the request asked for by name; behind it one thread per response runs
 `download_fetch_streamed`, handing each chunk over and waiting until `read` took it, so no more than one chunk is
-held, and `read` answers NONE at the body's end. A request names a cancel `open_cancel` made, and `cancel` on it stops
-that request from any thread at any point: an `open` waiting for its head, a `read` waiting on the body and every
-later one answer REFUSED saying it was cancelled, and a later `open` naming it is refused unsent. A cancel serves one
-request at a time, from its `open` until its response is released. Releasing a response still running stops its
-transfer and waits for its thread. A scope holds at most `RUNTIME_HTTP_OPEN_RESPONSES` (32) open responses, and a
-chunk left untaken holds its transfer no longer than the request's deadline or idle limit, after which the transfer is
-cut off, so a plugin cannot keep threads and connections past its own limits. The scope's release ends every transfer
-still running; a response the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is
-freed whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log,
-`spisor.session` and `spisor.http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
-waits until every call already running has left before it frees anything; a call started after the release began
-answers REFUSED. Every answer and refusal such an operation fills with storage holds a reference on the scope, and its
-release drops it, so the scope and the definitions its answers are released through live until the last answer is
+held, and `read` answers NONE at the body's end. A plugin that hands an answer on whole reads `all_headers`, every
+header the response sent with the repeats of a name in order, sets `redirects_answered` to be given a redirect itself
+instead of what it leads to, and, for an answer that may be silent for long, names an idle limit alone, such as an hour;
+which headers belong to one connection and are left out is said beside `all_headers`. A request names a cancel
+`open_cancel` made, and `cancel` on it stops that request from any thread at any point: an `open` waiting for its head,
+a `read` waiting on the body and every later one answer REFUSED saying it was cancelled, and a later `open` naming it is
+refused unsent. A cancel serves one request at a time, from its `open` until its response is released. Releasing a
+response still running stops its transfer and waits for its thread. A scope holds at most `RUNTIME_HTTP_OPEN_RESPONSES`
+(256) open responses, and a chunk left untaken holds its transfer no longer than the request's deadline or idle limit,
+after which the transfer is cut off, so a plugin cannot keep threads and connections past its own limits. The scope's
+release ends every transfer still running; a response the plugin still holds keeps a reference to the scope, answers
+every read REFUSED, and is freed whole at its own release. Every operation of every service a scope answers, config,
+secrets, paths, log, `spisor.session` and `spisor.http` alike, counts itself into the scope and out again, and the
+scope's release, once it has ended every transfer, waits until every call already running has left before it frees
+anything; a call started after the release began answers REFUSED. Every answer and refusal such an operation fills with
+storage holds a reference on the scope, and its release drops it, so the scope and the definitions its answers are
+released through live until the last answer is
 released; the scope's release waits for running calls, never for answers. A refusal names a url's origin alone:
 runtime words every transfer refusal itself from intisy/download's outcome, since download's own text names the url's
 path too. `scope_http_test` holds it against loopback servers over the download library's plain-http test hook, never
