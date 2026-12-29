@@ -42,7 +42,7 @@ typedef enum crossing_case {
 #define ONE_LAYER_PARTS (2 * ALLOCATION_FAILURE_MODES)
 
 #define PROXY_STANDARD                                                                                           \
-    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"ANTHROPIC_BASE_URL\", "        \
+    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"CALENDULA_BASE_URL\", "        \
     "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
