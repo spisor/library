@@ -88,7 +88,6 @@ static int is_usable_request(const runtime_hosts_start_request *start, cJSON **r
 }
 
 static cJSON *identity_of(const cJSON *registration) {
-    const cJSON *application = cJSON_GetObjectItemCaseSensitive(registration, "application");
     cJSON *identity = cJSON_CreateObject();
     int built = identity != NULL &&
                 cJSON_AddStringToObject(identity, "version", runtime_json_text(registration, "version")) != NULL &&
@@ -96,8 +95,6 @@ static cJSON *identity_of(const cJSON *registration) {
                 cJSON_AddBoolToObject(identity, "requiresCommand",
                                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(registration,
                                                                                     "requiresCommand"))) != NULL &&
-                (!cJSON_IsObject(application) ||
-                 runtime_add_owned(identity, "application", cJSON_Duplicate(application, 1))) &&
                 runtime_registry_copy_host_facts(identity, registration);
     if (!built) {
         cJSON_Delete(identity);
