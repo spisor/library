@@ -7,7 +7,7 @@ access. It also holds the C conventions the other C repositories build on.
   [weivel/core](https://github.com/weivel/core) is its core.
 - **spisor** is the platform this repository implements.
 - **forebay**, an AI proxy, is what runs on it first;
-  [claude-code-loader](https://github.com/forebay/claude-code-loader) is a good place to see it used.
+  [its repositories](https://github.com/forebay) are a good place to see it used.
 
 ## State
 
@@ -384,8 +384,8 @@ in the loader's row instead and looked at again with the next install. A file th
 alone: what a plugin records there under the loader's id is taken back as well. Outside that folder nothing is, and neither is a member of a settings file, since the
 loader's plugins record changes under the same id (`runtime/src/entry_leftovers.h`).
 
-A front door that runs inside its application, as OpenCode's does (`application.entry.runsInProcess` in the loader
-standard), is a process no session may start, replace or end. An *anchor* stands for it: the first layer of the session,
+A front door that runs inside its application (`application.entry.runsInProcess` in the loader
+standard) is a process no session may start, replace or end. An *anchor* stands for it: the first layer of the session,
 under the loader's identity, which applies the updates, names the endpoints and is replaced as any front door is, but
 runs no plugin and connects to no layer. The host program of a layer beside the front door runs it, a native one if
 there is any, since that is installed and can run where the front door's own may need a runtime only the application
@@ -429,7 +429,7 @@ waited for at once, and one that waits for another is late with it, but is not h
 it can do without that one it is started again without it after 20 seconds. A
 provider that needs 12 seconds is there after about 15, as the front door in use leaves within 5 once it is replaced.
 The window says so too when it only waits for a pause: a connection stays open for some seconds after an answer (6 between
-Claude Code and Node's server), so a turn that asks more often than that lets nothing in.
+one application and Node's server), so a turn that asks more often than that lets nothing in.
 That a layer is there is only said once the front door that serves reached it. When the front door could not be started
 again for it, the old one goes on, the window says when that is tried again, and after four failures that the layer
 stays out until every window is closed. The same goes for one that a front door did not reach and goes on without.
@@ -495,7 +495,7 @@ Launch
 starts the application with the front door's environment, but for the placeholder when the
 application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
 holds text, the placeholder's variable holds another token, or its state file records an account or a key). An account
-whose tokens the application emptied in its `tokenFile`, as Claude Code does when a renewal is refused, is no login, so
+whose tokens the application emptied in its `tokenFile`, as one may when a renewal is refused, is no login, so
 the next target answers; a file that is missing or unclear, and a system named in its `notOn`, leave it one. Launch
 decides this in its own environment, since one run serves every launch holding it. When the proxy declares `modelVariables`
 (`tierModel` and `tierModelName`, in which `{{TIER}}` stands for a tier in upper case, and `model`), launch also reads
@@ -507,7 +507,7 @@ the `shape` the setting holding it declares, `model_map_shape_test` holding both
 each a list of `{provider, model, name?}`, or `{ownLogin: true}` for the application's own service on the login the
 application sends, served first entry first. A slot that holds the own login at any place is handed no model, nor is what
 answers it asked for: that login answers only the names the application itself asks for. An application without a login is
-told so at the start. Each other tier is handed its own name, `opus` as `opus`, and to show the first entry's stored
+told so at the start. Each other tier is handed its own name, `prime` as `prime`, and to show the first entry's stored
 `name`, else the model id, since the catalog's name needs the plugin; `default` is handed `default` under `model`. The
 front door answers such a name with what the map holds at that request, so an open window follows a map changed since,
 which it could not by a model's id; what it shows, and its limits, stay those of its start. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value
@@ -531,7 +531,7 @@ user's environment holds no variable of that name, an empty one included, so the
   a model whose id begins with `ownModels`, is left to the application. A tier is handed at the start alone, so what a
   provider lists later than its layer is ready counts from the next start.
 - **A provider that may still join** (`host/src/session_awaited.h`), as its layer is late or started again. With nothing
-  mapped each tier is handed under its own name, `haiku` as `haiku`: the front door decides who answers that at every
+  mapped each tier is handed under its own name, `little` as `little`: the front door decides who answers that at every
   request, and the application, knowing no such model, keeps to the session's window, while a name of its own would have it
   count on its own model's. What such a provider offered at earlier starts counts for the window, else `assumed`, which is
   learned as the application ends. While no provider is there at all the front door is not asked, since it passes a
@@ -819,7 +819,7 @@ reaches (the key itself, one it lies inside, or one inside it) in the layer's tr
 always stored, and any other value must have its type's JSON shape (text for `text`, `secret` and `path`, a number, a
 boolean for `toggle`, one of `choices`, a list of `choices` without repeats, a list of texts, a record of texts, and any
 value for `structured`) and its `shape`. A refusal names the key written, the setting, its type, the place inside the
-value, such as `opus[0].model`, what was expected there and what was found, and nothing is written. A secret still goes
+value, such as `prime[0].model`, what was expected there and what was found, and nothing is written. A secret still goes
 to the secrets store and must be text. A file edited by hand is not checked, so every reader still checks what it
 reads. `config`'s declarations carry `choices` and `shape` beside the type and layer, and a declaration whose type,
 choices or shape a manifest's check would refuse is refused as malformed.
