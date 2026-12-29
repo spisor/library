@@ -235,7 +235,7 @@ target_include_directories(runtime_processes PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_processes PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_processes)
 
-set(runtime_layers_sources src/launch_note.c src/launch_place.c src/launch_session.c src/loader_layers.c src/loader_versions.c
+set(runtime_layers_sources src/launch_note.c src/launch_place.c src/launch_session.c src/starting_layers.c src/start_versions.c
     src/layers_look.c src/layers_session.c src/open_requests.c src/said_queue.c src/session_caller.c src/session_ending.c src/session_forming.c src/session_hanging.c
     src/session_joining.c src/session_look.c src/session_repair.c)
 if(WIN32)
