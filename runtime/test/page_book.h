@@ -139,6 +139,7 @@ static inline void book_take_keys(page_book *book, const terminal_row *row) {
     CHECK(row->id == NULL || (row->key_count > 0 && strcmp(row->keys[0].key, "enter") == 0));
 }
 
+/** @implNote The terminal tells what a row is about only where the cursor is, which is never on a row that only tells. */
 static inline spisor_status book_row(void *context, const terminal_row *row) {
     page_book *book = context;
     const char *texts[8] = {row->label};
@@ -152,7 +153,7 @@ static inline spisor_status book_row(void *context, const terminal_row *row) {
     for (size_t index = 0; index < row->cell_count; index++) {
         texts[count++] = row->cells[index].text;
     }
-    texts[count++] = row->about;
+    texts[count++] = row->id == NULL ? NULL : row->about;
     book_line(book, row->id == NULL ? "told" : "row", texts, count);
     return SPISOR_OK;
 }
