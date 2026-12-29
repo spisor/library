@@ -1,6 +1,7 @@
 #include "old_starter.h"
 
 #include "active_set.h"
+#include "failure_parts.h"
 #include "file_age.h"
 #include "recorded_hints.h"
 
@@ -353,23 +354,28 @@ static void a_sweep_keeps_the_last_starter(void) {
 }
 #endif
 
-int main(void) {
+int main(int count, char **arguments) {
+    failure_part part = failure_part_named(&count, arguments, 2);
     user_path_guard guard;
     guard_user_path(&guard);
-    starts_a_program_the_old_starter_cannot_after_an_install();
-    starts_it_after_an_update_too();
-    starts_it_after_an_install_over_the_set_of_the_release_before();
-    leaves_a_starter_that_is_the_same_already_unwritten();
-    replaces_a_starter_that_runs_and_sweeps_it_once_it_ended();
-    leaves_the_starter_when_an_open_window_refuses_the_install();
-    leaves_the_starter_when_an_item_is_missing();
-    starts_the_set_before_when_stopped_between_the_starter_and_the_switch();
-    switches_nothing_when_the_starter_cannot_be_written();
+    if (runs_in_part(part, 1)) {
+        starts_a_program_the_old_starter_cannot_after_an_install();
+        starts_it_after_an_update_too();
+        starts_it_after_an_install_over_the_set_of_the_release_before();
+        leaves_a_starter_that_is_the_same_already_unwritten();
+    }
+    if (runs_in_part(part, 2)) {
+        replaces_a_starter_that_runs_and_sweeps_it_once_it_ended();
+        leaves_the_starter_when_an_open_window_refuses_the_install();
+        leaves_the_starter_when_an_item_is_missing();
+        starts_the_set_before_when_stopped_between_the_starter_and_the_switch();
+        switches_nothing_when_the_starter_cannot_be_written();
 #if defined(_WIN32)
-    puts_the_starter_back_when_a_command_runs_by_its_own_path();
-    puts_the_starter_back_also_when_the_next_install_is_refused();
-    a_sweep_keeps_the_last_starter();
+        puts_the_starter_back_when_a_command_runs_by_its_own_path();
+        puts_the_starter_back_also_when_the_next_install_is_refused();
+        a_sweep_keeps_the_last_starter();
 #endif
+    }
     expect_user_path_unchanged(&guard);
     return check_summary("starter_replaced_test");
 }

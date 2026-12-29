@@ -122,11 +122,12 @@ endif()
 set_property(GLOBAL PROPERTY SPISOR_HOST_PROOF_DEFINITIONS "${host_proof_definitions}")
 set_property(GLOBAL PROPERTY SPISOR_HOST_PROOF_RUNTIME_OBJECTS "${host_test_runtime_objects}")
 
-# spisor_add_host_proof(NAME <target> [TEST_NAME <test>] SOURCES <file>... [ARGUMENTS <word>...]) builds a proof that
-# runs worlds through the kit's host, with the fixtures under host/test and runtime/test, the loopback server and proxies
-# among them, and registers it as TEST_NAME, else NAME, started with ARGUMENTS.
+# spisor_add_host_proof(NAME <target> [TEST_NAME <test>] SOURCES <file>... [ARGUMENTS <word>...]
+# [IN_PARTS <count>]) builds a proof that runs worlds through the kit's host, with the fixtures under host/test and
+# runtime/test, the loopback server and proxies among them, and registers it as TEST_NAME, else NAME, started with
+# ARGUMENTS, in as many parts as IN_PARTS says (cmake/failure_parts.cmake).
 function(spisor_add_host_proof)
-    cmake_parse_arguments(PARSE_ARGV 0 PROOF "" "NAME;TEST_NAME" "SOURCES;ARGUMENTS")
+    cmake_parse_arguments(PARSE_ARGV 0 PROOF "" "NAME;TEST_NAME;IN_PARTS" "SOURCES;ARGUMENTS")
     if(NOT PROOF_NAME OR NOT PROOF_SOURCES)
         message(FATAL_ERROR "spisor_add_host_proof needs NAME and SOURCES")
     endif()
@@ -153,6 +154,10 @@ function(spisor_add_host_proof)
     if(TARGET old_starter)
         add_dependencies(${PROOF_NAME} old_starter)
     endif()
-    add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME} ${PROOF_ARGUMENTS})
-    set_tests_properties(${PROOF_TEST_NAME} PROPERTIES SKIP_RETURN_CODE 77)
+    if(PROOF_IN_PARTS)
+        spisor_add_failure_parts(${PROOF_TEST_NAME} ${PROOF_NAME} "${PROOF_IN_PARTS}" ${PROOF_ARGUMENTS})
+    else()
+        add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME} ${PROOF_ARGUMENTS})
+        set_tests_properties(${PROOF_TEST_NAME} PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
 endfunction()

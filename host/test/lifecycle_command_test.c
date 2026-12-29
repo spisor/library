@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "failure_parts.h"
 #include "recorded_hints.h"
 #include "tree_snapshot.h"
 #include "text_copy.h"
@@ -518,26 +519,35 @@ static void an_install_from_a_folder_that_is_gone_writes_nothing(void) {
     finish_world(&world);
 }
 
-int main(void) {
+int main(int count, char **arguments) {
+    failure_part part = failure_part_named(&count, arguments, 4);
     user_path_guard guard;
     guard_user_path(&guard);
-    a_misspelt_command_prints_neither_itself_nor_the_secret_after_it();
-    reports_every_registered_host_and_what_the_cache_holds();
-    a_person_gets_tables_of_the_status_and_json_when_asked_for();
-    a_damaged_item_is_marked_and_refused_in_both_forms();
-    checks_every_host_for_updates_and_updates_an_application_through_its_recorded_method();
-    an_update_leaves_neither_the_command_nor_the_hook_the_loader_no_longer_has();
-    removes_a_host_its_registration_and_its_references_and_sweeps_what_nothing_needs();
-    reports_a_marker_that_records_no_sizes_and_update_repairs_it();
-    mends_a_registration_whose_home_is_none();
-    an_update_needs_no_folder_a_release_was_installed_from();
-    an_update_does_not_go_back_to_an_older_release_whose_folder_still_stands();
-    an_update_does_not_go_back_when_the_newest_index_is_cut();
-    an_update_does_not_go_back_when_the_newest_index_cannot_be_read();
-    an_update_switches_nothing_while_a_recorded_source_yields_nothing();
-    an_update_names_the_way_out_when_the_only_recorded_source_yields_nothing();
-    an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder();
-    an_install_from_a_folder_that_is_gone_writes_nothing();
+    if (runs_in_part(part, 1)) {
+        a_misspelt_command_prints_neither_itself_nor_the_secret_after_it();
+        reports_every_registered_host_and_what_the_cache_holds();
+        a_person_gets_tables_of_the_status_and_json_when_asked_for();
+        a_damaged_item_is_marked_and_refused_in_both_forms();
+    }
+    if (runs_in_part(part, 2)) {
+        checks_every_host_for_updates_and_updates_an_application_through_its_recorded_method();
+        an_update_leaves_neither_the_command_nor_the_hook_the_loader_no_longer_has();
+        removes_a_host_its_registration_and_its_references_and_sweeps_what_nothing_needs();
+        reports_a_marker_that_records_no_sizes_and_update_repairs_it();
+        mends_a_registration_whose_home_is_none();
+    }
+    if (runs_in_part(part, 3)) {
+        an_update_needs_no_folder_a_release_was_installed_from();
+        an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder();
+        an_install_from_a_folder_that_is_gone_writes_nothing();
+        an_update_switches_nothing_while_a_recorded_source_yields_nothing();
+        an_update_names_the_way_out_when_the_only_recorded_source_yields_nothing();
+    }
+    if (runs_in_part(part, 4)) {
+        an_update_does_not_go_back_to_an_older_release_whose_folder_still_stands();
+        an_update_does_not_go_back_when_the_newest_index_is_cut();
+        an_update_does_not_go_back_when_the_newest_index_cannot_be_read();
+    }
     expect_user_path_unchanged(&guard);
     return check_summary("lifecycle_command_test");
 }
