@@ -297,7 +297,11 @@ static void expect_published(started_run run, const char *expected, const char *
     finish_base();
 }
 
-#define PUBLISHED_DEFAULT "{\"address\": \"http://127.0.0.1:43123\", \"authorization\": \"Bearer sk-ant-loader-proxy\"}"
+/** What a front door on the user's port publishes, its authorization held by setting. */
+#define PUBLISHED(authorization, setting)                                                                    \
+    "{\"address\": \"http://127.0.0.1:43123\", \"authorization\": \"" authorization                           \
+    "\", \"authorizationSetting\": \"" setting "\"}"
+#define PUBLISHED_DEFAULT PUBLISHED("Bearer sk-ant-loader-proxy", "proxy.placeholderAuthorization")
 
 /**
  * The front door listens on the port its manifest declares by the setting `proxy.port`, which the user set to 43123
@@ -314,7 +318,7 @@ static void a_front_door_serve_run_publishes_its_address_and_its_authorization(v
                                         "{\"token\": \"Bearer sk-ant-loader-proxy\"}}, "
                                         "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\"}, "
                                         "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"),
-                     PUBLISHED_DEFAULT, "a front door listening on a declared number");
+                     PUBLISHED("Bearer sk-ant-loader-proxy", "token"), "a front door listening on a declared number");
     expect_published(serving_front_door("naming-no-authorization",
                                         "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", "
                                         "\"entry\": \"index.js\", "
@@ -540,11 +544,11 @@ static void a_front_door_authorization_the_user_changes_is_the_one_published(voi
     expect_published(serving_front_door_set("authorization-changed", LISTENING_MANIFEST,
                                             "{\"proxy\": {\"port\": 43123, "
                                             "\"placeholderAuthorization\": \"Bearer sk-ant-changed\"}}"),
-                     "{\"address\": \"http://127.0.0.1:43123\", \"authorization\": \"Bearer sk-ant-changed\"}",
+                     PUBLISHED("Bearer sk-ant-changed", "proxy.placeholderAuthorization"),
                      "an authorization the user changed");
     expect_published(serving_front_door_set("authorization-of-one-word", LISTENING_MANIFEST,
                                             "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"bare\"}}"),
-                     "{\"address\": \"http://127.0.0.1:43123\", \"authorization\": \"bare\"}",
+                     PUBLISHED("bare", "proxy.placeholderAuthorization"),
                      "an authorization of one word");
 }
 

@@ -267,10 +267,18 @@ static void a_front_door_that_accepts_no_token_the_application_can_write_is_refu
         CHECK(variables_of(FRONT_DOORS[index], PROXY("Acme "), &refusal) == NULL);
         const char *message = value_of(refusal, "message");
         CHECK(message != NULL && strstr(message, "quill accepts no authorization that begins with \"Acme \"") != NULL);
-        check_text(value_of(refusal, "fix"), "set the authorization quill accepts to \"Acme \" followed by a token",
+        check_text(value_of(refusal, "fix"), "set the authorization that quill accepts to \"Acme \" followed by a token",
                    FRONT_DOORS[index]);
         cJSON_Delete(refusal);
     }
+}
+
+static void a_refused_authorization_names_the_setting_that_holds_it(void) {
+    cJSON *refusal = NULL;
+    CHECK(variables_of("{\"address\": \"http://quill\", \"authorization\": \"one\", \"authorizationSetting\": \"door.token\"}",
+                       PROXY("Acme "), &refusal) == NULL);
+    check_text(value_of(refusal, "fix"), "set door.token of quill to \"Acme \" followed by a token", "the setting to change");
+    cJSON_Delete(refusal);
 }
 
 int main(void) {
@@ -279,6 +287,7 @@ int main(void) {
     write_standard(0);
     a_front_door_is_handed_under_the_names_the_application_reads();
     a_front_door_that_accepts_no_token_the_application_can_write_is_refused();
+    a_refused_authorization_names_the_setting_that_holds_it();
     a_login_variable_keeps_the_placeholder_out();
     a_token_of_its_own_in_the_placeholder_variable_is_kept();
     an_account_the_state_file_records_keeps_the_placeholder_out();

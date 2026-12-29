@@ -225,7 +225,8 @@ static int add_authorization(cJSON *front_door, const runtime_host_run *run, con
     spisor_status status = setting_of(path, key, &value, &refused);
     const char *authorization = status == SPISOR_OK ? cJSON_GetStringValue(value) : NULL;
     int is_usable = authorization != NULL && runtime_is_sendable_text(authorization);
-    int added = is_usable && cJSON_AddStringToObject(front_door, "authorization", authorization) != NULL;
+    int added = is_usable && cJSON_AddStringToObject(front_door, "authorization", authorization) != NULL &&
+                cJSON_AddStringToObject(front_door, "authorizationSetting", key) != NULL;
     if (!is_usable && status != SPISOR_OUT_OF_MEMORY) {
         *refusal = unusable_authorization_refusal(run, plugin, key, value, status == SPISOR_OK ? NULL : refused.detail);
     }
