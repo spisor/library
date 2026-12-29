@@ -441,7 +441,7 @@ static void two_languages_on_one_runtime_each_run_from_its_own_hosts_hint(void) 
                              "\"entry\": \"index.js\"}");
     hint_language_host("fixture-one", "first-library");
     hint_language_host("fixture-two", "second-library");
-    write_in(cache, "bundles/" LOADER "/1.0.0/host.json", "{\"plugins\": [\"a\"]}");
+    register_facts_in(state, LOADER, "{\"frontDoor\": \"a\"}");
     settings = settings_with("{\"plugins\": {\"a\": {\"enabled\": true}, \"first\": {\"enabled\": true}, "
                              "\"second\": {\"enabled\": true}}}");
     text = cJSON_PrintUnformatted(settings);
