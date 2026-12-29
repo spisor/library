@@ -29,6 +29,9 @@ int program_start_saying(program_said *said, int keeps_all);
  */
 void program_say_entry(program_said *said, const char *text, const char *fix);
 
+/** Writes text with fix, NULL for none, and neither keeps nor counts it. */
+void program_say_passing_entry(program_said *said, const char *text, const char *fix);
+
 /** Writes the kept entries again, after how many are kept no more. */
 void program_say_entries_again(program_said *said);
 

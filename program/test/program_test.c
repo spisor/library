@@ -207,6 +207,8 @@ static void an_install_has_it_register_itself_and_its_command_starts_it(void) {
     CHECK(run_starter(&world, &run, arguments) == OPENED);
     const char *said = strstr(run.err, "Quill is open");
     CHECK(said != NULL && strstr(said + 1, "Quill is open") != NULL);
+    const char *passed = strstr(run.err, "Quill 1.0.0");
+    CHECK(passed != NULL && strstr(passed + 1, "Quill 1.0.0") == NULL);
     program_free(&run);
     CHECK(count_live_runs(&world) == 0);
     finish_world(&world);

@@ -71,6 +71,18 @@ void program_say_entry(program_said *said, const char *text, const char *fix) {
     spisor_memory_release(line);
 }
 
+void program_say_passing_entry(program_said *said, const char *text, const char *fix) {
+    char *line = cli_printable(text);
+    char *way_out = line == NULL || fix == NULL ? NULL : cli_printable(fix);
+    if (line != NULL) {
+        spisor_mutex_lock(&said->mutex);
+        write_entry(line, "", way_out);
+        spisor_mutex_unlock(&said->mutex);
+    }
+    spisor_memory_release(way_out);
+    spisor_memory_release(line);
+}
+
 typedef char counted_text[48];
 
 /** How often entry was said, as it stands beside its text; empty for once. */
