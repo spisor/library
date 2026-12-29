@@ -49,7 +49,7 @@ int runtime_http_transfer_route_through(runtime_http_transfer *transfer, const c
 
 /**
  * Whether a transfer that ended before its head failed on the network or at its proxy, rather than being cancelled,
- * ended by its scope, stopped at a redirect, or running out of memory.
+ * ended by its scope, stopped at a redirect, refused for the size of its head, or running out of memory or of files.
  */
 int runtime_http_transfer_failed(runtime_http_transfer *transfer);
 

@@ -91,9 +91,9 @@ static void drop_body(runtime_http_body *body) {
 
 static spisor_status refuse_full(spisor_refusal *refusal) {
     char detail[160];
-    snprintf(detail, sizeof detail, "the plugin already holds %d open responses, the most one scope holds",
+    snprintf(detail, sizeof detail, "the plugin already holds %d open bodies, the most one scope holds",
              RUNTIME_HTTP_OPEN_RESPONSES);
-    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "release a response it no longer reads, then open again");
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "release a body it no longer reads, then open again");
 }
 
 static spisor_status refuse_released_scope(spisor_refusal *refusal) {

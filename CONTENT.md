@@ -739,7 +739,9 @@ never waits, so it may be called on a host program's event loop: it asks a trans
 transfer ends by itself and frees what is left. A thread that is over is joined by the next one to be over or by the
 scope's release, so none outlives its scope and the library can be unloaded after it. A scope holds at most
 `RUNTIME_HTTP_OPEN_RESPONSES` (256) bodies; one released counts until its transfer is over, and an `open` that finds
-every place taken waits for those and is refused only when none is ending. A chunk left untaken holds its transfer no
+every place taken waits for those and is refused only when none is ending. A process that may open no more files, which
+macOS sets at 256 unless told otherwise, is told so with its limit, and an answer whose headers pass 64 KiB is refused
+naming that. A chunk left untaken holds its transfer no
 longer than the request's deadline or idle limit, after which the transfer is cut off, so a plugin cannot keep threads
 and connections past its own limits. The scope's release ends every transfer still running and waits until the last is
 over; a body the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is freed whole at
