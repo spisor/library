@@ -286,19 +286,23 @@ void runtime_hold_for_launched(runtime_layers_session *session, double process) 
     runtime_watch_layers(session);
 }
 
-void runtime_close_layers(runtime_layers_session *session) {
-    if (session->is_open) {
+int runtime_close_layers(runtime_layers_session *session) {
+    int is_whole = !session->is_open || runtime_give_session_back(&session->launch);
+    if (is_whole && session->is_open) {
         session->is_open = 0;
-        runtime_close_session(&session->launch);
+        runtime_end_session(&session->launch);
     }
     runtime_drain_said(&session->said);
+    return is_whole;
 }
 
 void runtime_free_layers_session(runtime_layers_session *session) {
     if (session == NULL) {
         return;
     }
-    runtime_close_layers(session);
+    if (session->is_open) {
+        runtime_close_session(&session->launch);
+    }
     runtime_close_said(&session->said);
     cJSON_Delete(session->seen);
     cJSON_Delete(session->starts);

@@ -232,7 +232,9 @@ typedef struct runtime_layers_definition {
                           spisor_refusal *refusal);
     /**
      * Ends the watch, waiting for a repair under way, gives every hold of the session back and waits for each layer
-     * nobody else holds to leave, until `asks_to_stop` ends that wait. Nothing for a session closed already.
+     * nobody else holds to leave, until `asks_to_stop` ends that wait. A hold that is refused is said, and lasts as long as
+     * the process it is for. OUT_OF_MEMORY when memory ran out for one: the session is then still open, though watched no
+     * more, and is to be closed again. Nothing for a session closed already.
      *
      * @blocking
      */
