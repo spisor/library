@@ -1,12 +1,21 @@
-#include "process_alive.h"
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#elif !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "program/layers.h"
 
 #include "allocation_failure.h"
 #include "check.h"
+#include "process_alive.h"
 #include "program/environment.h"
 #include "runtime/places.h"
 #include "spisor/definition.h"
 #include "spisor/json_allocation.h"
+#if !defined(_WIN32)
+#include "unreaped_child.h"
+#endif
 
 /**
  * @file
@@ -247,6 +256,17 @@ static void a_session_is_closed_again_where_memory_ran_out(spisor_status first, 
     spisor_program_layers_close(NULL);
 }
 
+/** Has layers held for a child of this process that has ended and that nobody waited for yet, as an application is one. */
+static void hold_for_unreaped(spisor_program_layers *layers) {
+#if defined(_WIN32)
+    (void)layers;
+#else
+    pid_t child = end_unreaped_child();
+    spisor_program_layers_hold_for(layers, child);
+    reap_child(child);
+#endif
+}
+
 /** An application may end before it was held for, as one that only tells its version does, and then nobody is told a thing. */
 static void a_hold_that_is_refused_is_said_and_a_look_is_not(void) {
     now = (scene){.has_service = 1, .holds = SPISOR_REFUSED, .looks = SPISOR_REFUSED};
@@ -257,6 +277,7 @@ static void a_hold_that_is_refused_is_said_and_a_look_is_not(void) {
     CHECK(!spisor_program_layers_look(layers, &looked) && looked.plugin_count == 0 && now.said == 0);
     spisor_program_layers_release_look(layers, &looked);
     spisor_program_layers_hold_for(layers, ENDED_APPLICATION);
+    hold_for_unreaped(layers);
     CHECK(now.said == 0);
     spisor_program_layers_hold_for(layers, (int64_t)runtime_own_process_id());
     CHECK(now.said == 1);

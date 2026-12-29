@@ -22,6 +22,8 @@
 
 #if !defined(_WIN32)
 #include <signal.h>
+
+#include "unreaped_child.h"
 #endif
 
 #define STAND "stand"
@@ -240,6 +242,17 @@ static int64_t ended_process(void) {
     return process;
 }
 
+/** An application is a child of this process, so it may have ended with nobody having waited for it yet. */
+static void expect_unreaped_refused(runtime_layers_session *session) {
+#if defined(_WIN32)
+    (void)session;
+#else
+    pid_t child = end_unreaped_child();
+    expect_hold_refused(session, child, "does not run any more");
+    reap_child(child);
+#endif
+}
+
 /** Else the session's own hold goes with the next one, or a process that got an ended one's id keeps the layers. */
 static void a_session_is_held_for_one_running_process_at_a_time_beside_this_one(void) {
     host_world world;
@@ -251,6 +264,7 @@ static void a_session_is_held_for_one_running_process_at_a_time_beside_this_one(
     child_process second = start_standing();
     expect_hold_refused(session, (int64_t)own, "is this program");
     expect_hold_refused(session, ended_process(), "does not run any more");
+    expect_unreaped_refused(session);
     CHECK(service()->hold_for(service()->context, session, (int64_t)first.pid, NULL) == SPISOR_OK);
     CHECK(is_held(&world, (double)first.pid) && is_held(&world, own));
     CHECK(service()->hold_for(service()->context, session, (int64_t)second.pid, NULL) == SPISOR_OK);
