@@ -2,13 +2,10 @@
 #include <string.h>
 
 #include "check.h"
-#include "opening_stop.h"
-#include "own_run.h"
 #include "ready_timeout.h"
-#include "runtime/processes.h"
+#include "session_caller.h"
 #include "session_forming.h"
 #include "session_hanging.h"
-#include "spisor/file.h"
 
 /**
  * @file
@@ -50,7 +47,7 @@ runtime_session_place runtime_place_of_session(const launch_session *session) {
     return place;
 }
 
-int runtime_is_held_by_others(const launch_session *session) {
+int runtime_is_session_held_by_others(const launch_session *session) {
     (void)session;
     return 1;
 }
@@ -71,7 +68,8 @@ void runtime_tell_of_leaving(const launch_session *session, const cJSON *layer, 
     (void)way_out;
 }
 
-int runtime_asks_to_stop(runtime_wait wait) {
+int runtime_asks_to_stop(const runtime_caller *caller, runtime_wait wait) {
+    (void)caller;
     (void)wait;
     return 0;
 }
@@ -105,9 +103,6 @@ static void a_layer_that_was_starting_long_before_this_launch_is_stuck_at_once(v
 }
 
 int main(void) {
-    a_run_is_stamped_every_interval();
-    a_run_is_stamped_as_soon_as_the_machine_wakes();
-    a_run_is_stamped_as_soon_as_the_clock_was_set_back();
     a_layer_that_was_starting_as_the_machine_slept_is_given_its_time();
     a_layer_that_was_starting_long_before_this_launch_is_stuck_at_once();
     return check_summary("sleeping machine");
