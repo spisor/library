@@ -55,8 +55,8 @@ typedef struct runtime_layers_caller {
      */
     spisor_status (*say)(void *context, const char *line, const char *fix, uint32_t is_passing);
     /**
-     * Whether such a wait is to end now, asked at least every 100 ms while one goes on. It only reads and returns at
-     * once.
+     * Whether such a wait is to end now, asked at least every 100 ms while one goes on, but for the at most 2 seconds a
+     * layer that was killed takes to be gone. It only reads and returns at once.
      *
      * @param wait a `runtime_layers_wait`.
      * @return REFUSED to end the wait; OK, and anything else, goes on waiting.
