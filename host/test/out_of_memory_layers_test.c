@@ -143,7 +143,7 @@ static void hold_exporter(void) {
     char *problem = NULL;
     char *path = runtime_holders_path(state, EXPORTER, ".json", &problem);
     double self = (double)current_process_id();
-    runtime_holders_record record = {NAN, NAN, NAN, &self, 1, NAN, NULL};
+    runtime_holders_record record = {NAN, NAN, NAN, &self, 1, NAN, NULL, NAN};
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
     spisor_memory_release(path);
 }
