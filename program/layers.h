@@ -52,7 +52,10 @@ spisor_program_layers_outcome spisor_program_layers_open(spisor_program *program
  */
 const runtime_layers_front_door *spisor_program_layers_door(const spisor_program_layers *layers);
 
-/** Has the layers last as long as the process pid too, however this program ends. A refusal goes to `say`, on this thread. */
+/**
+ * Has the layers last as long as the process pid too, however this program ends. A refusal goes to `say`, on this thread, but
+ * for a process that has ended by now, which needs none of them.
+ */
 void spisor_program_layers_hold_for(spisor_program_layers *layers, int64_t pid);
 
 /**

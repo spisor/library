@@ -1,3 +1,4 @@
+#include "process_alive.h"
 #include "program/layers.h"
 
 #include "allocation_failure.h"
@@ -13,7 +14,8 @@
  * open a session with the real one.
  */
 
-#define APPLICATION 4711
+/** An id no system gives. */
+#define ENDED_APPLICATION 2147483644
 
 /** What the service answers, and what it was asked. */
 typedef struct scene {
@@ -75,7 +77,7 @@ static spisor_status open_session(void *context, const runtime_layers_open_argum
 
 static spisor_status hold_for(void *context, runtime_layers_session *session, int64_t process, spisor_refusal *refusal) {
     (void)context;
-    CHECK(session == (runtime_layers_session *)&now && process == APPLICATION);
+    CHECK(session == (runtime_layers_session *)&now && process > 0);
     return refuse_as(now.holds, refusal);
 }
 
@@ -245,6 +247,7 @@ static void a_session_is_closed_again_where_memory_ran_out(spisor_status first, 
     spisor_program_layers_close(NULL);
 }
 
+/** An application may end before it was held for, as one that only tells its version does, and then nobody is told a thing. */
 static void a_hold_that_is_refused_is_said_and_a_look_is_not(void) {
     now = (scene){.has_service = 1, .holds = SPISOR_REFUSED, .looks = SPISOR_REFUSED};
     spisor_program_layers *layers = NULL;
@@ -253,10 +256,12 @@ static void a_hold_that_is_refused_is_said_and_a_look_is_not(void) {
     CHECK(open_now(0, &layers, &refusal) == SPISOR_PROGRAM_LAYERS_FORMED);
     CHECK(!spisor_program_layers_look(layers, &looked) && looked.plugin_count == 0 && now.said == 0);
     spisor_program_layers_release_look(layers, &looked);
-    spisor_program_layers_hold_for(layers, APPLICATION);
+    spisor_program_layers_hold_for(layers, ENDED_APPLICATION);
+    CHECK(now.said == 0);
+    spisor_program_layers_hold_for(layers, (int64_t)runtime_own_process_id());
     CHECK(now.said == 1);
     now.holds = now.looks = SPISOR_OK;
-    spisor_program_layers_hold_for(layers, APPLICATION);
+    spisor_program_layers_hold_for(layers, (int64_t)runtime_own_process_id());
     CHECK(now.said == 1 && spisor_program_layers_look(layers, &looked));
     spisor_program_layers_release_look(layers, &looked);
     spisor_program_layers_close(layers);

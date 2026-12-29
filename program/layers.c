@@ -4,6 +4,7 @@
 
 #include "environment_names.h"
 #include "host_path.h"
+#include "process_alive.h"
 #include "program/environment.h"
 #include "program/portable.h"
 #include "program/service_refusal.h"
@@ -99,7 +100,7 @@ void spisor_program_layers_hold_for(spisor_program_layers *layers, int64_t pid) 
     const runtime_layers_definition *service = layers->service;
     spisor_refusal why = SPISOR_INIT(spisor_refusal);
     spisor_status status = service->hold_for(service->context, layers->opened.session, pid, &why);
-    if (status != SPISOR_OK && why.detail != NULL) {
+    if (status != SPISOR_OK && why.detail != NULL && runtime_process_is_alive((double)pid)) {
         (void)layers->caller.say(layers->caller.context, why.detail, why.fix, 0);
     }
     service->release_refusal(service->context, &why);
