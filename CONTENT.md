@@ -570,7 +570,7 @@ The application's environment carries `SPISOR_LAUNCH`, the launch's note (`runti
 changed, each with what the user had there, and the first 4096 bytes of what it told the user, with how many lines more. A
 launch inside the application gives each variable that still holds the value noted back as the user had it, or drops it
 where they had none; one changed since counts as the user's. The note is readable for everything the application starts, so
-of a variable that may hold a secret it has the name alone: the front door's address with the session's secret in it, the
+of a variable that may hold a secret it has the name alone: the front door's address and the one it replaced, the
 token beside it and those of the application's own login, or what a program names as `secrets` of `layers.0`'s `add_note`.
 Such a one stays inside the application as the launch left it, which a launch in there tells the user of. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
 `{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its

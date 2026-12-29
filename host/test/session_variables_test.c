@@ -419,6 +419,16 @@ static void a_launch_notes_no_token(void) {
     cJSON_Delete(said);
 }
 
+/** An address of the user's own may have a login in it, whatever this front door asks for. */
+static void a_launch_notes_no_login_of_the_address_it_replaced(void) {
+    cJSON *said = cJSON_CreateArray();
+    cJSON *environment = handed_from("{\"ACME_URL\": \"https://me:users-password@gateway.invalid\"}", said);
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISOR_LAUNCH"));
+    CHECK(note != NULL && strstr(note, "ACME_URL") != NULL && strstr(note, "users-password") == NULL);
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
+}
+
 #define AROUND(token)                                                                                                  \
     "{\"ACME_KEY\": \"\", \"ACME_TOKEN\": \"" token "\", \"SPISOR_LAUNCH\": \"{\\\"loader\\\":\\\"other-loader\\\","      \
     "\\\"changed\\\":{\\\"ACME_KEY\\\":{\\\"secret\\\":true},\\\"ACME_TOKEN\\\":{\\\"secret\\\":true}}}\"}"
@@ -439,6 +449,7 @@ static void a_launch_inside_another_says_which_secrets_stay_as_that_one_left_the
 
 int main(void) {
     a_launch_notes_no_token();
+    a_launch_notes_no_login_of_the_address_it_replaced();
     a_launch_inside_another_says_which_secrets_stay_as_that_one_left_them();
     an_application_is_not_started_without_its_front_doors_address();
     the_own_login_is_told_of_no_shorter_reply();
