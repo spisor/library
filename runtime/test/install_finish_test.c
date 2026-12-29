@@ -288,8 +288,7 @@ static void list_spisor_host(install_base *base, const char *version) {
 
 static void list_world(install_base *base, const char *version) {
     list_spisor_host(base, version);
-    list_library(base, "runtime", version);
-    list_library(base, "forebay-library", version);
+    list_own_libraries(base, version);
     list_language_host(base, "fixture-one", "native", version, "{\"entry\": \"program\", \"runtime\": \"native\"}");
     list_plugin(base, DOOR, version, "fixture-one");
     list_plugin(base, NOTES, version, "fixture-one");
