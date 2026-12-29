@@ -139,8 +139,8 @@ jobs:
       commit: adcfce49ecca43a8039a7d87fb26f846e1704752
 
   promote:
-    needs: [test, test_memory, test_memory_more, sanitized, sanitized_memory, sanitized_launches, release, release_intel,
-            release_intel_memory, parity, neutral, numbers]
+    needs: [test, test_memory, test_memory_more, sanitized, sanitized_memory, sanitized_launches, sanitized_threads,
+            release, release_intel, release_intel_memory, parity, neutral, numbers]
     uses: intisy/workflows/.github/workflows/promote.yml@main
     with:
       neutral: true
