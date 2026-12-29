@@ -23,7 +23,11 @@
     "handed to it"
 #define ROUTE_HOP_FIX "request that origin directly, so the route is asked"
 #define HOP_FIX "declare that origin in plugin.json's access, or request it directly"
-#define REFUSED_DETAIL "%s was not reached: the request was refused before an answer arrived"
+#define REFUSED_DETAIL "no answer was taken from %s: it was not reached, or answered what HTTP does not allow"
+#define HEAD_TOO_LARGE_DETAIL "%s answered with more than 64 KiB of headers, the most an answer may have"
+#define HEAD_TOO_LARGE_FIX "ask the server's operator to send fewer or shorter headers"
+#define OPEN_FILES_DETAIL "this process may open no more files, its limit is %llu, so %s was not reached"
+#define OPEN_FILES_FIX "release the bodies no longer read, or raise the limit, as with ulimit -n"
 #define UNRESOLVED_DETAIL "the host of %s did not resolve"
 #define SHORT_DETAIL "the answer from %s ended short of its declared length"
 #define CONNECT_DETAIL "no connection to %s was made in time"
@@ -63,6 +67,8 @@ typedef struct transfer_end {
     download_outcome outcome;
     download_cut cut;
     int host_unresolved;
+    int head_too_large;
+    uint64_t open_file_limit;
 } transfer_end;
 
 /** A redirect the reachable check refused, why, and the origin it led to. */
@@ -473,6 +479,8 @@ static void settle(void *context, const download_answer *answer) {
     transfer->end.outcome = answer->outcome;
     transfer->end.cut = answer->cut;
     transfer->end.host_unresolved = answer->host_unresolved;
+    transfer->end.head_too_large = answer->head_too_large != 0;
+    transfer->end.open_file_limit = answer->open_file_limit;
     runtime_condition_wake_all(&transfer->changed);
     spisor_mutex_unlock(&transfer->lock);
 }
@@ -501,15 +509,38 @@ static void run_transfer(void *argument) {
 }
 
 /** Refuses with `format`, whose one `%s` is the url's origin. */
+static void name_origin(const runtime_http_transfer *transfer, char *origin, size_t size) {
+    if (!download_origin_text(transfer->owned.url, origin, size)) {
+        snprintf(origin, size, "a url whose origin cannot be read");
+    }
+}
+
 static spisor_status refuse_naming_origin(const runtime_http_transfer *transfer, const char *format, const char *fix,
                                           spisor_refusal *refusal) {
     char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
     char detail[REFUSAL_TEXT_SIZE];
-    if (!download_origin_text(transfer->owned.url, origin, sizeof origin)) {
-        snprintf(origin, sizeof origin, "a url whose origin cannot be read");
-    }
+    name_origin(transfer, origin, sizeof origin);
     snprintf(detail, sizeof detail, format, origin);
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, fix);
+}
+
+static spisor_status refuse_for_open_files(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
+    char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
+    char detail[REFUSAL_TEXT_SIZE];
+    name_origin(transfer, origin, sizeof origin);
+    snprintf(detail, sizeof detail, OPEN_FILES_DETAIL, (unsigned long long)transfer->end.open_file_limit, origin);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, OPEN_FILES_FIX);
+}
+
+static spisor_status refuse_refused(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
+    if (transfer->end.open_file_limit != 0) {
+        return refuse_for_open_files(transfer, refusal);
+    }
+    if (transfer->end.head_too_large) {
+        return refuse_naming_origin(transfer, HEAD_TOO_LARGE_DETAIL, HEAD_TOO_LARGE_FIX, refusal);
+    }
+    return refuse_naming_origin(transfer, transfer->end.host_unresolved ? UNRESOLVED_DETAIL : REFUSED_DETAIL,
+                                DOWNLOAD_NETWORK_FIX, refusal);
 }
 
 static spisor_status refuse_hop(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
@@ -543,8 +574,7 @@ static const char *cut_detail(download_cut cut) {
 static spisor_status refuse_outcome(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
     switch (transfer->end.outcome) {
     case DOWNLOAD_REFUSED:
-        return refuse_naming_origin(transfer, transfer->end.host_unresolved ? UNRESOLVED_DETAIL : REFUSED_DETAIL,
-                                    DOWNLOAD_NETWORK_FIX, refusal);
+        return refuse_refused(transfer, refusal);
     case DOWNLOAD_CUT_OFF:
         return refuse_naming_origin(transfer, cut_detail(transfer->end.cut), DOWNLOAD_NETWORK_FIX, refusal);
     case DOWNLOAD_TOO_LARGE:
@@ -598,8 +628,8 @@ static spisor_status serve_with(runtime_http_cancel *cancel, runtime_http_transf
         status = spisor_refuse_as(refusal, SPISOR_REFUSED, CANCELLED_DETAIL, CANCELLED_FIX);
     } else if (cancel->serving != NULL) {
         status = spisor_refuse_as(refusal, SPISOR_MALFORMED,
-                                  "the request names a cancel that serves another request whose response is open",
-                                  "open a cancel for each request, or release the other response first");
+                                  "the request names a cancel that serves another request whose body is not released",
+                                  "open a cancel for each request, or release the other body first");
     } else {
         cancel->serving = transfer;
         transfer->cancel = cancel;
@@ -652,7 +682,8 @@ int runtime_http_transfer_failed(runtime_http_transfer *transfer) {
     int failed;
     spisor_mutex_lock(&transfer->lock);
     failed = transfer->thread_started && transfer->end.ended && !transfer->head_arrived && !transfer->cancelled &&
-             !transfer->hop.refused && !transfer->out_of_memory && transfer->expired == LIMIT_NONE &&
+             !transfer->hop.refused && !transfer->end.head_too_large && transfer->end.open_file_limit == 0 &&
+             !transfer->out_of_memory && transfer->expired == LIMIT_NONE &&
              transfer->end.outcome != DOWNLOAD_OUT_OF_MEMORY && transfer->end.outcome != DOWNLOAD_CANCELLED;
     spisor_mutex_unlock(&transfer->lock);
     return failed;
