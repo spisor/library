@@ -57,9 +57,10 @@ extern "C" {
 
 /**
  * The most responses one plugin's scope holds open at once: each holds a thread and a connection until it is released,
- * so an `open` past them is refused until the plugin releases one.
+ * so an `open` past them is refused until the plugin releases one. A system that lets the process open fewer files, as
+ * macOS does unless told otherwise, refuses sooner.
  */
-#define RUNTIME_HTTP_OPEN_RESPONSES 32
+#define RUNTIME_HTTP_OPEN_RESPONSES 256
 
 /**
  * A cancel for one request, opened by `open_cancel` and freed by `release_cancel` once no response naming it is open.
@@ -72,15 +73,18 @@ typedef struct runtime_http_cancel runtime_http_cancel;
  * One request, each member as intisy/download's download_request reads it: `url` https, or plain http to `localhost`,
  * `127.0.0.1` or `[::1]`, or to a private address the user listed, sent straight there and never through a proxy;
  * `method` NULL for GET, else 1 to 16 capital letters; `body` of `body_length` bytes with its `content_type`;
- * `header_lines`, whole `Name: value` lines sent on every hop, which may carry no Authorization, Proxy-Authorization
- * or Cookie; `secret_header_lines`, whole lines sent only to the url's own origin, where an API key belongs;
- * `response_header_names`, the headers the response answers by name; `deadline_milliseconds` for the whole transfer
- * and `idle_milliseconds` for any next byte, at least one of them above 0, and `connect_milliseconds` for the
- * connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`; `proxy`, an `http://host:port` the
- * request is tunnelled through, NULL for none, with `proxy_user` and `proxy_password` sent to it as Basic credentials
- * when given; `cancel`, a handle `open_cancel` made that stops the request at any point, NULL for none; and
- * `route_key`, opaque text the route is asked with, such as an account id, NULL for none. First shape ends at
- * `route_key`.
+ * `header_lines`, whole `Name: value` lines sent on every hop, which may carry no Authorization, Proxy-Authorization or
+ * Cookie; `secret_header_lines`, whole lines sent only to the url's own origin, where an API key belongs; neither may
+ * carry Content-Length or Transfer-Encoding, which are sent for the body as it is; `response_header_names`, the headers
+ * the response answers by name; `deadline_milliseconds` for the whole transfer and `idle_milliseconds` for any next
+ * byte, at least one of them above 0, so an answer that may be silent for long names a long idle limit and no deadline,
+ * and `connect_milliseconds` for the connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`;
+ * `proxy`, an `http://host:port` the request is tunnelled through, NULL for none, with `proxy_user` and
+ * `proxy_password` sent to it as Basic credentials when given; `cancel`, a handle `open_cancel` made that stops the
+ * request at any point, NULL for none; and `route_key`, opaque text the route is asked with, such as an account id,
+ * NULL for none. First shape ends at `route_key`. `redirects_answered`, appended after it, is 1 when a GET's redirect
+ * is to be the response, as any other method's always is: nothing is followed, and where it leads is its `Location`
+ * header.
  */
 typedef struct runtime_http_request {
     uint32_t size;
@@ -105,9 +109,10 @@ typedef struct runtime_http_request {
     const char *proxy_password;
     runtime_http_cancel *cancel;
     const char *route_key;
+    uint64_t redirects_answered;
 } runtime_http_request;
 
-/** One header the request asked for: its `name`, and the `value` the response sent, NULL when it sent none. */
+/** One header: its `name`, and the `value` the response sent, NULL for one the request asked for and it sent none. */
 typedef struct runtime_http_header {
     const char *name;
     const char *value;
@@ -115,7 +120,13 @@ typedef struct runtime_http_header {
 
 /**
  * An open response: its final `status`, and one header per name the request asked for, in its order. `storage` holds
- * the transfer, which `read` takes its body from. First shape ends at `storage`.
+ * the transfer, which `read` takes its body from. First shape ends at `storage`. `all_headers`, appended after it, are
+ * all the response sent, asked for or not, for a plugin that hands it on whole: a name sent more than once stands once
+ * for each, in the order sent. The order of different names and the case of a name are not kept on every system. A value
+ * is the bytes sent, in whatever encoding, and the body is as sent too, never decoded.
+ *
+ * Some of them belong to the connection the response came over, and whoever hands it on leaves them out: `Connection`
+ * and every header it names, `Keep-Alive`, `Transfer-Encoding`, `Trailer`, `Upgrade` and every `Proxy-*`.
  */
 typedef struct runtime_http_response {
     uint32_t size;
@@ -123,6 +134,8 @@ typedef struct runtime_http_response {
     const runtime_http_header *headers;
     size_t header_count;
     void *storage;
+    const runtime_http_header *all_headers;
+    size_t all_header_count;
 } runtime_http_response;
 
 /** The next `length` bytes of a response's body. First shape ends at `storage`. */
@@ -141,7 +154,7 @@ typedef struct runtime_http_chunk {
  * Every answer and refusal argument is required but the refusal, which may be NULL for none. First shape ends at
  * `clear_note`.
  *
- * @revision 1
+ * @revision 2
  */
 typedef struct runtime_http {
     uint32_t size;
@@ -151,13 +164,14 @@ typedef struct runtime_http {
      * network.
      *
      * @return OK with the response open; MALFORMED for a request short of its first shape, no url, a NULL array or
-     * body beside a count above zero, a NULL line or name, `limited` other than 0 or 1, or a cancel serving another
-     * request still open; REFUSED, sending nothing, for a url or a proxy whose origin the plugin's access does not
-     * name, for a cancel already cancelled, and for a scope already holding RUNTIME_HTTP_OPEN_RESPONSES open responses
-     * or already released; REFUSED once its cancel was cancelled while it waited, its refusal saying so; REFUSED for a
-     * redirect to an origin the access does not name, which is never contacted, and for a transfer that ended before
-     * its head; REFUSED, sending nothing, naming the route plugin, for a route that refused, failed, ended while it was
-     * asked, or chose an unusable way or a proxy its plugin's access does not name; OUT_OF_MEMORY.
+     * body beside a count above zero, a NULL line or name, `limited` or `redirects_answered` other than 0 or 1, or a
+     * cancel serving another request still open; REFUSED, sending nothing, for a url or a proxy whose origin the
+     * plugin's access does not name, for a cancel already cancelled, and for a scope already holding
+     * RUNTIME_HTTP_OPEN_RESPONSES open responses or already released; REFUSED once its cancel was cancelled while it
+     * waited, its refusal saying so; REFUSED for a redirect to an origin the access does not name, which is never
+     * contacted, and for a transfer that ended before its head or whose head HTTP does not allow or is past 64 KiB;
+     * REFUSED, sending nothing, naming the route plugin, for a route that refused, failed, ended while it was asked, or
+     * chose an unusable way or a proxy its plugin's access does not name; OUT_OF_MEMORY.
      */
     spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
                           spisor_refusal *refusal);

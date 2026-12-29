@@ -13,6 +13,7 @@
 
 #include "allocation.h"
 #include "check.h"
+#include "environment_names.h"
 #include "hooks.h"
 #include "http_access.h"
 #include "http_fixture.h"
@@ -30,6 +31,8 @@
 #include <windows.h>
 #define elapsed_clock_milliseconds() ((double)GetTickCount64())
 #else
+#include <sys/resource.h>
+
 #include "monotonic_clock.h"
 #define elapsed_clock_milliseconds() spisor_monotonic_milliseconds()
 #endif
@@ -49,6 +52,8 @@
 #define SLOW_READ_MILLISECONDS 20
 #define SLOW_READS 10
 #define ACCESS_REFUSAL "network access of mode connect"
+#define OPEN_AT_ONCE 256
+#define ONE_HOUR_MILLISECONDS 3600000u
 
 static scope_place place;
 static char *large_body;
@@ -1239,6 +1244,177 @@ static void a_redirect_reaches_only_a_declared_origin(void) {
     spisor_memory_release(manifest);
 }
 
+/** The value of the header `name` that stands at `place` among those of that name, or NULL. */
+static const char *header_at(const runtime_http_response *response, const char *name, size_t place_among_them) {
+    for (size_t index = 0; index < response->all_header_count; index++) {
+        if (spisor_equal_ignoring_ascii_case(response->all_headers[index].name, name) && place_among_them-- == 0) {
+            return response->all_headers[index].value;
+        }
+    }
+    return NULL;
+}
+
+static int is_header_at(const runtime_http_response *response, const char *name, size_t place_among_them,
+                        const char *value) {
+    const char *found = header_at(response, name, place_among_them);
+    return found != NULL && strcmp(found, value) == 0;
+}
+
+#define MANY_HEADERS                                                                                              \
+    "Set-Cookie: first=1\r\nX-Fixture: yes\r\nSet-Cookie: second=2\r\nX-Empty:\r\nSet-Cookie: first=1\r\n"
+
+static http_route many_headers_route(void) {
+    http_route route = small_route();
+    route.extra_headers = MANY_HEADERS;
+    return route;
+}
+
+/** Every header is answered, asked for or not, the repeats of a name in the order sent. */
+static void every_header_is_answered_with_its_repeats_in_order(void) {
+    static const char *const asked[] = {"X-Fixture", "X-Missing"};
+    http_route route = many_headers_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "whole", &scope, &manifest);
+    if (http != NULL) {
+        char url[128];
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        runtime_http_request request = request_of(url);
+        request.response_header_names = asked;
+        request.response_header_name_count = 2;
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK);
+        CHECK(response.header_count == 2 && response.headers != NULL && response.headers[1].value == NULL);
+        CHECK(response.all_header_count == 7);
+        CHECK(is_header_at(&response, "Set-Cookie", 0, "first=1"));
+        CHECK(is_header_at(&response, "Set-Cookie", 1, "second=2"));
+        CHECK(is_header_at(&response, "Set-Cookie", 2, "first=1") && header_at(&response, "Set-Cookie", 3) == NULL);
+        CHECK(is_header_at(&response, "X-Fixture", 0, "yes") && is_header_at(&response, "X-Empty", 0, ""));
+        CHECK(is_header_at(&response, "Content-Length", 0, "10") && is_header_at(&response, "Connection", 0, "close"));
+        http->release_response(http->context, &response);
+        CHECK(response.all_headers == NULL && response.all_header_count == 0);
+        http->release_refusal(http->context, &refusal);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+/** A plugin built before a member was appended hands in the first shapes: nothing past them is read or written. */
+static void the_first_shapes_are_read_and_written_no_further(void) {
+    static const runtime_http_header sentinel = {"sentinel", NULL};
+    http_route routes[2] = {{"/home", 302, "Location: /small\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+                            small_route()};
+    http_fixture *server = http_fixture_start(routes, 2);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "earlier", &scope, &manifest);
+    if (http != NULL) {
+        char url[128];
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/home");
+        runtime_http_request request = request_of(url);
+        request.size = (uint32_t)offsetof(runtime_http_request, redirects_answered);
+        request.redirects_answered = 7;
+        response.size = (uint32_t)offsetof(runtime_http_response, all_headers);
+        response.all_headers = &sentinel;
+        response.all_header_count = 7;
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK && response.status == 200);
+        CHECK(response.all_headers == &sentinel && response.all_header_count == 7);
+        http->release_response(http->context, &response);
+        CHECK(response.storage == NULL && response.all_headers == &sentinel && response.all_header_count == 7);
+        http->release_refusal(http->context, &refusal);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+/** A request that wants redirects answered is given one with its headers and body, and nothing asks where it leads. */
+static void a_redirect_is_the_response_when_asked_for(void) {
+    http_route target = small_route();
+    http_fixture *undeclared = http_fixture_start(&target, 1);
+    char location[96];
+    char extra[128];
+    url_of(location, sizeof location, "http", http_fixture_port(undeclared), "/small");
+    snprintf(extra, sizeof extra, "Location: %s\r\n", location);
+    http_route away = small_route();
+    away.path = "/away";
+    away.status = 307;
+    away.extra_headers = extra;
+    http_fixture *declared = http_fixture_start(&away, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(declared, "handing-on", &scope, &manifest);
+    if (http != NULL) {
+        char url[128];
+        char *body = NULL;
+        size_t length = 0;
+        size_t chunks = 0;
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(declared), "/away");
+        runtime_http_request request = request_of(url);
+        request.redirects_answered = 1;
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK && response.status == 307);
+        CHECK(is_header_at(&response, "Location", 0, location));
+        CHECK(read_body(http, &response, 0, &body, &length, &chunks, &refusal) == SPISOR_NONE);
+        CHECK(body != NULL && strcmp(body, SMALL_BODY) == 0);
+        http->release_response(http->context, &response);
+        http->release_refusal(http->context, &refusal);
+        spisor_memory_release(body);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(declared));
+    char *log = http_fixture_stop(undeclared);
+    CHECK(log != NULL && log[0] == '\0');
+    spisor_memory_release(log);
+    spisor_memory_release(manifest);
+}
+
+/** A response that may be silent for long is asked for with a long idle limit and no deadline. */
+static void a_request_may_wait_an_hour_for_each_byte_and_name_no_deadline(void) {
+    http_route route = small_route();
+    route.stall_milliseconds = 300;
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "patient", &scope, &manifest);
+    if (http != NULL) {
+        char url[128];
+        char *body = NULL;
+        size_t length = 0;
+        size_t chunks = 0;
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        runtime_http_request request = request_of(url);
+        request.deadline_milliseconds = 0;
+        request.idle_milliseconds = ONE_HOUR_MILLISECONDS;
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK);
+        runtime_pause_milliseconds(300);
+        CHECK(read_body(http, &response, 0, &body, &length, &chunks, &refusal) == SPISOR_NONE);
+        CHECK(body != NULL && strcmp(body, SMALL_BODY) == 0);
+        http->release_response(http->context, &response);
+        http->release_refusal(http->context, &refusal);
+        spisor_memory_release(body);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
 /** A transfer that fails names its origin alone: a url's path and query, where a key may sit, stay out of it. */
 static void a_failed_transfer_names_no_path_or_query(void) {
     static const char cut_body[] = "cut";
@@ -1314,9 +1490,22 @@ static void a_request_short_of_its_cancel_is_malformed(void) {
     spisor_memory_release(manifest);
 }
 
+/** Lets this process hold a connection for every open response, which a system's own limit may be too low for. */
+static void allow_many_connections(void) {
+#if !defined(_WIN32)
+    struct rlimit files;
+    CHECK(getrlimit(RLIMIT_NOFILE, &files) == 0);
+    if (files.rlim_cur < 4096) {
+        files.rlim_cur = files.rlim_max < 4096 ? files.rlim_max : 4096;
+        CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);
+    }
+#endif
+}
+
 /** A scope holds at most RUNTIME_HTTP_OPEN_RESPONSES open responses: one more is refused until one is released. */
 static void a_scope_holds_a_bounded_number_of_open_responses(void) {
-    static runtime_http_response responses[RUNTIME_HTTP_OPEN_RESPONSES + 1];
+    static runtime_http_response responses[OPEN_AT_ONCE + 1];
+    allow_many_connections();
     http_route route = small_route();
     http_fixture *server = http_fixture_start(&route, 1);
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
@@ -1329,21 +1518,21 @@ static void a_scope_holds_a_bounded_number_of_open_responses(void) {
         url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
         runtime_http_request request = request_of(url);
         size_t opened = 0;
-        for (size_t index = 0; index <= RUNTIME_HTTP_OPEN_RESPONSES; index++) {
+        for (size_t index = 0; index <= OPEN_AT_ONCE; index++) {
             responses[index] = (runtime_http_response)SPISOR_INIT(runtime_http_response);
         }
-        for (size_t index = 0; index < RUNTIME_HTTP_OPEN_RESPONSES; index++) {
+        for (size_t index = 0; index < OPEN_AT_ONCE; index++) {
             opened += open_request(http, &request, &responses[index], &refusal) == SPISOR_OK ? 1 : 0;
         }
-        CHECK(opened == RUNTIME_HTTP_OPEN_RESPONSES);
-        snprintf(cap, sizeof cap, "%d", RUNTIME_HTTP_OPEN_RESPONSES);
-        CHECK(http->open(http->context, &request, &responses[RUNTIME_HTTP_OPEN_RESPONSES], &refusal) ==
+        CHECK(opened == OPEN_AT_ONCE);
+        snprintf(cap, sizeof cap, "%d", OPEN_AT_ONCE);
+        CHECK(http->open(http->context, &request, &responses[OPEN_AT_ONCE], &refusal) ==
               SPISOR_REFUSED);
-        CHECK(holds(refusal.detail, cap) && responses[RUNTIME_HTTP_OPEN_RESPONSES].storage == NULL);
+        CHECK(holds(refusal.detail, cap) && responses[OPEN_AT_ONCE].storage == NULL);
         http->release_refusal(http->context, &refusal);
         http->release_response(http->context, &responses[0]);
-        CHECK(open_request(http, &request, &responses[RUNTIME_HTTP_OPEN_RESPONSES], &refusal) == SPISOR_OK);
-        for (size_t index = 0; index <= RUNTIME_HTTP_OPEN_RESPONSES; index++) {
+        CHECK(open_request(http, &request, &responses[OPEN_AT_ONCE], &refusal) == SPISOR_OK);
+        for (size_t index = 0; index <= OPEN_AT_ONCE; index++) {
             http->release_response(http->context, &responses[index]);
         }
         http->release_refusal(http->context, &refusal);
@@ -1920,6 +2109,9 @@ static void a_request_open_cannot_send_is_malformed(void) {
         request = request_of("http://127.0.0.1:1/");
         request.limited = 2;
         expect_malformed(http, &request, &response, "limited");
+        request = request_of("http://127.0.0.1:1/");
+        request.redirects_answered = 2;
+        expect_malformed(http, &request, &response, "redirects_answered");
         request = request_of(NULL);
         expect_malformed(http, &request, &response, "url");
         request = request_of("http://127.0.0.1:1/");
@@ -1927,6 +2119,9 @@ static void a_request_open_cannot_send_is_malformed(void) {
         response.header_count = 1;
         expect_malformed(http, &request, &response, "short of its first shape");
         CHECK(response.status == 7);
+        response = (runtime_http_response)SPISOR_INIT(runtime_http_response);
+        response.all_header_count = 1;
+        expect_malformed(http, &request, &response, "short of its first shape");
         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
         runtime_http_response closed = SPISOR_INIT(runtime_http_response);
         CHECK(http->read(http->context, &closed, &chunk, NULL) == SPISOR_MALFORMED);
@@ -1980,6 +2175,10 @@ static const named_test TESTS[] = {
     NAMED(proxy_and_connect_entries_never_widen_each_other),
     NAMED(a_proxy_target_any_routes_through_every_origin),
     NAMED(a_redirect_reaches_only_a_declared_origin),
+    NAMED(every_header_is_answered_with_its_repeats_in_order),
+    NAMED(the_first_shapes_are_read_and_written_no_further),
+    NAMED(a_redirect_is_the_response_when_asked_for),
+    NAMED(a_request_may_wait_an_hour_for_each_byte_and_name_no_deadline),
     NAMED(a_failed_transfer_names_no_path_or_query),
     NAMED(a_request_short_of_its_cancel_is_malformed),
     NAMED(a_scope_holds_a_bounded_number_of_open_responses),

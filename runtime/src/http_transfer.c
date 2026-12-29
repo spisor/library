@@ -78,6 +78,13 @@ typedef struct held_chunk {
     int held;
 } held_chunk;
 
+/** Every header the response sent, whose names and values it owns, with room for `capacity`. */
+typedef struct header_list {
+    runtime_http_header *headers;
+    size_t count;
+    size_t capacity;
+} header_list;
+
 /** runtime/http.h's cancel: whether it was cancelled, and the one transfer it serves, which its lock guards. */
 struct runtime_http_cancel {
     spisor_mutex lock;
@@ -103,6 +110,7 @@ struct runtime_http_transfer {
     int64_t status;
     runtime_http_header *headers;
     size_t header_count;
+    header_list sent;
     held_chunk chunk;
     transfer_end end;
     refused_hop hop;
@@ -255,6 +263,9 @@ static void fill_download_request(const runtime_http_request *request, runtime_h
     sent->hop_check = check_hop;
     sent->hop_context = transfer;
     sent->user_listed = 1;
+    if (spisor_has_shape(request->size, SPISOR_SHAPE_THROUGH(runtime_http_request, redirects_answered))) {
+        sent->redirects_answered = request->redirects_answered;
+    }
 }
 
 static runtime_http_transfer *new_transfer(const runtime_http_request *request) {
@@ -299,6 +310,58 @@ static int copy_values(runtime_http_transfer *transfer, const char *const *value
         }
     }
     return 1;
+}
+
+static void free_sent(header_list *sent) {
+    for (size_t index = 0; index < sent->count; index++) {
+        spisor_memory_release((void *)sent->headers[index].name);
+        free_secret_text((char *)sent->headers[index].value);
+    }
+    spisor_memory_release(sent->headers);
+    memset(sent, 0, sizeof *sent);
+}
+
+static int make_room(header_list *sent) {
+    size_t capacity = sent->capacity == 0 ? 16 : sent->capacity * 2;
+    runtime_http_header *grown;
+    if (sent->count < sent->capacity) {
+        return 1;
+    }
+    grown = spisor_memory_reallocate(sent->headers, capacity * sizeof *grown);
+    if (grown == NULL) {
+        return 0;
+    }
+    sent->headers = grown;
+    sent->capacity = capacity;
+    return 1;
+}
+
+static int keep_header(header_list *sent, const char *name, const char *value) {
+    runtime_http_header kept;
+    if (!make_room(sent)) {
+        return 0;
+    }
+    kept.name = spisor_memory_duplicate_text(name);
+    kept.value = spisor_memory_duplicate_text(value);
+    if (kept.name == NULL || kept.value == NULL) {
+        spisor_memory_release((void *)kept.name);
+        free_secret_text((char *)kept.value);
+        return 0;
+    }
+    sent->headers[sent->count++] = kept;
+    return 1;
+}
+
+static download_verdict hear_header(void *context, const char *name, const char *value) {
+    runtime_http_transfer *transfer = context;
+    if (keep_header(&transfer->sent, name, value)) {
+        return DOWNLOAD_CONTINUE;
+    }
+    spisor_mutex_lock(&transfer->lock);
+    transfer->out_of_memory = 1;
+    runtime_condition_wake_all(&transfer->changed);
+    spisor_mutex_unlock(&transfer->lock);
+    return DOWNLOAD_STOP;
 }
 
 static download_verdict hear_head(void *context, long status, const char *const *values, size_t count) {
@@ -422,6 +485,7 @@ static void run_transfer(void *argument) {
     stream.head = hear_head;
     stream.bytes = hand_over;
     stream.end = settle;
+    stream.header = hear_header;
     answer.size = (uint32_t)sizeof answer;
     download_fetch_streamed(&transfer->request, &stream, &answer);
     download_answer_release(&answer);
@@ -648,6 +712,11 @@ const runtime_http_header *runtime_http_transfer_headers(const runtime_http_tran
     return transfer->headers;
 }
 
+const runtime_http_header *runtime_http_transfer_all_headers(const runtime_http_transfer *transfer, size_t *count) {
+    *count = transfer->sent.count;
+    return transfer->sent.headers;
+}
+
 static int is_whole(download_outcome outcome) {
     return outcome == DOWNLOAD_RECEIVED || outcome == DOWNLOAD_STATUS || outcome == DOWNLOAD_NOT_MODIFIED;
 }
@@ -784,6 +853,7 @@ void runtime_http_transfer_free(runtime_http_transfer *transfer) {
     join_once(transfer);
     free_values(transfer);
     spisor_memory_release(transfer->headers);
+    free_sent(&transfer->sent);
     spisor_memory_release(transfer->chunk.bytes);
     free_owned(&transfer->owned);
     if (transfer->token != NULL) {

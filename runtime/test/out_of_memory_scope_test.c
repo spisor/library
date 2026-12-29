@@ -311,6 +311,7 @@ static spisor_status read_through(const runtime_http *http) {
     status = empty_unless_answered(status, &response, sizeof response);
     if (status == SPISOR_OK) {
         put(response.headers[0].value);
+        CHECK(response.all_headers != NULL && response.all_header_count == 4);
         status = read_to_end(http, &response, &refusal);
     }
     put(refusal.detail);
@@ -485,8 +486,8 @@ int main(void) {
         {"http's open refused", run_http_refused, 1, SPISOR_REFUSED, NULL},
         {"http's open refused, naming what is left out", run_http_left_out, 0, SPISOR_REFUSED, NULL},
         {"http's open and read in a scope of its own", run_http_read, 0, SPISOR_OK, NULL}};
-    http_route route = {"/case", 200, "X-Case: answered\r\n", HTTP_BODY, sizeof HTTP_BODY - 1, HTTP_ROUTE_BODY_LENGTH,
-                        NULL, NULL, 0, 0};
+    http_route route = {"/case", 200, "X-Case: answered\r\nX-Case: again\r\n", HTTP_BODY, sizeof HTTP_BODY - 1,
+                        HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
     http_fixture *server;
     char manifest[1024];
     spisor_json_use_library_allocator();
