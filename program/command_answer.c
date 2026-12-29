@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "cli/refusal.h"
-#include "program/asker.h"
 #include "spisor/allocation.h"
 #include "spisor/json_file.h"
 
@@ -53,34 +52,32 @@ cJSON *spisor_program_said_failure(const cli_quiet_answer *answer, const char *c
     return refusal;
 }
 
+/** Why answer, which ended well, holds no JSON, with what the command said of it where it said something. */
+static cJSON *no_json_refusal(const cli_quiet_answer *answer, const char *command) {
+    char *line = last_line(answer->errors);
+    cJSON *refusal = line == NULL      ? NULL
+                     : line[0] == '\0' ? refuse(command, " did not answer with JSON", "")
+                                       : refuse(command, " did not answer with JSON: ", line);
+    spisor_memory_release(line);
+    return refusal;
+}
+
+static const char *behind_byte_order_mark(const char *text) {
+    static const char MARK[] = "\xEF\xBB\xBF";
+    return strncmp(text, MARK, strlen(MARK)) == 0 ? text + strlen(MARK) : text;
+}
+
 /** @implNote An exit code tells nothing of the JSON: a command may end with 1 to answer no. */
-static cJSON *parsed(const cli_quiet_answer *answer, const char *text, const char *command, cJSON **refusal) {
+cJSON *spisor_program_said_json(const cli_quiet_answer *answer, const char *command, cJSON **refusal) {
     spisor_json_file_state state;
+    const char *text = behind_byte_order_mark(answer->output);
     if (answer->is_output_cut) {
         *refusal = refuse(command, " said more than can be read", "");
         return NULL;
     }
     cJSON *value = spisor_parse_json_text((const uint8_t *)text, strlen(text), &state);
     if (value == NULL && state != SPISOR_JSON_FILE_OUT_OF_MEMORY) {
-        *refusal = answer->exit_code != 0 ? spisor_program_said_failure(answer, command)
-                                          : refuse(command, " did not answer with JSON", "");
+        *refusal = answer->exit_code != 0 ? spisor_program_said_failure(answer, command) : no_json_refusal(answer, command);
     }
-    return value;
-}
-
-cJSON *spisor_program_said_json(const cli_quiet_answer *answer, const char *command, cJSON **refusal) {
-    return parsed(answer, answer->output, command, refusal);
-}
-
-cJSON *spisor_program_said_of_change(const cli_quiet_answer *answer, const char *command, cJSON **refusal) {
-    char *line = last_line(answer->output);
-    cJSON *why = NULL;
-    cJSON *value = line == NULL ? NULL : parsed(answer, line, command, &why);
-    const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(why, "message"));
-    if (message != NULL) {
-        *refusal = cli_refusal(&message, 1, SPISOR_PROGRAM_LOOK_AGAIN);
-    }
-    cJSON_Delete(why);
-    spisor_memory_release(line);
     return value;
 }
