@@ -80,9 +80,29 @@ static cJSON *cut_refusal(const char *executable, const cJSON *arguments, const 
     return refusal;
 }
 
+int cli_are_encoded(const cJSON *arguments) {
+    const cJSON *argument;
+    cJSON_ArrayForEach(argument, arguments) {
+        const char *text = cJSON_GetStringValue(argument);
+        if (text != NULL && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0) == 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+cJSON *cli_unencoded_refusal(const char *executable) {
+    const char *parts[2] = {executable, " was not started: one of its arguments is no valid UTF-8"};
+    return cli_refusal(parts, 2, "write it in UTF-8");
+}
+
 wchar_t *cli_windows_line(const char *executable, const cJSON *arguments, const cJSON *environment, cJSON **refusal) {
     int through_shell = cli_needs_command_shell(executable);
     int out_of_memory = 0;
+    if (!cli_are_encoded(arguments)) {
+        *refusal = cli_unencoded_refusal(executable);
+        return NULL;
+    }
     wchar_t *line = through_shell ? shell_line(executable, arguments, environment)
                                   : spisor_windows_command_line(executable, arguments);
     *refusal = line == NULL ? NULL : cut_refusal(executable, arguments, line, through_shell, &out_of_memory);
