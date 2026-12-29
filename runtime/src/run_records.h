@@ -57,6 +57,12 @@ runtime_run_stamp runtime_stamp_run(const char *state, const char *host_id, cons
  */
 cJSON *runtime_live_runs(const char *state, double now, int *has_newer);
 
+/**
+ * {id: version}, what the live start of host_id in process runs, as runtime_live_runs reads the records; NULL when none
+ * is recorded, or with *out_of_memory set.
+ */
+cJSON *runtime_run_of_process(const char *state, const char *host_id, double process, int *out_of_memory);
+
 /** The ids of the hosts a live start runs, as runtime_live_runs reads the records; NULL when memory runs out. */
 cJSON *runtime_running_hosts(const char *state, double now);
 

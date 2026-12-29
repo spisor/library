@@ -453,13 +453,15 @@ find no holder alive, each known by its process id and when it started. Several 
 lets go of as it closes, another holds again a second later.
 
 A loader that is a program of its own opens, holds, looks at and closes its session through runtime's `layers.0`
-(`include/runtime/layers.h`), and both commands open theirs through the same code (`runtime/src/layers_session.h`). What a
-session says waits in a queue (`runtime/src/said_queue.h`) that a thread without any lock hands over, so a program whose
-output nobody reads keeps no other launch of the loader from forming its session: only its own opening and closing wait
-until it was taken. A program names its own version, and one that is not in use any more is refused with "start it
-again" before anything is switched. A look answers for each plugin the user enabled whether it serves, is awaited, stays
-away, is not installed or was installed since, and for each layer that serves a `run`, raised once it started anew or
-moved. It waits for no repair and starts nothing.
+(`include/runtime/layers.h`), and both commands open theirs through the same code (`runtime/src/layers_session.h`). What
+a session says waits in a queue (`runtime/src/said_queue.h`) that a thread without any lock hands over, so a program
+whose output nobody reads keeps no other launch of the loader from forming its session: only its own opening and closing
+wait until it was taken. A program names its own version, and one that is not in use any more is refused with "start it
+again" before anything is switched. Its opening is answered how the front door is reached and what that plugin declares
+of its settings, in the version the session runs: a window that joins one goes on with the version it began with. A look
+answers for each plugin the user enabled whether it serves, is awaited, stays away, is not installed or was installed
+since, and for each layer that serves a `run`, raised once it started anew or moved. It waits for no repair and starts
+nothing.
 
 While the application runs, a thread of launch looks at the session every second (`runtime/src/session_repair.h`), one of
 a front door alone too, and closing the application ends whatever it is at. A layer that ended is started again

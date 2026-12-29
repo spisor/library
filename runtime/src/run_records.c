@@ -191,6 +191,36 @@ static int add_host_runs(cJSON *runs, const char *state, const char *host, doubl
     return added;
 }
 
+/** The run of the record at path when it is live and process wrote it, else NULL, or with *out_of_memory set. */
+static cJSON *run_written_by(const char *path, double process, int *out_of_memory) {
+    cJSON *record = runtime_read_node_json(path, out_of_memory);
+    int is_written = runtime_is_known_format(record) && is_live_record(record, runtime_now_milliseconds()) &&
+                     runtime_number_or_nan(record, "pid") == process;
+    cJSON *run = is_written ? cJSON_DetachItemFromObjectCaseSensitive(record, "run") : NULL;
+    cJSON_Delete(record);
+    return run;
+}
+
+cJSON *runtime_run_of_process(const char *state, const char *host_id, double process, int *out_of_memory) {
+    const char *segments[4] = {state, "bundles", "runs", host_id};
+    cJSON *names = runtime_cache_json_names(segments, 4);
+    const cJSON *name;
+    cJSON *run = NULL;
+    *out_of_memory = names == NULL;
+    cJSON_ArrayForEach(name, names) {
+        const char *file_segments[5] = {state, "bundles", "runs", host_id, name->valuestring};
+        char *path = runtime_joined_segments(file_segments, 5);
+        *out_of_memory = path == NULL;
+        run = path == NULL ? NULL : run_written_by(path, process, out_of_memory);
+        spisor_memory_release(path);
+        if (run != NULL || *out_of_memory) {
+            break;
+        }
+    }
+    cJSON_Delete(names);
+    return run;
+}
+
 cJSON *runtime_live_runs(const char *state, double now, int *has_newer) {
     *has_newer = 0;
     const char *segments[3] = {state, "bundles", "runs"};
