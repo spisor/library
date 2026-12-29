@@ -12,6 +12,8 @@
 #include "record_head.h"
 #include "session_in_process.h"
 #include "session_look.h"
+#include "session_repairs.h"
+#include "session_wire.h"
 #include "spisor/json_allocation.h"
 #include "spisor/lock.h"
 #include "thread.h"
@@ -39,9 +41,19 @@
 
 #define STAND "stand"
 #define STANDS_LONG "60000"
+#define REFUSE "refuse"
+#define CHECK_MILLISECONDS 5000
+#define BESIDE "fixture-two"
 #define STOP_AFTER_MILLISECONDS 300
 /** Below the ten seconds a layer has to be ready and to leave, so a wait that ends within it was ended by the stop. */
 #define STOPPED_WITHIN_MILLISECONDS 8000.0
+
+/** Well below the three seconds a layer that said nothing has to wake, after which it is ended. */
+#define STOPPED_WAKING_MILLISECONDS 2500.0
+/** The launch looks twice at most whether it is to go on before it waits for what made the front door refuse. */
+#define ASKED_ONCE_REFUSED 3
+/** Far fewer than a second of that wait asks. */
+#define MOST_ASKED_ONCE_STOPPED 12
 
 static runtime_launch_place place;
 
@@ -92,6 +104,18 @@ static void stop_leaving(void *argument) {
     end_wait(argument, RUNTIME_WAIT_LEAVING);
 }
 
+/** Ends the opening at the ASKED_ONCE_REFUSED-th question after the front door refused. */
+static int answer_stop_once_refused(void *asked, runtime_wait wait) {
+    listener *told = asked;
+    int out_of_memory = 0;
+    if (wait == RUNTIME_WAIT_OPENING) {
+        cJSON *record = runtime_read_ready_record(state, FRONT, &out_of_memory);
+        told->is_asked[wait] += cJSON_GetObjectItemCaseSensitive(record, "refused") != NULL;
+        cJSON_Delete(record);
+    }
+    return told->is_asked[wait] >= ASKED_ONCE_REFUSED;
+}
+
 /** A front door that is this program again, only standing there, so one that is started is never ready. */
 static cJSON *front_layer(void) {
     cJSON *layers = parsed_json("[{\"language\": \"c\", \"hostId\": \"" FRONT "\", \"arguments\": [\"" STAND
@@ -99,6 +123,16 @@ static cJSON *front_layer(void) {
     char *self = cli_own_executable();
     CHECK(cJSON_AddStringToObject(layers->child, "executable", self) != NULL);
     spisor_memory_release(self);
+    return layers;
+}
+
+/** front_layer with a layer beside it, which only stands there too. */
+static cJSON *two_layers(void) {
+    cJSON *layers = front_layer();
+    cJSON *beside = cJSON_Duplicate(layers->child, 1);
+    CHECK(cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(beside, "hostId"), EXPORTER) != NULL);
+    CHECK(cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(beside, "language"), BESIDE) != NULL);
+    cJSON_AddItemToArray(layers, beside);
     return layers;
 }
 
@@ -179,10 +213,9 @@ static double opened_for(launch_session *session, int *opened) {
     return runtime_clock_milliseconds() - since;
 }
 
-/** Opens a session while another thread ends the opening after a moment; how long that took. */
-static double opened_until_stopped(listener *told, const char *label) {
+/** Opens a session of layers, freed, while another thread ends the opening after a moment; how long that took. */
+static double opened_until_stopped(listener *told, cJSON *layers, const char *label) {
     runtime_caller caller = {told, hear, answer_stop};
-    cJSON *layers = front_layer();
     launch_session session = session_for(layers, &caller);
     runtime_thread thread;
     int opened = 1;
@@ -202,7 +235,7 @@ static double opened_until_stopped(listener *told, const char *label) {
 
 static void a_stop_ends_the_wait_for_a_layer_and_leaves_none(void) {
     listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
-    CHECK(opened_until_stopped(&told, "a layer that is not ready") < STOPPED_WITHIN_MILLISECONDS);
+    CHECK(opened_until_stopped(&told, front_layer(), "a layer that is not ready") < STOPPED_WITHIN_MILLISECONDS);
     CHECK(told.front_door > 0);
     CHECK(wait_until(is_gone, &told.front_door, STOPPED_WITHIN_MILLISECONDS));
     cJSON_Delete(told.lines);
@@ -214,7 +247,7 @@ static void a_stop_ends_the_wait_for_another_launch(void) {
     char *path = runtime_holders_path(state, FRONT, RUNTIME_LAUNCH_LOCK_EXTENSION, &problem);
     spisor_lock *lock = NULL;
     CHECK(spisor_try_lock_file(path, &lock) == SPISOR_OK);
-    CHECK(opened_until_stopped(&told, "the lock of another launch") < STOPPED_WITHIN_MILLISECONDS);
+    CHECK(opened_until_stopped(&told, front_layer(), "the lock of another launch") < STOPPED_WITHIN_MILLISECONDS);
     spisor_unlock(lock);
     spisor_memory_release(path);
     cJSON_Delete(told.lines);
@@ -226,7 +259,7 @@ static void a_layer_that_leaves_keeps_its_time_though_the_opening_is_ended(void)
     child_process child = start_standing("3000");
     lay_serving(&child);
     lay_leaving();
-    double lasted = opened_until_stopped(&told, "a layer that leaves");
+    double lasted = opened_until_stopped(&told, front_layer(), "a layer that leaves");
     CHECK(lasted > 1000 && lasted < STOPPED_WITHIN_MILLISECONDS && told.is_asked[RUNTIME_WAIT_LEAVING]);
     CHECK(!runtime_process_is_alive((double)child.pid));
     end_standing(&child);
@@ -258,6 +291,98 @@ static void a_stop_ends_the_wait_for_a_layer_that_leaves(void) {
     end_standing(&child);
     cJSON_Delete(layers);
     cJSON_Delete(told.lines);
+}
+
+/** Has child run the front door, held by holder, which is to say every check_milliseconds that it does. */
+static void hold_front(const child_process *child, double holder, double check_milliseconds) {
+    runtime_holders_record record = {(double)child->pid, runtime_now_milliseconds(), check_milliseconds, &holder, 1,
+                                     NAN, NULL, runtime_clock_milliseconds()};
+    write_holders_of(&record);
+}
+
+/** A front door another launch started a moment ago, which has not said yet what it runs. */
+static void a_stop_ends_the_wait_for_a_layer_that_plans(void) {
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
+    child_process child = start_standing(STANDS_LONG);
+    hold_front(&child, (double)current_process_id(), CHECK_MILLISECONDS);
+    CHECK(opened_until_stopped(&told, two_layers(), "a layer that plans") < STOPPED_WITHIN_MILLISECONDS);
+    end_standing(&child);
+    remove_wire();
+    cJSON_Delete(told.lines);
+}
+
+/** On a machine that just woke, the layer of a window that is open has not said lately that it runs. */
+static void a_stop_ends_the_wait_for_a_layer_that_wakes(void) {
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
+    child_process child = start_standing(STANDS_LONG);
+    child_process window = start_standing(STANDS_LONG);
+    lay_serving(&child);
+    hold_front(&child, (double)window.pid, 1);
+    runtime_pause_milliseconds(100);
+    CHECK(opened_until_stopped(&told, front_layer(), "a layer that wakes") < STOPPED_WAKING_MILLISECONDS);
+    CHECK(runtime_process_is_alive((double)child.pid));
+    kill_child(&window);
+    release_child(&window);
+    end_standing(&child);
+    cJSON_Delete(told.lines);
+}
+
+/** Notes that an open window has the layer beside the front door started again. */
+static void note_as_returning(void) {
+    runtime_session_place session = {state, FRONT, "c", place.environment};
+    cJSON *refusal = NULL;
+    cJSON *wire = runtime_new_session_wire(&refusal);
+    CHECK(wire != NULL && runtime_note_layer_end(wire, BESIDE, runtime_now_milliseconds()) == 1);
+    CHECK(runtime_set_layer_again(wire, BESIDE, NULL, "it ended", runtime_clock_milliseconds()));
+    CHECK(runtime_write_session_wire(&session, wire, &refusal));
+    cJSON_Delete(refusal);
+    cJSON_Delete(wire);
+}
+
+static void a_stop_ends_the_wait_for_a_layer_that_returns(void) {
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
+    child_process child = start_standing(STANDS_LONG);
+    child_process window = start_standing(STANDS_LONG);
+    lay_serving(&child);
+    hold_front(&child, (double)window.pid, CHECK_MILLISECONDS);
+    note_as_returning();
+    CHECK(opened_until_stopped(&told, two_layers(), "a layer that returns") < STOPPED_WITHIN_MILLISECONDS);
+    CHECK(runtime_process_is_alive((double)child.pid));
+    kill_child(&window);
+    release_child(&window);
+    end_standing(&child);
+    remove_wire();
+    cJSON_Delete(told.lines);
+}
+
+static void a_stop_ends_the_wait_for_what_made_the_front_door_refuse(void) {
+    listener told = {.lines = cJSON_CreateArray(), .lock = SPISOR_MUTEX_INIT};
+    runtime_caller caller = {&told, hear, answer_stop_once_refused};
+    cJSON *layers = two_layers();
+    cJSON *arguments = cJSON_GetObjectItemCaseSensitive(layers->child, "arguments");
+    launch_session session = session_for(layers, &caller);
+    int opened = 1;
+    cJSON_ReplaceItemInArray(arguments, 0, cJSON_CreateString(REFUSE));
+    cJSON_ReplaceItemInArray(arguments, 1, cJSON_CreateString(state));
+    (void)opened_for(&session, &opened);
+    int asked = told.is_asked[RUNTIME_WAIT_OPENING];
+    if (opened || asked < ASKED_ONCE_REFUSED || asked > MOST_ASKED_ONCE_STOPPED) {
+        fprintf(stderr, "a front door that refuses: opened %d, asked %d times\n", opened, asked);
+        check_failures++;
+    }
+    lay_leaving();
+    remove_wire();
+    cJSON_Delete(layers);
+    cJSON_Delete(told.lines);
+}
+
+static int refuse_at(const char *at) {
+    runtime_processes_publication publication = {.state = at, .host_id = FRONT, .pid = (double)current_process_id(),
+                                                 .refused = "a layer beside it is gone", .fix = "start again"};
+    cJSON *refusal = NULL;
+    int is_published = runtime_processes_ready(&publication, &refusal);
+    cJSON_Delete(refusal);
+    return is_published ? 1 : 2;
 }
 
 /** Both streams of this process led into one file while it is on. */
@@ -349,6 +474,9 @@ int main(int count, char **arguments) {
         runtime_pause_milliseconds((unsigned)strtoul(arguments[2], NULL, 10));
         return 0;
     }
+    if (count > 2 && strcmp(arguments[1], REFUSE) == 0) {
+        return refuse_at(arguments[2]);
+    }
     memset(&place, 0, sizeof place);
     start_parent("caller");
     laid_out home = lay_loader(&manifest, &install);
@@ -362,6 +490,10 @@ int main(int count, char **arguments) {
     a_stop_ends_the_wait_for_another_launch();
     a_layer_that_leaves_keeps_its_time_though_the_opening_is_ended();
     a_stop_ends_the_wait_for_a_layer_that_leaves();
+    a_stop_ends_the_wait_for_a_layer_that_plans();
+    a_stop_ends_the_wait_for_a_layer_that_wakes();
+    a_stop_ends_the_wait_for_a_layer_that_returns();
+    a_stop_ends_the_wait_for_what_made_the_front_door_refuse();
     remove_wire();
     cJSON_Delete(place.environment);
     release(&home);
