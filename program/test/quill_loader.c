@@ -187,6 +187,9 @@ static int stay_open(spisor_program *program) {
     if (hosts == NULL || !register_quill(program, 1, &refusal)) {
         return refuse(program, refusal);
     }
+    char version[64];
+    snprintf(version, sizeof version, "Quill %s", spisor_program_version(program));
+    spisor_program_say_passing(program, version, NULL);
     spisor_program_say(program, "Quill is open", NULL);
     give_signal("open.opened");
     wait_for("open.release");

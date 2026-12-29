@@ -1564,7 +1564,9 @@ includes nothing but the headers in `program/` named here and the public ones of
 - `spisor_program_say` writes a message and what to do about it, with nothing in them that could command a terminal, from
   any thread. The two are one entry: one that equals the last is counted, and written with its count as that
   doubles, and `spisor_program_say_again` writes
-  each once more, with its count beside it, once an application has drawn over them.
+  each once more, with its count beside it, once an application has drawn over them. `spisor_program_say_passing`
+  writes one that is over once it was read, which is never written again.
+- `spisor_program_version` answers the version that runs, which `layers.0` is asked with.
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into

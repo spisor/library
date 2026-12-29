@@ -55,6 +55,9 @@ const cJSON *spisor_program_manifest(const spisor_program *program);
 /** The folder the program lies in, beside the files staged with it; the program's own. */
 const char *spisor_program_folder(const spisor_program *program);
 
+/** The version of the program that runs, the one its services are asked for; the program's own. */
+const char *spisor_program_version(const spisor_program *program);
+
 /**
  * The environment the program was started in, an object of strings. Where an install handed over its folders it names
  * those, so places' resolve answers the ones the program goes by; the program's own.
@@ -77,6 +80,12 @@ const char *spisor_program_cache(const spisor_program *program);
  * install has register itself keeps each, since the install reports them all.
  */
 void spisor_program_say(spisor_program *program, const char *text, const char *fix);
+
+/**
+ * spisor_program_say of an entry that is over once it was read, as that a wait goes on: spisor_program_say_again leaves it
+ * out. Any thread may call it.
+ */
+void spisor_program_say_passing(spisor_program *program, const char *text, const char *fix);
 
 /**
  * Writes the entries said so far again, each once with how often it was said beside its text, for a program whose
