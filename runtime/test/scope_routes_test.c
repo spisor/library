@@ -813,9 +813,9 @@ static void expect_a_tunnel_through_an_undeclared_proxy_refused(route_world *wor
 }
 
 /**
- * A route that refuses, fails, answers a choice that cannot be sent, or chooses a proxy its plugin's access does not
- * name refuses the request, naming the route plugin and the origin alone; nothing is sent, so the request never goes
- * directly, and the route hears nothing.
+ * A route that refuses, fails, cannot say what came of its choosing, answers a choice that cannot be sent, or chooses a
+ * proxy its plugin's access does not name refuses the request, naming the route plugin and the origin alone; nothing is
+ * sent, so the request never goes directly, and the route hears nothing.
  */
 static void a_route_that_refuses_or_chooses_wrongly_refuses_the_request(void) {
     route_world world;
@@ -827,13 +827,16 @@ static void a_route_that_refuses_or_chooses_wrongly_refuses_the_request(void) {
     if (open_world(&world, "refuser", "refusedasker")) {
         test_route route;
         char reason[TEXT_SIZE];
-        snprintf(reason, sizeof reason, "refused to choose a way for refusedasker's request to %s",
+        snprintf(reason, sizeof reason, "chose no way for refusedasker's request to %s",
                  world.server_origin);
         start_route(&route, SPISOR_REFUSED, NULL);
         expect_refused_naming_the_route(&world, &route, reason, NULL);
         end_route(&route);
         start_route(&route, SPISOR_OUT_OF_MEMORY, NULL);
-        expect_refused_naming_the_route(&world, &route, "refused to choose", NULL);
+        expect_refused_naming_the_route(&world, &route, "chose no way", NULL);
+        end_route(&route);
+        start_route(&route, SPISOR_OUTCOME_UNKNOWN, NULL);
+        expect_refused_naming_the_route(&world, &route, "chose no way", "refused");
         end_route(&route);
         start_route(&route, SPISOR_OK, NULL);
         route.proxy_user = "lonely";

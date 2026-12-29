@@ -210,7 +210,7 @@ static spisor_status ask_route(const runtime_route_holder *holder, runtime_route
     route->release_refusal(route->context, &refused);
     if (status != SPISOR_OK) {
         return refuse_formatted(refusal, ROUTE_FIX, holder->owner_id,
-                                "the route of %s refused to choose a way for %s's request to %s", holder->owner_id,
+                                "the route of %s chose no way for %s's request to %s", holder->owner_id,
                                 way->plugin, way->origin);
     }
     if (!whole) {
