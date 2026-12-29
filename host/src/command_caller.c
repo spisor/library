@@ -3,9 +3,13 @@
 #include "cli/output.h"
 #include "cli/stops.h"
 
-void host_write_line(void *context, const char *line) {
+void host_write_entry(void *context, const char *line, const char *fix) {
     (void)context;
     cli_write(1, line);
+    if (fix != NULL) {
+        cli_write(1, "\nfix: ");
+        cli_write(1, fix);
+    }
     cli_write(1, "\n");
 }
 
@@ -15,4 +19,4 @@ static int is_stopped(void *context, host_wait wait) {
     return cli_stop_code() != 0;
 }
 
-const host_caller host_command_caller = {NULL, host_write_line, is_stopped};
+const host_caller host_command_caller = {NULL, host_write_entry, is_stopped};

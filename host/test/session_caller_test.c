@@ -44,7 +44,10 @@
 
 static host_context context;
 
-/** What the caller heard, which waits it wants ended, and who ran the front door when it ended the opening. */
+/**
+ * What the caller heard, `<line>` or `<line>|<fix>`, which waits it wants ended, and who ran the front door when it ended
+ * the opening.
+ */
 typedef struct listener {
     cJSON *lines;
     volatile int ends[2];
@@ -52,8 +55,11 @@ typedef struct listener {
     double front_door;
 } listener;
 
-static void hear(void *heard, const char *line) {
-    cJSON_AddItemToArray(((listener *)heard)->lines, cJSON_CreateString(line));
+static void hear(void *heard, const char *line, const char *fix) {
+    const char *parts[3] = {line, fix == NULL ? "" : "|", fix == NULL ? "" : fix};
+    char *entry = spisor_joined_text(parts, 3);
+    cJSON_AddItemToArray(((listener *)heard)->lines, cJSON_CreateString(entry));
+    spisor_memory_release(entry);
 }
 
 static int answer_stop(void *asked, host_wait wait) {
@@ -277,6 +283,8 @@ static const char *line_of(const listener *told, int index) {
     return cJSON_GetStringValue(cJSON_GetArrayItem(told->lines, index));
 }
 
+#define WITH_FIX "spisor: said while the application runs|close \\x1b[2Jit"
+
 static void every_line_goes_to_the_caller_and_none_to_a_stream(void) {
     listener told = {.lines = cJSON_CreateArray()};
     host_caller caller = {&told, hear, answer_stop};
@@ -298,15 +306,18 @@ static void every_line_goes_to_the_caller_and_none_to_a_stream(void) {
     if (opened) {
         host_hold_for_application(&session, (double)current_process_id());
         host_tell(&session, parts, 1);
+        host_tell_with_fix(&session, parts, 1, "close \x1b[2Jit");
         host_close_session(&session);
     }
     long written = give_streams_back(&led);
     CHECK(opened);
     CHECK(written == 0);
-    CHECK(cJSON_GetArraySize(told.lines) == 3);
+    CHECK(cJSON_GetArraySize(told.lines) == 5);
     check_text(line_of(&told, 0), "spisor: the key is old\\x1b[31m", "a layer's warning");
     check_text(line_of(&told, 1), parts[0], "a line said while the application runs");
-    check_text(line_of(&told, 2), parts[0], "that line once more after it");
+    check_text(line_of(&told, 2), WITH_FIX, "one with what to do about it, as one entry");
+    check_text(line_of(&told, 3), parts[0], "that line once more after it");
+    check_text(line_of(&told, 4), WITH_FIX, "and that entry, still one");
     runtime_withdraw_ready(state, FRONT, (double)current_process_id());
     lay_leaving();
     cJSON_Delete(refusal);

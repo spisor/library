@@ -120,9 +120,7 @@ static void release_layers(const launch_session *session, double holder) {
 /** Tells the user of a layer that what, and the fix for it. */
 static void tell_about_layer(const launch_session *session, const char *what, const char *fix) {
     const char *parts[3] = {"spisor: a layer of ", session->loader_id, what};
-    const char *way_out[2] = {"fix: ", fix};
-    host_tell(session, parts, 3);
-    host_tell(session, way_out, 2);
+    host_tell_with_fix(session, parts, 3, fix);
 }
 
 static void tell_of_giving_up(const launch_session *session, const cJSON *refusal) {
@@ -229,6 +227,15 @@ static void compare_published(launch_session *session, cJSON *published) {
     session->published = published;
 }
 
+/** Tells a user who was told that the settings cannot be read that they are, so that a later time is told as another. */
+static void tell_of_read_settings(const launch_session *session) {
+    if (cJSON_GetObjectItemCaseSensitive(session->said, UNREAD_SETTINGS) != NULL) {
+        const char *parts[3] = {"spisor: the settings are read again, and ", session->loader_id, " goes on with them"};
+        host_tell(session, parts, 3);
+        cJSON_DeleteItemFromObjectCaseSensitive(session->said, UNREAD_SETTINGS);
+    }
+}
+
 /** With the lock held, starts the front door again and whatever of the rest is due, lock then given up; 1 once whole. */
 static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **refusal) {
     double deadline = runtime_clock_milliseconds() + host_forming_milliseconds(session);
@@ -243,7 +250,7 @@ static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **
     if (joined) {
         cJSON_Delete(session->refusal);
         session->refusal = NULL;
-        cJSON_DeleteItemFromObjectCaseSensitive(session->said, UNREAD_SETTINGS);
+        tell_of_read_settings(session);
     } else if (!host_is_stopping(session) && session->waited_out) {
         end_unready_front_door(session);
     }

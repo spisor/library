@@ -25,6 +25,8 @@
 
 #define ENDING_MILLISECONDS 2000
 #define POLL_MILLISECONDS 10
+#define OUT_OF_MEMORY "spisor ran out of memory"
+
 /** Long enough that one which joins at once is not told to wait. */
 #define HELD_BACK_MILLISECONDS 1000
 #define JOINS_LATER "joins at the next pause of some seconds between requests, as it would cut a running one"
@@ -80,13 +82,15 @@ int host_is_held_by_others(const launch_session *session) {
 
 static void tell_of_unread_windows(const launch_session *session, const runtime_session_place *place) {
     char *folder = runtime_session_windows_folder(place);
-    const char *parts[9] = {"spisor: which windows of ", session->loader_id, " are open cannot be read at ",
-                            folder == NULL ? "its notes" : folder,
-                            ", so its session goes on as if one was\nfix: close every window of ", session->loader_id,
-                            ", then remove ", folder == NULL ? "them" : folder, "\n"};
+    const char *parts[5] = {"spisor: which windows of ", session->loader_id, " are open cannot be read at ",
+                            folder == NULL ? "its notes" : folder, ", so its session goes on as if one was"};
+    const char *way_out[4] = {"close every window of ", session->loader_id, ", then remove ",
+                              folder == NULL ? "them" : folder};
     if (cJSON_GetObjectItemCaseSensitive(session->said, UNREAD_WINDOWS) == NULL &&
         cJSON_AddTrueToObject(session->said, UNREAD_WINDOWS) != NULL) {
-        host_tell(session, parts, 9);
+        char *fix = spisor_joined_text(way_out, 4);
+        host_tell_with_fix(session, parts, 5, fix);
+        spisor_memory_release(fix);
     }
     spisor_memory_release(folder);
 }
@@ -166,40 +170,62 @@ static char *shown_text(const char *const *parts, size_t count) {
     return shown;
 }
 
-static void say_shown(const launch_session *session, const char *shown) {
+static void say_shown(const launch_session *session, const char *shown, const char *fix) {
     if (session->caller != NULL) {
-        session->caller->say(session->caller->context, shown == NULL ? "spisor ran out of memory" : shown);
+        session->caller->say(session->caller->context, shown, fix);
     }
 }
 
 void host_tell_for_now(const launch_session *session, const char *const *parts, size_t count) {
     char *shown = shown_text(parts, count);
-    say_shown(session, shown);
+    say_shown(session, shown == NULL ? OUT_OF_MEMORY : shown, NULL);
+    spisor_memory_release(shown);
+}
+
+/** The entry as a launch note holds it, each of its lines with its end; NULL when memory runs out. */
+static cJSON *noted_entry(const char *line, const char *fix) {
+    const char *parts[5] = {line, "\n", "fix: ", fix, "\n"};
+    char *text = spisor_joined_text(parts, fix == NULL ? 2 : 5);
+    cJSON *entry = text == NULL ? NULL : cJSON_CreateString(text);
+    spisor_memory_release(text);
+    return entry;
+}
+
+static cJSON *told_entry(const char *line, const char *fix) {
+    cJSON *entry = cJSON_CreateObject();
+    if (entry != NULL && (cJSON_AddStringToObject(entry, "line", line) == NULL ||
+                          (fix != NULL && cJSON_AddStringToObject(entry, "fix", fix) == NULL))) {
+        cJSON_Delete(entry);
+        entry = NULL;
+    }
+    return entry;
+}
+
+void host_tell_with_fix(const launch_session *session, const char *const *parts, size_t count, const char *fix) {
+    char *shown = shown_text(parts, count);
+    char *way_out = fix == NULL ? NULL : shown_text(&fix, 1);
+    const char *line = shown == NULL ? OUT_OF_MEMORY : shown;
+    int is_before = session->told == NULL;
+    say_shown(session, line, way_out);
+    cJSON *kept = is_before ? noted_entry(line, way_out) : told_entry(line, way_out);
+    if (kept != NULL && !cJSON_AddItemToArray(is_before ? session->told_before : session->told, kept)) {
+        cJSON_Delete(kept);
+    }
+    spisor_memory_release(way_out);
     spisor_memory_release(shown);
 }
 
 void host_tell(const launch_session *session, const char *const *parts, size_t count) {
-    char *shown = shown_text(parts, count);
-    int is_before = session->told == NULL;
-    const char *line[2] = {shown == NULL ? "spisor ran out of memory" : shown, is_before ? "\n" : ""};
-    say_shown(session, shown);
-    cJSON *lines = is_before ? session->told_before : session->told;
-    char *whole = lines == NULL ? NULL : spisor_joined_text(line, 2);
-    cJSON *kept = whole == NULL ? NULL : cJSON_CreateString(whole);
-    if (kept != NULL && !cJSON_AddItemToArray(lines, kept)) {
-        cJSON_Delete(kept);
-    }
-    spisor_memory_release(whole);
-    spisor_memory_release(shown);
+    host_tell_with_fix(session, parts, count, NULL);
 }
 
 void host_tell_again(const launch_session *session) {
-    const cJSON *text;
+    const cJSON *entry;
     if (!session->is_told_again) {
         return;
     }
-    cJSON_ArrayForEach(text, session->told) {
-        say_shown(session, text->valuestring);
+    cJSON_ArrayForEach(entry, session->told) {
+        say_shown(session, runtime_json_text(entry, "line"), runtime_json_text(entry, "fix"));
     }
 }
 
