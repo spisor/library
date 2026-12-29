@@ -12,6 +12,11 @@
 #include "runtime/session.h"
 #include "text_copy.h"
 #include "recorded_hints.h"
+#include "thread.h"
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #define KEEPER_WORD "session"
 #define RESTARTS 40
@@ -589,6 +594,57 @@ static socket_handle impatient_client(void) {
     return client;
 }
 
+/** Measures, for as long as it runs, how long a fixed pause and the start of a program that does nothing take. */
+typedef struct ruler {
+    runtime_thread thread;
+    volatile int is_over;
+    int count;
+    double at[4000];
+    double paused[4000];
+    double started[4000];
+} ruler;
+
+static void measure(void *argument) {
+    ruler *self = argument;
+    while (!self->is_over && self->count < 4000) {
+        double since = runtime_now_milliseconds();
+        runtime_pause_milliseconds(200);
+        double paused = runtime_now_milliseconds();
+#if !defined(_WIN32)
+        pid_t child = fork();
+        if (child == 0) {
+            execl("/usr/bin/true", "true", (char *)NULL);
+            _exit(127);
+        }
+        waitpid(child, NULL, 0);
+#endif
+        self->at[self->count] = since;
+        self->paused[self->count] = paused - since;
+        self->started[self->count] = runtime_now_milliseconds() - paused;
+        self->count++;
+    }
+}
+
+static double silence_since = 0;
+
+/** What the ruler found worst while the silence lasted, and in the middle of its whole time. */
+static void say_measured(const ruler *self, double silence) {
+    double paused = 0;
+    double started = 0;
+    double pause_sum = 0;
+    double start_sum = 0;
+    for (int index = 0; index < self->count; index++) {
+        double end = self->at[index] + self->paused[index] + self->started[index];
+        int is_during = end > silence_since && self->at[index] < silence_since + silence;
+        paused = is_during && self->paused[index] > paused ? self->paused[index] : paused;
+        started = is_during && self->started[index] > started ? self->started[index] : started;
+        pause_sum += self->paused[index];
+        start_sum += self->started[index];
+    }
+    printf("LATE silence %.0f pause %.0f start %.0f meanpause %.0f meanstart %.0f\n", silence, paused, started,
+           pause_sum / self->count, start_sum / self->count);
+}
+
 /**
  * The longest a server left a request unanswered until its second run answered one, or milliseconds were over, a silence
  * that had not ended by then included.
@@ -603,6 +659,7 @@ static double longest_silence(const server *opened, double milliseconds) {
         int runs = count_starts(opened, "runs");
         if (hears_doubled(asks_over(impatient_client(), "21 other\n"), &process)) {
             double now = runtime_now_milliseconds();
+            silence_since = now - answered > longest ? answered : silence_since;
             longest = now - answered > longest ? now - answered : longest;
             answered = now;
             is_second = runs > 1;
@@ -632,7 +689,12 @@ static void a_provider_that_comes_in_late_cuts_no_answer(void) {
     socket_handle running = asks("9000 own\n");
     CHECK(is_layer_replaced(&world, LOADER_ID, anchor, 8000));
     expect_runs(&only, 1, "a late provider, while the server still answers");
+    static ruler measured;
+    CHECK(runtime_thread_start(&measured.thread, measure, &measured));
     double silence = longest_silence(&only, 2 * REPAIR_MILLISECONDS);
+    measured.is_over = 1;
+    runtime_thread_join(&measured.thread);
+    say_measured(&measured, silence);
     printf("a provider comes in late: at most %.0f ms without an answer\n", silence);
     CHECK(!SWAP_BUDGET_HOLDS || silence < SWAP_MILLISECONDS);
     expect_runs(&only, 2, "a late provider");

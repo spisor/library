@@ -4,3 +4,5 @@ parity/expected/** -text
 runtime/test/fixtures/** -text
 host/test/fixtures/** -text
 install/* text eol=lf
+*.sh text eol=lf
+old.txt text eol=lf
