@@ -92,8 +92,11 @@ void runtime_hold_layers_for(runtime_layers_session *session, double process, do
 /** The same for the application a command started itself, whose hold begins the watch (is_watched_later). */
 void runtime_hold_for_launched(runtime_layers_session *session, double process);
 
-/** Closes the session, once; one closed already is left as it is. */
-void runtime_close_layers(runtime_layers_session *session);
+/**
+ * Closes the session, once; one closed already is left as it is. 0 when memory ran out for a hold: the session is then
+ * open still, though watched no more, and may be closed again.
+ */
+int runtime_close_layers(runtime_layers_session *session);
 
 /** Closes the session when it is open and frees it, so this process may open another; NULL does nothing. */
 void runtime_free_layers_session(runtime_layers_session *session);

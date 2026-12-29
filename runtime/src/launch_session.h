@@ -116,9 +116,18 @@ void runtime_hold_beside_watch(launch_session *session, double application, doub
 void runtime_start_watching(launch_session *session);
 
 /**
- * Ends the watch, a repair under way included, says once more what the user was told while the application
- * ran, releases every hold of the launch and its application, and frees.
+ * Ends the watch, a repair under way included, and gives back every hold of the launch and its application, saying which
+ * is refused. 0 when memory ran out for one, all others given back, after which it may be called again.
  */
+int runtime_give_session_back(launch_session *session);
+
+/**
+ * Says once more what the user was told while the application ran, waits for the layers nobody holds to leave, and
+ * frees: the end of a session that was given back.
+ */
+void runtime_end_session(launch_session *session);
+
+/** Both of them, where nobody could try again: a hold that memory ran out for is said too. */
 void runtime_close_session(launch_session *session);
 
 #endif
