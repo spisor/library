@@ -269,12 +269,16 @@ static int is_given_up(const spisor_quiet_run *asked) {
     return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
 }
 
+static int is_left(const spisor_quiet_run *asked) {
+    return asked->is_left != NULL && asked->is_left(asked->left_by);
+}
+
 /** Whether the child is waited for no longer: a stopped one for as long as it may take to end, any other until deadline. */
 static int is_time_up(windows_run *run, ULONGLONG now, ULONGLONG deadline) {
     if (run->stop != NULL && spisor_process_stop_has_stopped(run->stop)) {
         return now >= ending_until(run);
     }
-    return now >= deadline || is_given_up(run->asked);
+    return now >= deadline || is_given_up(run->asked) || is_left(run->asked);
 }
 
 /**
@@ -315,6 +319,10 @@ static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
     DWORD code = 0;
     if (!await_end(run, process)) {
         take_job_back(run);
+        if (!run->is_stopped && is_left(run->asked)) {
+            end.outcome = SPISOR_QUIET_LEFT;
+            return end;
+        }
         end.outcome = run->is_stopped ? SPISOR_QUIET_STOPPED : SPISOR_QUIET_TIMED_OUT;
         end.exit_code = run->is_stopped ? spisor_process_stop_exit_code() : 0;
         end.may_still_run = run->job.handle == NULL && !end_process(run, process);
@@ -329,9 +337,10 @@ static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
     return end;
 }
 
-/** Ends what the child left in its job, or lets it go when the child ended by itself and the run leaves the rest. */
+/** Ends what runs in the job, or lets it go when the child was left, or ended by itself and the run leaves the rest. */
 static void end_rest(windows_run *run, spisor_quiet_end *end) {
-    if (run->job.handle != NULL && end->outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest) {
+    int goes_on = end->outcome == SPISOR_QUIET_LEFT || (end->outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest);
+    if (run->job.handle != NULL && goes_on) {
         spisor_windows_job_let_go(&run->job);
     } else if (run->job.handle != NULL && !spisor_windows_job_end(&run->job, ending_until(run))) {
         end->may_still_run = 1;
@@ -378,6 +387,7 @@ spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
 void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_REASON_BYTES]) {
     const char *said = end->outcome == SPISOR_QUIET_TIMED_OUT ? "it did not exit in time and was stopped"
                        : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
+                       : end->outcome == SPISOR_QUIET_LEFT    ? SPISOR_QUIET_GOES_ON
                                                               : "Windows did not say how it ended";
     const char *behind = end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : "";
     if (end->outcome == SPISOR_QUIET_NOT_STARTED) {

@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "asker.h"
 
 #include <stdio.h>
@@ -7,6 +11,7 @@
 #include "allocation.h"
 #include "check.h"
 #include "file_times.h"
+#include "pause.h"
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
 #include "spisor/mutex.h"
@@ -16,6 +21,10 @@
 #define PATIENT_MILLISECONDS 60000
 #define STARTED SCRATCH_PATH "/started"
 #define SAY(output, errors, code) "[\"say\", \"" output "\", \"" errors "\", \"" code "\"]"
+#define OUTLIVED SCRATCH_PATH "/outlived"
+#define OUTLIVE "[\"outlive\", \"" SCRATCH_PATH "\"]"
+/** Far below what a command that outlives takes. */
+#define AT_ONCE_MILLISECONDS 3000
 #define STAY "[\"stay\", \"" SCRATCH_PATH "\"]"
 #define SAY_LATE "[\"say-late\", \"" SCRATCH_PATH "\", \"3\"]"
 
@@ -50,10 +59,12 @@ static cJSON *read_said(const spisor_program_asked_place *place, const cli_quiet
 }
 
 static const char *const NO_WORDS[] = {NULL};
-static const spisor_program_question QUESTION = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 0};
-static const spisor_program_question CHANGE = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 1};
-static const spisor_program_question SHORT_QUESTION = {NO_WORDS, 1500, read_said, 0};
-static const spisor_program_question SHORT_CHANGE = {NO_WORDS, 1500, read_said, 1};
+static const spisor_program_question QUESTION = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 0, 0};
+static const spisor_program_question CHANGE = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 1, 0};
+static const spisor_program_question LASTING_QUESTION = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 0, 1};
+static const spisor_program_question LASTING_CHANGE = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 1, 1};
+static const spisor_program_question SHORT_QUESTION = {NO_WORDS, 1500, read_said, 0, 0};
+static const spisor_program_question SHORT_CHANGE = {NO_WORDS, 1500, read_said, 1, 0};
 
 static int ask(spisor_program_asker *asker, const char *words) {
     cJSON *more = cJSON_Parse(words);
@@ -89,11 +100,12 @@ static void expect_failed(const spisor_program_answer *answer, const char *said,
     CHECK(fix == NULL || (told != NULL && strcmp(told, fix) == 0));
 }
 
-static void wait_until_started(void) {
+static void wait_for_mark(const char *path) {
     double end = runtime_now_milliseconds() + PATIENT_MILLISECONDS;
-    while (spisor_probe_file(STARTED) != SPISOR_FILE_PRESENT && runtime_now_milliseconds() < end) {
+    while (spisor_probe_file(path) != SPISOR_FILE_PRESENT && runtime_now_milliseconds() < end) {
+        runtime_pause_milliseconds(1);
     }
-    CHECK(spisor_probe_file(STARTED) == SPISOR_FILE_PRESENT);
+    CHECK(spisor_probe_file(path) == SPISOR_FILE_PRESENT);
 }
 
 /** An asker of question that is running words, which mark that they started. */
@@ -102,7 +114,7 @@ static spisor_program_asker *open_running(const spisor_program_asked_place *plac
     remove(STARTED);
     spisor_program_asker *asker = spisor_program_open_asker(place, question);
     CHECK(ask(asker, words));
-    wait_until_started();
+    wait_for_mark(STARTED);
     return asker;
 }
 
@@ -123,7 +135,7 @@ static void an_answer_comes_with_its_time_and_is_told(void) {
 
 static void the_words_of_the_question_come_first(void) {
     static const char *const WORDS[] = {"say", "pear", NULL};
-    const spisor_program_question question = {WORDS, PATIENT_MILLISECONDS, read_said, 0};
+    const spisor_program_question question = {WORDS, PATIENT_MILLISECONDS, read_said, 0, 0};
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
     spisor_program_asker *asker = spisor_program_open_asker(&place, &question);
     CHECK(ask(asker, "[\"\", \"0\"]"));
@@ -188,6 +200,44 @@ static void a_change_ends_beside_a_page_that_is_left(void) {
     spisor_program_free_answer(&answer);
     spisor_program_close_asker(asker);
     CHECK(times_rung(&bell) == 2);
+}
+
+/** Leaves by leave a question whose command goes on, which takes no time, and waits for the command to come to its end. */
+static void goes_on_without_the_asker(void (*leave)(spisor_program_asker *asker)) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    remove(OUTLIVED);
+    spisor_program_asker *asker = open_running(&place, &LASTING_QUESTION, OUTLIVE);
+    double left_at = runtime_now_milliseconds();
+    leave(asker);
+    CHECK(runtime_now_milliseconds() - left_at < AT_ONCE_MILLISECONDS);
+    CHECK(spisor_probe_file(OUTLIVED) != SPISOR_FILE_PRESENT);
+    wait_for_mark(OUTLIVED);
+}
+
+static void ask_another_and_close(spisor_program_asker *asker) {
+    spisor_program_leave_asker(asker);
+    CHECK(ask(asker, SAY("plum", "", "0")));
+    spisor_program_answer answer = settled(asker);
+    expect_said(&answer, "plum", "asked anew while the one before goes on");
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+}
+
+static void a_command_that_goes_on_outlives_its_question(void) {
+    goes_on_without_the_asker(ask_another_and_close);
+    goes_on_without_the_asker(spisor_program_close_asker);
+}
+
+static void a_change_that_goes_on_says_to_look_again(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    remove(OUTLIVED);
+    spisor_program_asker *asker = open_running(&place, &LASTING_CHANGE, OUTLIVE);
+    spisor_program_stop_asker(asker);
+    spisor_program_answer answer = look(asker);
+    expect_failed(&answer, "goes on by itself", SPISOR_PROGRAM_LOOK_AGAIN);
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+    wait_for_mark(OUTLIVED);
 }
 
 static void a_change_cut_short_says_to_look_again(void) {
@@ -263,6 +313,8 @@ int main(void) {
     a_failure_keeps_the_last_answer_as_an_earlier_one();
     a_question_that_is_left_was_never_asked();
     a_change_ends_beside_a_page_that_is_left();
+    a_command_that_goes_on_outlives_its_question();
+    a_change_that_goes_on_says_to_look_again();
     a_change_cut_short_says_to_look_again();
     what_takes_too_long_has_failed();
     a_program_that_is_not_there_has_failed();
