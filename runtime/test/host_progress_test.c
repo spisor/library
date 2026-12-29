@@ -227,7 +227,7 @@ static void a_serve_run_started_publishes_that_it_is_ready(void) {
     "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
-    "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 34567, "                                     \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 0, "                                         \
     "\"placeholderAuthorization\": \"Bearer sk-ant-loader-proxy\"}}}, "                                       \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:proxy.placeholderAuthorization\"}, "             \
     "\"access\": [{\"kind\": \"network\", \"target\": \"example.com\", \"mode\": \"connect\"}, "                \

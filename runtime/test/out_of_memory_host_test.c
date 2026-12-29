@@ -46,7 +46,7 @@ typedef enum crossing_case {
     "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
-    "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 34567, "                                     \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 0, "                                         \
     "\"placeholderAuthorization\": \"Bearer sk-ant-loader-proxy\"}}}, "                                       \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:proxy.placeholderAuthorization\"}, "             \
     "\"access\": [{\"kind\": \"port\", \"target\": \"setting:proxy.port\", \"mode\": \"listen\"}]}"
@@ -279,6 +279,8 @@ typedef struct progress_case {
     /** The manifest plugin `a` is installed with, and the loader standard written for the run, NULL for none. */
     const char *manifest;
     const char *standard;
+    /** What the clean run's answer holds besides, or NULL. */
+    const char *published;
 } progress_case;
 
 static void put_status(const char *call, weivel_status status) {
@@ -455,7 +457,8 @@ static uint64_t every_progress_failure(const void *progress, uint64_t failed_bef
     run_progress(each, 0, &failed, &allocations);
     snprintf(clean, sizeof clean, "%s", printed);
     snprintf(expected, sizeof expected, "exit %u;", (unsigned)each->exit_code);
-    if (failed || strstr(clean, expected) == NULL) {
+    if (failed || strstr(clean, expected) == NULL ||
+        (each->published != NULL && strstr(clean, each->published) == NULL)) {
         fprintf(stderr, "%s: a clean run answered \"%s\"\n", each->label, clean);
         check_failures++;
     }
@@ -657,7 +660,9 @@ static void every_failure_of_a_secret_action(void) {
 static void every_failure_of_one_layer(failure_part part) {
     static const char *const serve[2] = {LAYER_LANGUAGE, LOADER};
     static const char *const undeclared[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "wave", "{}"};
+    int port = runtime_free_port_after(20000 + 1000 * (int)part.number);
     char port_setting[64];
+    char address[64];
     char result_path[2048];
     const char *const with_result[7] = {LAYER_LANGUAGE, LOADER, "action", "a", "greet", "{\"name\": \"you\"}",
                                         result_path};
@@ -665,18 +670,18 @@ static void every_failure_of_one_layer(failure_part part) {
                                 {"an action start and its stop", with_result, 7, WEIVEL_STATUS_OK},
                                 {"an undeclared action's start", undeclared, 6, WEIVEL_STATUS_REFUSED}};
     const progress_case progress_cases[] = {
-        {"a held serve run's started and tick", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, NULL, NULL},
-        {"a serve run's tick no holder keeps", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 0, 0, NULL, NULL},
-        {"a serve run's refused plugin", serve, 2, WEIVEL_STANDARD_HOST_REFUSED, 0, 0, NULL, NULL},
-        {"an action run's started and finished", with_result, 7, WEIVEL_STANDARD_HOST_ACTIVATED, 0, 0, NULL, NULL},
+        {"a held serve run's started and tick", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, NULL, NULL, NULL},
+        {"a serve run's tick no holder keeps", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 0, 0, NULL, NULL, NULL},
+        {"a serve run's refused plugin", serve, 2, WEIVEL_STANDARD_HOST_REFUSED, 0, 0, NULL, NULL, NULL},
+        {"an action run's started and finished", with_result, 7, WEIVEL_STANDARD_HOST_ACTIVATED, 0, 0, NULL, NULL, NULL},
         {"a front door's environment", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, LISTENING_MANIFEST,
-         PROXY_STANDARD},
+         PROXY_STANDARD, address},
         {"a front door on a port the system picks", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, ANY_PORT_MANIFEST,
-         PROXY_STANDARD}};
+         PROXY_STANDARD, NULL}};
     start_host_world("out-of-memory-host");
     snprintf(result_path, sizeof result_path, "%s/results/7-1.json", state);
-    snprintf(port_setting, sizeof port_setting, "{\"proxy\": {\"port\": %d}}",
-             runtime_free_port_after(20000 + 1000 * (int)part.number));
+    snprintf(port_setting, sizeof port_setting, "{\"proxy\": {\"port\": %d}}", port);
+    snprintf(address, sizeof address, "\"http://127.0.0.1:%d\"", port);
     write_in(portable, "access/a.json", port_setting);
     list_plugin("a", "1.1.0", "1.1.0");
     write_catalog();
