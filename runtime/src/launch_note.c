@@ -15,22 +15,51 @@ static const char *value_in(const cJSON *environment, const char *name) {
     return spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
 }
 
-/** The note environment carries; NULL for none or one that is no JSON, or with *out_of_memory set. */
-static cJSON *read_note(const cJSON *environment, int *out_of_memory) {
-    const char *text = value_in(environment, RUNTIME_LAUNCH_NOTE);
-    *out_of_memory = 0;
-    return text == NULL ? NULL : runtime_parse_node_json((const uint8_t *)text, strlen(text), out_of_memory);
+static int is_noted(const char *text) {
+    return text != NULL && text[0] != '\0';
 }
 
 cJSON *runtime_launch_note_in(const cJSON *environment) {
+    const char *text = value_in(environment, RUNTIME_LAUNCH_NOTE);
     int out_of_memory = 0;
-    return read_note(environment, &out_of_memory);
+    return is_noted(text) ? runtime_parse_node_json((const uint8_t *)text, strlen(text), &out_of_memory) : NULL;
 }
 
 /** What note says was changed, NULL for one of another shape, as any program may have written it. */
 static const cJSON *changed_in(const cJSON *note) {
     const cJSON *changed = member(note, "changed");
+    const cJSON *change;
+    cJSON_ArrayForEach(change, changed) {
+        if (!cJSON_IsObject(change)) {
+            return NULL;
+        }
+    }
     return cJSON_IsObject(changed) ? changed : NULL;
+}
+
+/**
+ * The note an environment carries. `is_unread` where one could not be read, here or in a launch around: which variables
+ * hold a secret of a launch further out is then unknown. `is_unreadable` while no launch has told the user of it.
+ */
+typedef struct carried_note {
+    cJSON *json;
+    const cJSON *changed;
+    int is_unreadable;
+    int is_unread;
+} carried_note;
+
+/** Reads the note of environment into note, whose json the caller frees; 0 when memory runs out. */
+static int read_note(const cJSON *environment, carried_note *note) {
+    const char *text = value_in(environment, RUNTIME_LAUNCH_NOTE);
+    int out_of_memory = 0;
+    *note = (carried_note){0};
+    if (is_noted(text)) {
+        note->json = runtime_parse_node_json((const uint8_t *)text, strlen(text), &out_of_memory);
+        note->changed = changed_in(note->json);
+        note->is_unreadable = note->changed == NULL || cJSON_IsTrue(member(note->json, "unreadable"));
+        note->is_unread = note->is_unreadable || cJSON_IsTrue(member(note->json, "unread"));
+    }
+    return !out_of_memory;
 }
 
 static int is_secret(const cJSON *change) {
@@ -105,51 +134,70 @@ static int add_note_text(cJSON *environment, const cJSON *note) {
     return added;
 }
 
-/** Adds a note of the secrets alone that `noted` has, none for none; 0 when memory runs out. */
-static int add_note_of_secrets(cJSON *users, const cJSON *noted) {
+static int add_mark(cJSON *note, const char *name, int is_marked) {
+    return !is_marked || cJSON_AddTrueToObject(note, name) != NULL;
+}
+
+/** Adds a note of what `carried` keeps from others: its secrets' names, and that it is unread; 0 when memory runs out. */
+static int add_note_of_secrets(cJSON *users, const carried_note *carried) {
     cJSON *note = cJSON_CreateObject();
     cJSON *changed = cJSON_AddObjectToObject(note, "changed");
-    int added = changed != NULL && add_secret_names(changed, noted) &&
-                (changed->child == NULL || add_note_text(users, note));
+    int added = changed != NULL && add_secret_names(changed, carried->changed) && 
+                add_mark(note, carried->is_unreadable ? "unreadable" : "unread", carried->is_unread) &&
+                ((changed->child == NULL && !carried->is_unread) || add_note_text(users, note));
     cJSON_Delete(note);
     return added;
 }
 
 cJSON *runtime_users_environment(const cJSON *environment) {
-    int out_of_memory = 0;
-    cJSON *note = read_note(environment, &out_of_memory);
-    const cJSON *changed = changed_in(note);
-    cJSON *users = out_of_memory ? NULL : cJSON_CreateObject();
-    if (users != NULL && !(add_untouched(users, environment, changed) && add_replaced(users, environment, changed) &&
-                           add_note_of_secrets(users, changed))) {
+    carried_note note;
+    cJSON *users = read_note(environment, &note) ? cJSON_CreateObject() : NULL;
+    if (users != NULL && !(add_untouched(users, environment, note.changed) &&
+                           add_replaced(users, environment, note.changed) && add_note_of_secrets(users, &note))) {
         cJSON_Delete(users);
         users = NULL;
     }
-    cJSON_Delete(note);
+    cJSON_Delete(note.json);
     return users;
 }
 
-cJSON *runtime_unrestored_names(const cJSON *environment) {
-    int out_of_memory = 0;
-    cJSON *note = read_note(environment, &out_of_memory);
-    cJSON *names = out_of_memory ? NULL : cJSON_CreateArray();
-    const cJSON *change;
-    cJSON_ArrayForEach(change, changed_in(note)) {
-        cJSON *name = is_secret(change) ? cJSON_CreateString(change->string) : NULL;
-        if (is_secret(change) && !cJSON_AddItemToArray(names, name)) {
-            cJSON_Delete(name);
-            cJSON_Delete(names);
-            names = NULL;
-            break;
-        }
+static int append_name(cJSON *names, const char *name) {
+    cJSON *text = cJSON_CreateString(name);
+    if (cJSON_AddItemToArray(names, text)) {
+        return 1;
     }
-    cJSON_Delete(note);
+    cJSON_Delete(text);
+    return 0;
+}
+
+cJSON *runtime_unrestored_names(const cJSON *environment) {
+    carried_note note;
+    cJSON *names = read_note(environment, &note) ? cJSON_CreateArray() : NULL;
+    int added = names != NULL && (!note.is_unreadable || append_name(names, RUNTIME_LAUNCH_NOTE));
+    const cJSON *change;
+    cJSON_ArrayForEach(change, note.changed) {
+        added = added && (!is_secret(change) || append_name(names, change->string));
+    }
+    cJSON_Delete(note.json);
+    if (!added) {
+        cJSON_Delete(names);
+        return NULL;
+    }
     return names;
 }
 
-static int names_variable(const cJSON *names, const char *variable) {
+/** The variables to note by their name alone: those `names` has, or with `are_all` every one. */
+typedef struct secret_names {
+    const cJSON *names;
+    int are_all;
+} secret_names;
+
+static int names_variable(const secret_names *secrets, const char *variable) {
     const cJSON *name;
-    cJSON_ArrayForEach(name, names) {
+    if (secrets->are_all) {
+        return 1;
+    }
+    cJSON_ArrayForEach(name, secrets->names) {
         if (spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, name->valuestring, variable)) {
             return 1;
         }
@@ -157,7 +205,7 @@ static int names_variable(const cJSON *names, const char *variable) {
     return 0;
 }
 
-static int add_change(cJSON *changed, const cJSON *secrets, const char *name, const char *set, const char *before) {
+static int add_change(cJSON *changed, const secret_names *secrets, const char *name, const char *set, const char *before) {
     int is_note = spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, name, RUNTIME_LAUNCH_NOTE);
     if (is_note || is_secret(change_of(changed, name))) {
         return 1;
@@ -171,7 +219,8 @@ static int add_change(cJSON *changed, const cJSON *secrets, const char *name, co
 }
 
 /** Adds every variable in which environment differs from before; 0 when memory runs out. */
-static int add_changes(cJSON *changed, const cJSON *environment, const cJSON *before, const cJSON *secrets) {
+static int add_changes(cJSON *changed, const cJSON *environment, const cJSON *before,
+                       const secret_names *secrets) {
     const cJSON *variable;
     cJSON_ArrayForEach(variable, environment) {
         const char *own = value_in(before, variable->string);
@@ -189,22 +238,25 @@ static int add_changes(cJSON *changed, const cJSON *environment, const cJSON *be
     return 1;
 }
 
-/** Adds the names of the secrets the note environment carries has; 0 when memory runs out. */
-static int add_secrets_around(cJSON *changed, const cJSON *environment) {
-    int out_of_memory = 0;
-    cJSON *note = read_note(environment, &out_of_memory);
-    int added = !out_of_memory && add_secret_names(changed, changed_in(note));
-    cJSON_Delete(note);
+/** Adds the names of the secrets the note environment carries has, *is_unread set for one unread; 0 when memory runs out. */
+static int add_secrets_around(cJSON *changed, const cJSON *environment, int *is_unread) {
+    carried_note note;
+    int added = read_note(environment, &note) && add_secret_names(changed, note.changed);
+    *is_unread = *is_unread || note.is_unread;
+    cJSON_Delete(note.json);
     return added;
 }
 
 int runtime_add_launch_note(cJSON *environment, const cJSON *before, const cJSON *secrets, const char *loader_id) {
     cJSON *note = cJSON_CreateObject();
     cJSON *changed = cJSON_AddObjectToObject(note, "changed");
-    int is_whole = changed != NULL && add_secrets_around(changed, before) && add_secrets_around(changed, environment) &&
-                   add_changes(changed, environment, before, secrets) &&
+    secret_names named = {secrets, 0};
+    int is_whole = changed != NULL && add_secrets_around(changed, before, &named.are_all) &&
+                   add_secrets_around(changed, environment, &named.are_all) &&
+                   add_changes(changed, environment, before, &named) && 
+                   add_mark(note, "unread", named.are_all) &&
                    cJSON_AddStringToObject(note, "loader", loader_id) != NULL;
-    cJSON_DeleteItemFromObject(environment, RUNTIME_LAUNCH_NOTE);
+    spisor_drop_environment_variable(environment, RUNTIME_LAUNCH_NOTE, RUNTIME_HOST_IS_WINDOWS);
     int added = is_whole && add_note_text(environment, note);
     cJSON_Delete(note);
     return added;

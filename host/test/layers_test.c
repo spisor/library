@@ -876,6 +876,26 @@ static void a_secret_named_by_the_program_is_noted_without_its_values(void) {
     CHECK(service()->add_note(service()->context, &argument, &noted, NULL) == SPISOR_MALFORMED);
 }
 
+/** A program that names nothing itself, inside a launch whose note is broken. */
+static void beside_a_broken_note_no_value_is_noted(void) {
+    static const runtime_variable FOUND[] = {{"ACME_TOKEN", "outer-secret"}, {"SPISOR_LAUNCH", "{"}};
+    static const runtime_variable GIVEN[] = {{"ACME_TOKEN", "inner"}};
+    runtime_layers_note_argument argument = {sizeof argument, LOADER_ID, FOUND, 2, NULL, 0, NULL, 0};
+    runtime_layers_environment_answer users = SPISOR_INIT(runtime_layers_environment_answer);
+    runtime_layers_environment_answer noted = SPISOR_INIT(runtime_layers_environment_answer);
+    CHECK(service()->users_environment(service()->context, &argument, &users, NULL) == SPISOR_OK);
+    CHECK(users.kept_count == 1 && strcmp(users.kept[0], "SPISOR_LAUNCH") == 0);
+    argument.given = GIVEN;
+    argument.given_count = 1;
+    argument.users = users.variables;
+    argument.users_count = users.variable_count;
+    CHECK(service()->add_note(service()->context, &argument, &noted, NULL) == SPISOR_OK);
+    const char *note = value_of(&noted, "SPISOR_LAUNCH");
+    CHECK(note != NULL && strstr(note, "ACME_TOKEN") != NULL && strstr(note, "outer-secret") == NULL);
+    service()->release_environment_answer(service()->context, &noted);
+    service()->release_environment_answer(service()->context, &users);
+}
+
 static void a_call_without_what_it_needs_is_malformed(void) {
     runtime_layers_open_argument argument = {sizeof argument, LOADER_ID, VERSION, NULL, NULL, NULL, NULL, 0, 0};
     runtime_layers_caller deaf = {sizeof deaf, NULL, NULL, answer_stop};
@@ -950,6 +970,7 @@ typedef struct layers_case {
 static const layers_case cases[] = {
     CASE(a_call_without_what_it_needs_is_malformed),
     CASE(the_users_environment_is_told_without_a_session),
+    CASE(beside_a_broken_note_no_value_is_noted),
     CASE(a_secret_named_by_the_program_is_noted_without_its_values),
     CASE(a_released_answer_keeps_no_secret),
     CASE(a_session_is_held_for_one_running_process_at_a_time_beside_this_one),
