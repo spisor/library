@@ -297,10 +297,21 @@ static int is_given_up(const spisor_quiet_run *asked) {
     return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
 }
 
+static int is_left(const spisor_quiet_run *asked) {
+    return asked->is_left != NULL && asked->is_left(asked->left_by);
+}
+
 /** Whether the child is waited for no longer: a stopped one for as long as it may take to end, any other until deadline. */
 static int is_time_up(posix_run *run, double deadline) {
     double now = spisor_monotonic_milliseconds();
-    return run->is_stopped ? now >= ending_until(run) : now > deadline || is_given_up(run->asked);
+    return run->is_stopped ? now >= ending_until(run) : now > deadline || is_given_up(run->asked) || is_left(run->asked);
+}
+
+/** Waits no longer for the child, which is reaped once it ends. */
+static void leave_child(posix_run *run) {
+    take_group_back(run);
+    run->stop = NULL;
+    spisor_reap_by(run->child, 0);
 }
 
 static spisor_quiet_end await_end(posix_run *run) {
@@ -317,6 +328,11 @@ static spisor_quiet_end await_end(posix_run *run) {
         }
         if (reaped < 0) {
             end.outcome = SPISOR_QUIET_LOST;
+            return end;
+        }
+        if (is_time_up(run, deadline) && !run->is_stopped && is_left(run->asked)) {
+            leave_child(run);
+            end.outcome = SPISOR_QUIET_LEFT;
             return end;
         }
         if (is_time_up(run, deadline)) {
@@ -341,7 +357,7 @@ static spisor_quiet_end run_child(posix_run *run) {
         return end;
     }
     spisor_quiet_end end = await_end(run);
-    if (end.outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest) {
+    if (end.outcome == SPISOR_QUIET_LEFT || (end.outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest)) {
         spisor_group_watcher_let_go(&run->watcher);
     } else if (!spisor_group_watcher_release(&run->watcher, ending_until(run))) {
         end.may_still_run = 1;
@@ -369,6 +385,7 @@ spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
 void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_REASON_BYTES]) {
     const char *said = end->outcome == SPISOR_QUIET_TIMED_OUT ? "it did not exit in time and was stopped"
                        : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
+                       : end->outcome == SPISOR_QUIET_LEFT    ? SPISOR_QUIET_GOES_ON
                        : end->outcome == SPISOR_QUIET_LOST    ? "the system did not say how it ended"
                                                               : strerror((int)end->error);
     snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s%s", said, end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : "");

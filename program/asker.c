@@ -234,9 +234,14 @@ int spisor_program_look_at_answer(spisor_program_asker *asker, spisor_program_an
     return is_whole;
 }
 
-/** Ends the run there is; what then becomes of it is told by is_left and is_stopped, which the caller has set. */
+/**
+ * Ends the run there is, or lets its command go on without it; what then becomes of it is told by is_left and is_stopped,
+ * which the caller has set.
+ */
 static void cut_short(spisor_program_asker *asker) {
-    if (asker->stop != NULL) {
+    if (asker->stop != NULL && asker->question->goes_on) {
+        cli_leave_quiet_run(asker->stop);
+    } else if (asker->stop != NULL) {
         cli_request_quiet_stop(asker->stop);
     }
     end_run(asker);
