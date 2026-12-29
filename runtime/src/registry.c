@@ -24,6 +24,9 @@
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
 
+#define REVERSE_FIRST_FIX "reverse the host's recorded changes first; its registration was left in place"
+#define ADDED_MEANWHILE_FIX "an install added them while the host was removed: remove it again"
+
 typedef struct registry_request {
     const char *state;
     const char *cache;
@@ -662,10 +665,10 @@ static int count_unreversed(const cJSON *registration) {
     return count;
 }
 
-static cJSON *refuse_unreversed(const char *id, int count, cJSON **refusal) {
+static cJSON *refuse_unreversed(const char *id, int count, const char *fix, cJSON **refusal) {
     char message[512];
     snprintf(message, sizeof message, "the host %s still holds %d change(s) that were not reversed", id, count);
-    return fail(message, "reverse the host's recorded changes first; its registration was left in place", refusal);
+    return fail(message, fix, refusal);
 }
 
 static spisor_status remove_host_directory(const char *place, const char *id) {
@@ -700,7 +703,8 @@ static int fail_forgetting(cJSON *refused) {
     return -1;
 }
 
-static int forget_locked(const registry_request *request, const char *id, cJSON **refusal) {
+static int forget_locked(const registry_request *request, const char *id, const char *unreversed_fix,
+                         cJSON **refusal) {
     cJSON *stored = NULL;
     runtime_registry_answer loaded;
     spisor_status removed;
@@ -715,7 +719,7 @@ static int forget_locked(const registry_request *request, const char *id, cJSON 
     unreversed = count_unreversed(stored);
     cJSON_Delete(stored);
     if (unreversed > 0) {
-        return fail_forgetting(refuse_unreversed(id, unreversed, refusal));
+        return fail_forgetting(refuse_unreversed(id, unreversed, unreversed_fix, refusal));
     }
     removed = remove_host_files(request, id);
     if (removed != SPISOR_OK) {
@@ -734,7 +738,7 @@ static int forget_host(const registry_request *request, const char *id, cJSON **
         return fail_forgetting(locked == SPISOR_OUT_OF_MEMORY ? out_of_memory(refusal)
                                                               : refuse_unlocked(request->state, refusal));
     }
-    forgotten = forget_locked(request, id, refusal);
+    forgotten = forget_locked(request, id, REVERSE_FIRST_FIX, refusal);
     spisor_unlock(guard);
     return forgotten;
 }
@@ -803,9 +807,11 @@ int runtime_registry_forget(const char *state, const char *cache, const char *id
     return open_request(state, cache, 1, &request, refusal) ? forget_host(&request, id, refusal) : -1;
 }
 
-int runtime_registry_forget_locked(const char *state, const char *cache, const char *id, cJSON **refusal) {
+int runtime_registry_forget_reversed_locked(const char *state, const char *cache, const char *id, cJSON **refusal) {
     registry_request request;
-    return open_request(state, cache, 1, &request, refusal) ? forget_locked(&request, id, refusal) : -1;
+    return open_request(state, cache, 1, &request, refusal)
+               ? forget_locked(&request, id, ADDED_MEANWHILE_FIX, refusal)
+               : -1;
 }
 
 const char *runtime_registration_defect(const cJSON *registration) {
