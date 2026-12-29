@@ -1760,8 +1760,8 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_ready_argument, state);
     FIELD(runtime_processes_ready_argument, host_id);
     FIELD(runtime_processes_ready_argument, pid);
-    FIELD(runtime_processes_ready_argument, environment);
-    FIELD(runtime_processes_ready_argument, environment_count);
+    FIELD(runtime_processes_ready_argument, address);
+    FIELD(runtime_processes_ready_argument, authorization);
     FIELD(runtime_processes_ready_argument, refused);
     FIELD(runtime_processes_ready_argument, fix);
     SIZE(runtime_processes_ready_argument);
@@ -1772,8 +1772,8 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_await_argument, timeout_milliseconds);
     SIZE(runtime_processes_await_argument);
     FIELD(runtime_processes_await_answer, size);
-    FIELD(runtime_processes_await_answer, environment);
-    FIELD(runtime_processes_await_answer, environment_count);
+    FIELD(runtime_processes_await_answer, address);
+    FIELD(runtime_processes_await_answer, authorization);
     FIELD(runtime_processes_await_answer, storage);
     SIZE(runtime_processes_await_answer);
     FIELD(runtime_processes_record_argument, size);

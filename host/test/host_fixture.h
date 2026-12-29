@@ -312,6 +312,8 @@ typedef struct host_world {
     int runs;
     const char *layer_delay;
     const char *fixture_ready;
+    /** The `proxy` of the listed loader's application as JSON, NULL for none. */
+    const char *proxy;
     const char *launch_note;
     const char *ready_timeout;
     /** What the waits between two tries of a layer, and between its turns with the hurried runtime, are divided by. */
@@ -341,6 +343,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->runs = 0;
     world->layer_delay = NULL;
     world->fixture_ready = NULL;
+    world->proxy = NULL;
     world->launch_note = NULL;
     world->ready_timeout = NULL;
     world->hurry = NULL;
@@ -595,10 +598,12 @@ static inline void list_launch_catalog_requiring(host_world *world, const char *
     list_native_spisor_host(base, "1.0.0");
     list_runtime_library(base);
     int declares_entry = strcmp(application, APPLICATION_ID) != 0;
-    list_loader_requiring(base, LOADER_ID, "1.0.0",
-                          (declares_entry ? application_with_hook_entry : application_json)(application, APPLICATION_ID,
-                                                                                            "{\"fake\": \"fixture-pkg\"}"),
-                          commands_json, 0, "[]", plugins_json);
+    cJSON *listed = (declares_entry ? application_with_hook_entry : application_json)(application, APPLICATION_ID,
+                                                                                      "{\"fake\": \"fixture-pkg\"}");
+    if (world->proxy != NULL) {
+        cJSON_AddItemToObject(listed, "proxy", parsed(world->proxy));
+    }
+    list_loader_requiring(base, LOADER_ID, "1.0.0", listed, commands_json, 0, "[]", plugins_json);
     if (javascript_plugin) {
         list_plugin(base, SESSION_PLUGIN, "1.0.0", "typescript");
         list_hinted_library(base);
@@ -795,8 +800,9 @@ static inline void use_second_loader(host_world *world) {
 #endif
 
 /** The launch ecosystem installed with SESSION_PLUGIN, whose layer a launch holds. */
-static inline void install_launch_world(host_world *world, const char *suite, const char *label) {
+static inline void install_launch_world_of(host_world *world, const char *suite, const char *label, const char *proxy) {
     start_world_at(world, suite, label);
+    world->proxy = proxy;
     install_fake_application(world);
     list_launch_catalog(world, "[]", 1);
     char *node = install_fake_node(world);
@@ -805,6 +811,10 @@ static inline void install_launch_world(host_world *world, const char *suite, co
     const char *plugin[] = {"--plugin", SESSION_PLUGIN, NULL};
     CHECK(world_install(world, plugin, NULL) == 0);
     spisor_memory_release(node);
+}
+
+static inline void install_launch_world(host_world *world, const char *suite, const char *label) {
+    install_launch_world_of(world, suite, label, NULL);
 }
 
 /** The launch ecosystem whose loader requires SESSION_PLUGIN, installed with no plugin asked for beside it. */

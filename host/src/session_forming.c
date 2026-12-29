@@ -934,9 +934,9 @@ static int form_session(launch_session *session, int is_again, double *deadline,
     return formed;
 }
 
-static cJSON *environment_in(const cJSON *record) {
-    const cJSON *environment = member(record, "environment");
-    return runtime_processes_is_environment(environment) ? cJSON_Duplicate(environment, 1) : cJSON_CreateObject();
+static cJSON *front_door_in(const cJSON *record) {
+    const cJSON *front_door = member(record, "frontDoor");
+    return cJSON_IsObject(front_door) ? cJSON_Duplicate(front_door, 1) : cJSON_CreateObject();
 }
 
 static void say_warnings(const launch_session *session, const cJSON *record) {
@@ -947,9 +947,9 @@ static void say_warnings(const launch_session *session, const cJSON *record) {
     }
 }
 
-/** Reads what each ready layer published, the front door's environment answered; NULL when memory runs out. */
+/** Reads what each ready layer published, how the front door is reached answered; NULL when memory runs out. */
 static cJSON *read_published(launch_session *session, int warns) {
-    cJSON *environment = NULL;
+    cJSON *front_door = NULL;
     const cJSON *layer;
     if (cJSON_GetArraySize(session->layers) == 0) {
         return cJSON_CreateObject();
@@ -962,7 +962,7 @@ static cJSON *read_published(launch_session *session, int warns) {
                             : runtime_read_ready_record(session->context->state, host_layer_identity(layer),
                                                         &out_of_memory);
         if (layer == session->layers->child && !out_of_memory) {
-            environment = environment_in(record);
+            front_door = front_door_in(record);
             session->is_front_missing = record == NULL || runtime_is_newer_running(record);
             session->asks_entry = cJSON_IsTrue(member(record, "asksEntry"));
         }
@@ -970,12 +970,12 @@ static cJSON *read_published(launch_session *session, int warns) {
             say_warnings(session, record);
         }
         cJSON_Delete(record);
-        if (out_of_memory || environment == NULL) {
-            cJSON_Delete(environment);
+        if (out_of_memory || front_door == NULL) {
+            cJSON_Delete(front_door);
             return NULL;
         }
     }
-    return environment;
+    return front_door;
 }
 
 cJSON *host_await_session(launch_session *session, int warns, double deadline, cJSON **refusal) {

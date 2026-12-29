@@ -128,7 +128,7 @@ static int add_asked(const launch_session *session, const loader_start *loader, 
     const char *asked_url = is_alone ? NULL : models->asked_url;
     cJSON *listing = is_served ? listing_of(asked_url, listing_path) : NULL;
     session_facts facts = {&answering, models->mapped.setting, {listing, models->known}, is_served ? models->base_url : NULL, 1, settings,
-                           host_is_handed_placeholder(environment, session->published, loader->standard)};
+                           host_is_handed_placeholder(environment, models->handed, loader->standard)};
     int added = read && add_limits_and_tiers(loader, &facts, asked_url, &answering, environment, warnings) &&
                 (!is_served || keep_listed(session, loader, listing, providers.awaited != NULL, models));
     models->is_open = answering.is_open;
@@ -151,7 +151,7 @@ static int add_session(const launch_session *session, const loader_start *loader
                               : host_add_session_variables(environment, loader->standard, &without_provider, warnings)) &&
                 (does_own_login_answer(loader, models) ||
                  host_warn_of_vendor(session, loader, settings, is_anything_mapped(&models->mapped), warnings)) &&
-                (!host_is_handed_placeholder(environment, session->published, loader->standard) ||
+                (!host_is_handed_placeholder(environment, models->handed, loader->standard) ||
                  host_warn_of_missing_login(loader->standard, models->mapped.own_login, warnings));
     cJSON_Delete(refusal);
     cJSON_Delete(settings);
@@ -165,10 +165,12 @@ static cJSON *with_mapped_models(const launch_session *session, const loader_sta
     runtime_front_door_places places = {context->cache, context->state, context->portable,
                                         host_text(loader->registration, "home")};
     cJSON *variables = cJSON_CreateObject();
-    int handed = variables != NULL && runtime_front_door_models(&places, session->loader_id, loader->standard, variables,
-                                                                &models->mapped, warnings, refusal);
+    int handed = variables != NULL && runtime_front_door_models(&places, session->loader_id,
+                                                                runtime_json_text(loader->registration, "frontDoor"),
+                                                                loader->standard, variables, &models->mapped, warnings,
+                                                                refusal);
     cJSON *environment =
-        handed ? host_application_environment(users, session->published, variables, loader->standard) : NULL;
+        handed ? host_application_environment(users, models->handed, variables, loader->standard) : NULL;
     cJSON_Delete(variables);
     return environment;
 }
@@ -195,18 +197,31 @@ static char *asked_address(const launch_session *session, const char *address, c
 
 /** Without its address the application would send every prompt to its own service, whatever the user chose. */
 static cJSON *no_front_door_refusal(const launch_session *session) {
-    const char *parts[3] = {"the front door of ", session->loader_id, " is not running, so nothing was started"};
-    return spisor_refusal_json(parts, 3, NO_ENTRY_FIX);
+    const char *problem = session->is_front_missing ? " is not running, so nothing was started"
+                                                    : " listens on no port, so nothing was started";
+    const char *parts[3] = {"the front door of ", session->loader_id, problem};
+    return spisor_refusal_json(parts, 3, session->is_front_missing ? NO_ENTRY_FIX : HOST_REINSTALL_FIX);
 }
 
-/** Fills the two addresses of the front door in *models from what it published; 0 as asked_address. */
+/** Whether the session runs a front door that says no address, though its application is to be handed one. */
+static int lacks_address(const launch_session *session, const loader_start *loader) {
+    return runtime_json_text(proxy_of(loader), "baseUrlVariable") != NULL && cJSON_GetArraySize(session->layers) > 0;
+}
+
+/**
+ * Fills the two addresses of the front door in *models and what they hand the application from what it published; 0 as
+ * asked_address or host_front_door_variables.
+ */
 static int read_addresses(const launch_session *session, const loader_start *loader, launch_models *models,
                           cJSON **refusal) {
-    const char *variable = runtime_json_text(proxy_of(loader), "baseUrlVariable");
-    const char *address = runtime_json_text(session->published, variable);
-    if (address == NULL) {
-        *refusal = variable != NULL && session->is_front_missing ? no_front_door_refusal(session) : NULL;
-        return *refusal == NULL;
+    const char *address = runtime_json_text(session->published, "address");
+    if (address == NULL && lacks_address(session, loader)) {
+        *refusal = no_front_door_refusal(session);
+        return 0;
+    }
+    models->handed = host_front_door_variables(session->published, loader->registration, loader->standard, refusal);
+    if (models->handed == NULL || address == NULL) {
+        return models->handed != NULL;
     }
     models->base_url = spisor_memory_duplicate_text(address);
     models->asked_url = models->base_url == NULL ? NULL : asked_address(session, address, refusal);
@@ -216,10 +231,10 @@ static int read_addresses(const launch_session *session, const loader_start *loa
 /** Has environment name the address the front door answers at; 0 when memory runs out. */
 static int hand_address(const loader_start *loader, const launch_models *models, cJSON *environment) {
     const char *name = runtime_json_text(proxy_of(loader), "baseUrlVariable");
-    cJSON *address = models->asked_url == NULL ? NULL : cJSON_CreateString(models->asked_url);
-    if (models->asked_url == NULL) {
+    if (models->asked_url == NULL || name == NULL) {
         return 1;
     }
+    cJSON *address = cJSON_CreateString(models->asked_url);
     if (address == NULL || !cJSON_ReplaceItemInObjectCaseSensitive(environment, name, address)) {
         cJSON_Delete(address);
         return 0;
@@ -231,7 +246,7 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
                                cJSON **refusal) {
     cJSON *users = host_users_environment(session->context->environment);
     cJSON *warnings = cJSON_CreateArray();
-    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->context, session->loader_id), NULL, NULL, 1, 0};
+    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->context, session->loader_id), NULL, NULL, NULL, 1, 0};
     int ready = users != NULL && warnings != NULL && models->known != NULL && runtime_mapped_models_init(&models->mapped);
     ready = ready && read_addresses(session, loader, models, refusal);
     cJSON *environment = ready ? with_mapped_models(session, loader, users, models, warnings, refusal) : NULL;
@@ -280,6 +295,7 @@ void host_learn_sizes(const launch_session *session, const loader_start *loader,
 void host_end_launch_models(launch_models *models) {
     spisor_memory_release(models->base_url);
     runtime_free_entry(models->asked_url);
+    cJSON_Delete(models->handed);
     cJSON_Delete(models->known);
     runtime_mapped_models_end(&models->mapped);
 }

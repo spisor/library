@@ -452,16 +452,22 @@ static void refuses_a_launch_when_the_session_host_of_a_loader_with_required_plu
     finish_world(&world);
 }
 
-static void starts_the_application_with_the_environment_its_session_host_publishes(void) {
+/** A proxy whose application reads the address of the front door where the fake one tells what it was started with. */
+#define TOLD_PROXY                                                                                                  \
+    "{\"baseUrlVariable\": \"SPISOR_TEST\", \"ownLogin\": {\"variables\": []}, "                                     \
+    "\"placeholder\": {\"variable\": \"ACME_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}"
+#define FRONT_DOOR_AT(address) "{\"address\": \"" address "\", \"authorization\": \"Bearer acme\"}"
+
+static void starts_the_application_with_the_address_its_session_host_publishes(void) {
     host_world world;
-    install_launch_world(&world, "launch", "published");
-    world.fixture_ready = "{\"SPISOR_TEST\": \"1\"}";
+    install_launch_world_of(&world, "launch", "published", TOLD_PROXY);
+    world.fixture_ready = FRONT_DOOR_AT("http://published");
     world.layer_delay = "500";
     program launcher;
     const char *passed[] = {"published", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "published");
-    check_text(text_at(started, "spisorTest"), "1", "published variable seen by the application");
+    check_text(text_at(started, "spisorTest"), "http://published", "published address seen by the application");
     long session = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "published");
     CHECK(program_finish(&launcher, 30000) == 0);
@@ -470,6 +476,31 @@ static void starts_the_application_with_the_environment_its_session_host_publish
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
+}
+
+static void expect_nothing_started(const char *label, const char *ready, const char *refusal) {
+    host_world world;
+    install_launch_world_of(&world, "launch", label, TOLD_PROXY);
+    world.fixture_ready = ready;
+    program launcher;
+    const char *passed[] = {label, "0", NULL};
+    launch(&world, &launcher, passed, NULL);
+    CHECK(program_finish(&launcher, 30000) == 1);
+    expect_contains(launcher.err, refusal, label);
+    cJSON *never = application_start(&world, label);
+    CHECK(never == NULL);
+    cJSON_Delete(never);
+    program_free(&launcher);
+    finish_world(&world);
+}
+
+/** Without either the application would send every prompt to its own service, whatever the user chose. */
+static void refuses_a_launch_whose_front_door_publishes_no_address_or_no_token_its_application_can_write(void) {
+    expect_nothing_started("no-address", NULL, "the front door of " LOADER_ID " listens on no port, so nothing was started");
+    expect_nothing_started("no-authorization", "{\"address\": \"http://published\"}",
+                           "accepts no authorization that begins with \"Bearer \"");
+    expect_nothing_started("other-prefix", "{\"address\": \"http://published\", \"authorization\": \"Basic acme\"}",
+                           "accepts no authorization that begins with \"Bearer \"");
 }
 
 /** The launch world whose loader sets SPISOR_TEST beside a provider of acme.provider, its one plugin providing `provided`. */
@@ -501,6 +532,7 @@ static void install_session_variable_world(host_world *world, const char *label,
 static void expect_session_variable(const char *label, const char *provided, const char *expected) {
     host_world world;
     install_session_variable_world(&world, label, provided);
+    world.fixture_ready = FRONT_DOOR_AT("http://published");
     program launcher;
     const char *passed[] = {label, "0", NULL};
     launch(&world, &launcher, passed, NULL);
@@ -568,10 +600,10 @@ static void expect_tier_handed(const char *label, const char *login, const char 
                             {"/models/test", 200, "", ANSWERING, sizeof ANSWERING - 1, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0}};
     http_fixture *front_door = http_fixture_start(routes, 2);
     host_world world;
-    char ready[96];
+    char ready[128];
     install_unmapped_world(&world, label, login);
     record_front_door(&world);
-    snprintf(ready, sizeof ready, "{\"ACME_URL\": \"http://127.0.0.1:%u\"}", (unsigned)http_fixture_port(front_door));
+    snprintf(ready, sizeof ready, "{\"address\": \"http://127.0.0.1:%u\", \"authorization\": \"acme\"}", (unsigned)http_fixture_port(front_door));
     world.fixture_ready = ready;
     program launcher;
     const char *passed[] = {label, "0", NULL};
@@ -625,10 +657,10 @@ static void expect_unheld(const host_world *world, const char *id, const char *l
     cJSON_Delete(holders);
 }
 
-static void starts_the_application_with_the_environment_of_a_session_host_an_earlier_launch_left_running(void) {
+static void starts_the_application_with_the_address_of_a_session_host_an_earlier_launch_left_running(void) {
     host_world world;
-    install_launch_world(&world, "launch", "running-host");
-    world.fixture_ready = "{\"SPISOR_TEST\": \"first\"}";
+    install_launch_world_of(&world, "launch", "running-host", TOLD_PROXY);
+    world.fixture_ready = FRONT_DOOR_AT("http://first");
     program first;
     const char *first_arguments[] = {"first", "0", NULL};
     launch(&world, &first, first_arguments, NULL);
@@ -640,7 +672,7 @@ static void starts_the_application_with_the_environment_of_a_session_host_an_ear
     const char *second_arguments[] = {"second", "0", NULL};
     launch(&world, &second, second_arguments, NULL);
     cJSON *second_started = await_application(&world, "second");
-    check_text(text_at(second_started, "spisorTest"), "first", "environment the running host published earlier");
+    check_text(text_at(second_started, "spisorTest"), "http://first", "address the running host published earlier");
     CHECK(await_holders(&world, LOADER_ID, 4) == session);
     release_application(&world, "first");
     release_application(&world, "second");
@@ -657,15 +689,15 @@ static void starts_the_application_with_the_environment_of_a_session_host_an_ear
 
 static void waits_past_a_ready_record_an_earlier_dead_session_host_left(void) {
     host_world world;
-    install_launch_world(&world, "launch", "stale-record");
-    write_in(world.base.state, "processes/" LOADER_ID ".ready.json", "{\"pid\":999999,\"environment\":{\"SPISOR_TEST\":\"stale\"}}");
-    world.fixture_ready = "{\"SPISOR_TEST\": \"fresh\"}";
+    install_launch_world_of(&world, "launch", "stale-record", TOLD_PROXY);
+    write_in(world.base.state, "processes/" LOADER_ID ".ready.json", "{\"pid\":999999,\"frontDoor\":" FRONT_DOOR_AT("http://stale") "}");
+    world.fixture_ready = FRONT_DOOR_AT("http://fresh");
     world.layer_delay = "1000";
     program launcher;
     const char *passed[] = {"stale", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "stale");
-    check_text(text_at(started, "spisorTest"), "fresh", "record of the new host, not the stale one");
+    check_text(text_at(started, "spisorTest"), "http://fresh", "record of the new host, not the stale one");
     long session = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "stale");
     CHECK(program_finish(&launcher, 30000) == 0);
@@ -734,8 +766,9 @@ static void list_fixture_language_host(host_world *world) {
  * The launch world whose settings enable SESSION_PLUGIN, in TypeScript and required first so its layer holds the front
  * door, and FIXTURE_PLUGIN in the fixture language, each language's host item installed by install.
  */
-static void install_two_layer_world(host_world *world, const char *label) {
+static void install_two_layer_world_of(host_world *world, const char *label, const char *proxy) {
     start_world_at(world, "launch", label);
+    world->proxy = proxy;
     install_fake_application(world);
     list_plugin(&world->base, FIXTURE_PLUGIN, "1.0.0", FIXTURE_LANGUAGE);
     list_fixture_language_host(world);
@@ -748,16 +781,20 @@ static void install_two_layer_world(host_world *world, const char *label) {
     spisor_memory_release(node);
 }
 
+static void install_two_layer_world(host_world *world, const char *label) {
+    install_two_layer_world_of(world, label, NULL);
+}
+
 static void starts_both_layers_of_a_loader_whose_plugins_span_two_each_under_its_identity(void) {
     host_world world;
-    install_two_layer_world(&world, "two-layers");
-    world.fixture_ready = "{\"SPISOR_TEST\": \"front\"}";
+    install_two_layer_world_of(&world, "two-layers", TOLD_PROXY);
+    world.fixture_ready = FRONT_DOOR_AT("http://front");
     world.tags_layer = 1;
     program launcher;
     const char *passed[] = {"layers", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "layers");
-    check_text(text_at(started, "spisorTest"), "front@typescript", "the front door's environment, not the other's");
+    check_text(text_at(started, "spisorTest"), "http://front@typescript", "the front door's address, not the other's");
     long front = await_holders(&world, LOADER_ID, 2);
     long other = await_holders(&world, LOADER_ID "." FIXTURE_LANGUAGE, 2);
     char *starts = await_starts_holding(&world, RUNTIME_FIXTURE_BINARY " " FIXTURE_LANGUAGE " " LOADER_ID);
@@ -831,11 +868,12 @@ int main(void) {
     passes_a_sigterm_on_to_the_application_and_answers_128_plus_its_number();
 #endif
     starts_the_loader_s_session_host_on_typescript_host_when_its_settings_enable_plugins();
-    starts_the_application_with_the_environment_its_session_host_publishes();
+    starts_the_application_with_the_address_its_session_host_publishes();
+    refuses_a_launch_whose_front_door_publishes_no_address_or_no_token_its_application_can_write();
     adds_the_session_variables_only_beside_a_plugin_that_provides_the_declared_capability();
     hands_no_name_of_the_front_door_s_while_nothing_is_mapped_and_the_own_login_answers();
     starts_the_application_unchanged_when_its_session_host_publishes_nothing();
-    starts_the_application_with_the_environment_of_a_session_host_an_earlier_launch_left_running();
+    starts_the_application_with_the_address_of_a_session_host_an_earlier_launch_left_running();
     waits_past_a_ready_record_an_earlier_dead_session_host_left();
     refuses_the_launch_with_the_refusal_its_session_host_publishes();
     refuses_the_launch_when_its_session_host_never_becomes_ready();
