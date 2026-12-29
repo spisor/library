@@ -55,6 +55,9 @@ http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t c
  */
 http_fixture *http_fixture_start_proxy(void);
 
+/** http_fixture_start_proxy's proxy, but answering 407, as one that wants a user and a password. */
+http_fixture *http_fixture_start_proxy_wanting_a_sign_in(void);
+
 /**
  * A loopback proxy that records each request head and carries every request to the loopback server on `port`, whatever
  * host it names, so a request for a name no resolver knows is answered by that server and only through this proxy: a

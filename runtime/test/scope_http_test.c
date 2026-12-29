@@ -38,6 +38,10 @@
 #define elapsed_clock_milliseconds() spisor_monotonic_milliseconds()
 #endif
 
+#if defined(DOWNLOAD_TEST_OPENSSL)
+#include "openssl_program.h"
+#endif
+
 /**
  * @file
  * A plugin's own `http`, answered in its scope: it reaches only the origins its access names, read anew at each open,
@@ -816,6 +820,171 @@ static void a_proxy_must_be_declared_as_well(void) {
     spisor_memory_release(undeclared);
     spisor_memory_release(declared);
 }
+
+#define PROXY_LOGIN "user:s3cret@"
+#define PROXY_VARIABLE "HTTPS_PROXY"
+
+typedef enum proxy_answer {
+    PROXY_GONE,
+    PROXY_REFUSES,
+    PROXY_WANTS_A_SIGN_IN
+} proxy_answer;
+
+/** A proxy that fails, named by the request or, `in_variable`, by the environment as `value`, whose %u is its port. */
+typedef struct failing_proxy {
+    proxy_answer answer;
+    int in_variable;
+    const char *value;
+    const char *detail;
+    const char *fix;
+} failing_proxy;
+
+static const failing_proxy FAILING_PROXIES[] = {
+    {PROXY_GONE, 0, "http://127.0.0.1:%u", "the proxy http://127.0.0.1:%u, named by the request, was not reached",
+     "check the network and the proxy named by the request"},
+    {PROXY_REFUSES, 0, "http://127.0.0.1:%u",
+     "the proxy http://127.0.0.1:%u, named by the request, refused to carry the request there",
+     "check that the proxy named by the request lets this machine reach that host"},
+    {PROXY_WANTS_A_SIGN_IN, 0, "http://127.0.0.1:%u",
+     "the proxy http://127.0.0.1:%u, named by the request, wants a user and a password it accepts",
+     "correct the user and the password of the proxy named by the request"},
+    {PROXY_GONE, 1, "http://" PROXY_LOGIN "127.0.0.1:%u",
+     "the proxy http://127.0.0.1:%u, named in the variable " PROXY_VARIABLE ", was not reached",
+     "check the network and the proxy named in the variable " PROXY_VARIABLE},
+    {PROXY_REFUSES, 1, "http://" PROXY_LOGIN "127.0.0.1:%u",
+     "the proxy http://127.0.0.1:%u, named in the variable " PROXY_VARIABLE ", refused to carry the request there",
+     "check that the proxy named in the variable " PROXY_VARIABLE},
+    {PROXY_WANTS_A_SIGN_IN, 1, "http://" PROXY_LOGIN "127.0.0.1:%u",
+     "the proxy http://127.0.0.1:%u, named in the variable " PROXY_VARIABLE ", wants a user and a password it accepts",
+     "set the variable " PROXY_VARIABLE " to http://user:password@host:port, with @, :, / and % in the two"},
+    {PROXY_GONE, 1, "nonsense://" PROXY_LOGIN "127.0.0.1:%u",
+     "the proxy named in the variable " PROXY_VARIABLE " cannot be used",
+     "correct the proxy named in the variable " PROXY_VARIABLE " to one as http://host:port"},
+};
+
+static void set_proxy_variable(const char *value) {
+#if defined(_WIN32)
+    CHECK(_putenv_s(PROXY_VARIABLE, value == NULL ? "" : value) == 0);
+#else
+    CHECK(value == NULL ? unsetenv(PROXY_VARIABLE) == 0 : setenv(PROXY_VARIABLE, value, 1) == 0);
+#endif
+}
+
+static http_fixture *start_failing_proxy(proxy_answer answer) {
+    return answer == PROXY_WANTS_A_SIGN_IN ? http_fixture_start_proxy_wanting_a_sign_in() : http_fixture_start_proxy();
+}
+
+static void expect_told_proxy(const failing_proxy *failing) {
+    http_fixture *proxy = start_failing_proxy(failing->answer);
+    unsigned port = http_fixture_port(proxy);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char value[128];
+    char told[256];
+    char relay[96];
+    snprintf(value, sizeof value, failing->value, port);
+    snprintf(told, sizeof told, failing->detail, port);
+    url_of(relay, sizeof relay, "http", (unsigned short)port, "");
+    char *manifest = plugin_manifest("proxied", LITERAL_ACCESS ", " RELAY_ACCESS "]", "", relay);
+    if (failing->answer == PROXY_GONE) {
+        spisor_memory_release(http_fixture_stop(proxy));
+    }
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    CHECK(http != NULL);
+    if (http != NULL) {
+        runtime_http_request request = request_of("https://example.com/v1?key=k3y");
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        request.proxy = failing->in_variable ? NULL : value;
+        set_proxy_variable(failing->in_variable ? value : NULL);
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_REFUSED);
+        set_proxy_variable(NULL);
+        if (!holds(refusal.detail, "https://example.com:443 was not reached: ") || !holds(refusal.detail, told) ||
+            !holds(refusal.fix, failing->fix) || holds(refusal.detail, "s3cret") || holds(refusal.fix, "s3cret") ||
+            holds(refusal.detail, "k3y")) {
+            fprintf(stderr, "%s: \"%s\" / \"%s\"\n", told, refusal.detail, refusal.fix);
+            check_failures++;
+        }
+        http->release_refusal(http->context, &refusal);
+    }
+    release_scope(&scope);
+    if (failing->answer != PROXY_GONE) {
+        spisor_memory_release(http_fixture_stop(proxy));
+    }
+    spisor_memory_release(manifest);
+}
+
+static void a_proxy_that_failed_is_told_with_who_named_it_and_never_its_login(void) {
+    for (size_t index = 0; index < sizeof FAILING_PROXIES / sizeof *FAILING_PROXIES; index++) {
+        expect_told_proxy(&FAILING_PROXIES[index]);
+    }
+}
+
+#if defined(DOWNLOAD_TEST_OPENSSL)
+#define TLS_START_MILLISECONDS 20000.0
+
+/** Makes a certificate for localhost that no system trusts, beside its key, in the scratch place. */
+static int make_untrusted_certificate(void) {
+    static const char settings[] = "[req]\nprompt = no\ndistinguished_name = name\nx509_extensions = here\n"
+                                   "[name]\nCN = localhost\n[here]\nsubjectAltName = DNS:localhost\n";
+    char arguments[4096];
+    char *file = write_manifest(&place, "certificate.cnf", settings);
+    snprintf(arguments, sizeof arguments,
+             "req -x509 -newkey rsa:2048 -nodes -days 2 -config \"%s\" -keyout \"%s.key\" -out \"%s.pem\"", file, file,
+             file);
+    int is_made = openssl_run(arguments);
+    spisor_memory_release(file);
+    return is_made;
+}
+
+static openssl_program *start_untrusted_server(unsigned port) {
+    char arguments[4096];
+    char *file = write_manifest(&place, "certificate.cnf", "");
+    snprintf(arguments, sizeof arguments,
+             "s_server -quiet -www -accept 127.0.0.1:%u -cert \"%s.pem\" -key \"%s.key\"", port, file, file);
+    openssl_program *server = openssl_start(arguments);
+    spisor_memory_release(file);
+    return server;
+}
+
+static unsigned short free_port(void) {
+    http_route route = small_route();
+    http_fixture *fixture = http_fixture_start(&route, 1);
+    unsigned short port = http_fixture_port(fixture);
+    spisor_memory_release(http_fixture_stop(fixture));
+    return port;
+}
+
+static void a_certificate_the_system_does_not_trust_is_told_as_one(void) {
+    unsigned port = free_port();
+    char origin[96];
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    snprintf(origin, sizeof origin, "https://localhost:%u", port);
+    char *manifest = plugin_manifest("untrusting", SETTING_ACCESS, origin, "");
+    CHECK(make_untrusted_certificate());
+    openssl_program *server = start_untrusted_server(port);
+    CHECK(server != NULL && open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    CHECK(http != NULL);
+    double until = elapsed_clock_milliseconds() + TLS_START_MILLISECONDS;
+    int is_told = 0;
+    while (http != NULL && !is_told && elapsed_clock_milliseconds() < until) {
+        runtime_http_request request = request_of(origin);
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        CHECK(http->open(http->context, &request, &response, &refusal) == SPISOR_REFUSED);
+        is_told = holds(refusal.detail, origin) &&
+                  holds(refusal.detail, "the certificate it was reached with comes from an issuer this system") &&
+                  holds(refusal.fix, "install the issuer's certificate in the system's certificate store");
+        http->release_refusal(http->context, &refusal);
+        runtime_pause_milliseconds(is_told ? 0 : 50);
+    }
+    CHECK(is_told);
+    openssl_stop(server);
+    release_scope(&scope);
+    spisor_memory_release(manifest);
+}
+#endif
 
 static void a_plugin_without_network_access_reaches_nothing(void) {
     http_route route = small_route();
@@ -2639,6 +2808,10 @@ static const named_test TESTS[] = {
     NAMED(a_changed_setting_is_read_again_at_the_next_open),
     NAMED(a_literal_target_is_an_origin_with_its_default_port),
     NAMED(a_proxy_must_be_declared_as_well),
+    NAMED(a_proxy_that_failed_is_told_with_who_named_it_and_never_its_login),
+#if defined(DOWNLOAD_TEST_OPENSSL)
+    NAMED(a_certificate_the_system_does_not_trust_is_told_as_one),
+#endif
     NAMED(a_plugin_without_network_access_reaches_nothing),
     NAMED(a_body_streams_whole_and_in_order),
     NAMED(a_byte_limit_ends_the_body),
