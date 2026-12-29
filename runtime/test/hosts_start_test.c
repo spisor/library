@@ -1668,13 +1668,19 @@ static void a_front_door_with_a_long_state_folder_starts(void) {
     CHECK(strlen(longer) < sizeof state);
     memcpy(state, longer, strlen(longer) < sizeof state ? strlen(longer) + 1 : 0);
     register_test_host("1.0.0");
+    require_front_door("consumer");
     catalog_answer front = start_front_door();
     expect_success(front, "a session start whose state folder is past the limit");
     const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
     CHECK(endpoint != NULL && strlen(endpoint) <= MACOS_LONGEST && strncmp(endpoint, state, strlen(state)) != 0);
+    if (endpoint == NULL) {
+        cJSON_Delete(front.tree);
+        finish_base();
+        return;
+    }
     write_file(endpoint, "a socket the session's killed exporter left");
     char left[256];
-    snprintf(left, sizeof left, "%s", endpoint == NULL ? "" : endpoint);
+    snprintf(left, sizeof left, "%s", endpoint);
     runtime_hosts_start_undo(value_at(front.tree, "plan"));
     cJSON_Delete(front.tree);
     cJSON_Delete(one_session_s_crossing());
