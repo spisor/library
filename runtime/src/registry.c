@@ -1,3 +1,4 @@
+#include "registered_host.h"
 #include "registry.h"
 #include "kept_format.h"
 #include "registry_snapshot.h"
@@ -393,7 +394,9 @@ static const char *registration_defect(const cJSON *registration) {
     if (!cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(registration, "requiresCommand"))) {
         return "the registration's requiresCommand is not a boolean";
     }
-    return start_defect_of(cJSON_GetObjectItemCaseSensitive(registration, "start"));
+    const char *facts_defect = runtime_host_facts_defect(registration);
+    return facts_defect != NULL ? facts_defect
+                                : start_defect_of(cJSON_GetObjectItemCaseSensitive(registration, "start"));
 }
 
 static cJSON *refuse_registration(const char *defect, cJSON **refusal) {
@@ -403,7 +406,8 @@ static cJSON *refuse_registration(const char *defect, cJSON **refusal) {
                 "\"provenance\": {\"method\", \"version\", \"location\": <absolute path>, \"os\", \"architecture\", "
                 "\"installedAt\": <ISO 8601 UTC>, ...}, "
                 "\"requiresCommand\", \"start\"?: {\"runtime\": \"javascript\" | \"jvm\" | \"native\", "
-                "\"entry\": <relative path inside the bundle>}}}", refusal);
+                "\"entry\": <relative path inside the bundle>}, \"label\"?, \"closing\"?, \"frontDoor\"?: <plugin>, "
+                "\"requires\"?: [<plugin>], \"servesInside\"?: <bool>}}", refusal);
 }
 
 static int add_copy(cJSON *target, const cJSON *source, const char *member) {
@@ -423,6 +427,7 @@ int runtime_registry_copy_host_facts(cJSON *target, const cJSON *source) {
     static const char *const FACTS[] = {"label", "closing", "frontDoor", "requires", "servesInside"};
     int copied = 1;
     for (size_t index = 0; index < sizeof FACTS / sizeof FACTS[0]; index++) {
+        cJSON_DeleteItemFromObjectCaseSensitive(target, FACTS[index]);
         copied = copied && add_copy(target, source, FACTS[index]);
     }
     return copied;

@@ -9,6 +9,8 @@
 #include "cache_marker.h"
 #include "cache_place.h"
 #include "refusal_json.h"
+#include "registered_host.h"
+#include "registry.h"
 #include "catalog.h"
 #include "catalog_source.h"
 #include "text_builder.h"
@@ -116,14 +118,29 @@ static spisor_status write_catalog(const runtime_testing_prepared_home *home, sp
     return written(status, "the catalog index cannot be written", refusal);
 }
 
-/** The version the host is registered at: its staged host item's, else REGISTERED_HOST_VERSION. */
-static const char *registered_version(const runtime_testing_prepared_home *home) {
+static const runtime_testing_prepared_item *staged_host(const runtime_testing_prepared_home *home) {
     for (size_t index = 0; index < home->item_count; index++) {
         if (strcmp(home->items[index].kind, "host") == 0) {
-            return home->items[index].version;
+            return &home->items[index];
         }
     }
-    return REGISTERED_HOST_VERSION;
+    return NULL;
+}
+
+/** The version the host is registered at: its staged host item's, else REGISTERED_HOST_VERSION. */
+static const char *registered_version(const runtime_testing_prepared_home *home) {
+    const runtime_testing_prepared_item *host = staged_host(home);
+    return host == NULL ? REGISTERED_HOST_VERSION : host->version;
+}
+
+/** Adds to identity what the staged host's own host.json says for its layers to read; 0 when memory runs out. */
+static int add_staged_facts(cJSON *identity, const runtime_testing_prepared_item *host) {
+    if (host == NULL) {
+        return 1;
+    }
+    return cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(host->manifest, "plugins"))
+               ? runtime_add_standard_facts(identity, host->manifest)
+               : runtime_registry_copy_host_facts(identity, host->manifest);
 }
 
 /** What the host's start would tell hosts' register: who it is, at the home it runs in, with no command. */
@@ -133,7 +150,7 @@ static cJSON *identity_of(const runtime_testing_prepared_home *home) {
         cJSON_AddStringToObject(identity, "version", registered_version(home)) == NULL ||
         cJSON_AddStringToObject(identity, "home", home->layout.application) == NULL ||
         cJSON_AddFalseToObject(identity, "requiresCommand") == NULL ||
-        cJSON_AddArrayToObject(identity, "commands") == NULL) {
+        cJSON_AddArrayToObject(identity, "commands") == NULL || !add_staged_facts(identity, staged_host(home))) {
         cJSON_Delete(identity);
         return NULL;
     }

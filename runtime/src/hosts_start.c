@@ -97,7 +97,8 @@ static cJSON *identity_of(const cJSON *registration) {
                                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(registration,
                                                                                     "requiresCommand"))) != NULL &&
                 (!cJSON_IsObject(application) ||
-                 runtime_add_owned(identity, "application", cJSON_Duplicate(application, 1)));
+                 runtime_add_owned(identity, "application", cJSON_Duplicate(application, 1))) &&
+                runtime_registry_copy_host_facts(identity, registration);
     if (!built) {
         cJSON_Delete(identity);
         return NULL;

@@ -4,6 +4,7 @@
 
 #include "allocation.h"
 #include "install_definition.h"
+#include "registered_host.h"
 #include "spisor/json_value.h"
 #include "json_members.h"
 #include "paths.h"
@@ -73,7 +74,7 @@ cJSON *host_registration_json(const runtime_registration *registration) {
         !runtime_json_add_text(json, "home", registration->home) ||
         cJSON_AddBoolToObject(json, "requiresCommand", registration->requires_command != 0) == NULL ||
         !add_value(json, "application", registration->application) || !add_provenance(json, registration->provenance) ||
-        !add_start(json, registration->start)) {
+        !add_start(json, registration->start) || !runtime_add_host_facts(json, registration)) {
         cJSON_Delete(json);
         return NULL;
     }

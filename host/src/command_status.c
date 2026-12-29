@@ -58,7 +58,7 @@ static int print_hosts(const cJSON *status) {
         int is_orphan = cJSON_IsTrue(member(host, "orphan"));
         const cli_cell row[] = {{host_text(registration, "id"), CLI_LOOK_PLAIN},
                                 {host_text(registration, "version"), CLI_LOOK_PLAIN},
-                                {host_text(member(registration, "application"), "id"), CLI_LOOK_PLAIN},
+                                {host_text(registration, "label"), CLI_LOOK_PLAIN},
                                 {is_orphan ? "its files are gone" : "ok", is_orphan ? CLI_LOOK_WARNING : CLI_LOOK_GOOD}};
         cli_add_row(&table, row);
     }

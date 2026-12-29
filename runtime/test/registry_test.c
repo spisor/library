@@ -236,6 +236,50 @@ static void re_registration_keeps_commands_and_changes_and_replaces_the_rest(voi
     cJSON_Delete(stored);
 }
 
+static cJSON *registration_saying(const char *label, const char *front_door, const char *requires_json) {
+    cJSON *registration = registration_for("acme", "1.0.0", "npm", FIXTURE_HOME);
+    cJSON_AddStringToObject(registration, "label", label);
+    if (front_door != NULL) {
+        cJSON_AddStringToObject(registration, "frontDoor", front_door);
+    }
+    if (requires_json != NULL) {
+        cJSON_AddItemToObject(registration, "requires", cJSON_Parse(requires_json));
+    }
+    return registration;
+}
+
+/** What a host says of itself is what the version registered last says, so nothing of an earlier one is left standing. */
+static void a_registration_keeps_what_its_host_says_of_itself_until_the_next_says_otherwise(void) {
+    scratch place;
+    fresh_scratch(&place, "facts");
+    cJSON *first = registration_saying("Acme", "quill", "[\"nib\"]");
+    cJSON_AddStringToObject(first, "closing", "Close Acme.");
+    cJSON_AddTrueToObject(first, "servesInside");
+    CHECK(register_host(&place, first));
+    cJSON *fetched = get_registration(&place, "acme");
+    check_text(runtime_json_text(fetched, "label"), "Acme", "label");
+    check_text(runtime_json_text(fetched, "closing"), "Close Acme.", "closing");
+    check_text(runtime_json_text(fetched, "frontDoor"), "quill", "front door");
+    check_text(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(fetched, "requires"), 0)), "nib",
+               "what it requires");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(fetched, "servesInside")));
+    cJSON_Delete(fetched);
+
+    CHECK(register_host(&place, registration_saying("Acme", NULL, "[]")));
+    fetched = get_registration(&place, "acme");
+    const cJSON *requires_nothing = cJSON_GetObjectItemCaseSensitive(fetched, "requires");
+    CHECK(cJSON_IsArray(requires_nothing) && cJSON_GetArraySize(requires_nothing) == 0);
+    CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "frontDoor") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "closing") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "servesInside") == NULL);
+    cJSON_Delete(fetched);
+
+    CHECK(register_host(&place, registration_saying("Acme", NULL, NULL)));
+    fetched = get_registration(&place, "acme");
+    CHECK(cJSON_GetObjectItemCaseSensitive(fetched, "requires") == NULL);
+    cJSON_Delete(fetched);
+}
+
 typedef struct registering {
     const scratch *place;
     const char *id;
@@ -425,6 +469,10 @@ static void an_unusable_registration_is_refused(void) {
     cJSON *listed_application = registration_for("h", "1", "npm", "/x");
     cJSON_AddItemToObject(listed_application, "application", cJSON_CreateArray());
     CHECK(malformed(REGISTRY_REGISTER, register_request(&place, listed_application), "application"));
+    CHECK(malformed(REGISTRY_REGISTER, register_request(&place, registration_saying("", NULL, NULL)), "label"));
+    CHECK(malformed(REGISTRY_REGISTER, register_request(&place, registration_saying("Acme", "", NULL)), "front door"));
+    CHECK(malformed(REGISTRY_REGISTER, register_request(&place, registration_saying("Acme", NULL, "[\"\"]")), "requires"));
+    CHECK(!host_file_exists(&place, "acme"));
     CHECK(!host_file_exists(&place, "h"));
 }
 
@@ -656,6 +704,7 @@ static void forget_deletes_links_and_never_follows_them(void) {
 int main(void) {
     register_then_get();
     re_registration_keeps_commands_and_changes_and_replaces_the_rest();
+    a_registration_keeps_what_its_host_says_of_itself_until_the_next_says_otherwise();
     two_threads_registering_do_not_lose_either_host();
     list_sorts_hosts_and_marks_a_missing_location_as_orphan();
     list_with_no_registry_is_empty();
