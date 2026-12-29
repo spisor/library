@@ -78,14 +78,13 @@ static void forget(known_host *known) {
     spisor_memory_release(known->label);
 }
 
-/** Reads how host id is known, by its own record, else its application's label, else its id; 0 out of memory. */
+/** Reads how host id is known, by its own record, else by its id; 0 out of memory. */
 static int know(const char *state, const char *id, known_host *known) {
     cJSON *registration = NULL;
     cJSON *refusal = NULL;
     int out_of_memory = !runtime_registry_get(state, id, &registration, &refusal) && refusal == NULL;
     const char *own = runtime_json_text(registration, "label");
-    const char *applications = runtime_json_text(member(registration, "application"), "label");
-    const char *label = own != NULL ? own : applications != NULL ? applications : id;
+    const char *label = own != NULL ? own : id;
     const char *closing = runtime_json_text(registration, "closing");
     const char *parts[3] = {"close every ", label, " window"};
     known->label = out_of_memory ? NULL : spisor_copy_text(label);
