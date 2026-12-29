@@ -3,6 +3,7 @@
 #include "host_output.h"
 #include "host_start.h"
 #include "refusal_json.h"
+#include "registered_host.h"
 
 /**
  * The starts of the loader's layers, or an empty array after saying why they cannot be started; NULL when
@@ -40,7 +41,7 @@ static cJSON *layers_or_refuse(const host_context *context, const char *loader_i
 }
 
 static int requires_plugins(const loader_start *loader) {
-    return cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(loader->standard, "plugins")) > 0;
+    return runtime_required_plugin(loader->registration, 0) != NULL;
 }
 
 cJSON *host_loader_layers(const host_context *context, const host_caller *caller, const char *loader_id,

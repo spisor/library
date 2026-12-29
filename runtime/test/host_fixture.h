@@ -318,7 +318,7 @@ static inline void lay_out_exporting_front_door(const char *label) {
     install_plugin("a", CONSUMER_MANIFEST);
     hint_contract_library(LAYER_LANGUAGE);
     hint_contract_library("fixture-one");
-    write_in(cache, "bundles/" LOADER "/1.0.0/host.json", "{\"plugins\": [\"provider\"]}");
+    register_facts_in(state, LOADER, "{\"frontDoor\": \"provider\"}");
     cJSON *settings = settings_with("{\"plugins\": {\"a\": {\"enabled\": true}, \"provider\": {\"enabled\": true}}}");
     char *text = cJSON_PrintUnformatted(settings);
     write_in(application_home, "config/settings.json", text);

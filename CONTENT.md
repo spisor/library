@@ -257,11 +257,12 @@ record, its ticks run no prune, and only a stop request ends it. The layer is th
 `<language>-host` at the version its boot hint names, beside every library the hint names, and `hosts.start` plans the
 run, a SERVE run as the loader's session start: only the enabled plugins the catalog lists in that language, and for an
 ACTION only the action's plugin and the providers of what it consumes; a language the catalog lists no language-host
-item for is refused, naming it. The layer holding the front door, that of the first plugin the loader standard
-requires, else the one language its plugins are written in, runs as the loader; any other runs as
-`<loader id>.<language>`, and publishes its ready record and is held under that identity. A first required plugin the
-catalog lists in no language, or a loader requiring none whose plugins span two languages, is refused, naming them, as
-no language could hold the front door. Only the front door's session start applies updates; every other layer's reuses
+item for is refused, naming it. The layer holding the front door, that of the plugin the loader's registration names as
+`frontDoor`, else of the first it `requires`, else the one language its plugins are written in, runs as the loader; any
+other runs as `<loader id>.<language>`, and publishes its ready record and is held under that identity. Such a plugin the
+catalog lists in no language, or a loader naming none whose plugins span two languages, is refused, naming them, as
+no language could hold the front door. A layer reads all it has to know of its loader from the registration, so a loader
+that is a program of its own has no further file for it. Only the front door's session start applies updates; every other layer's reuses
 the run it recorded, so one session applies once. So does an ACTION beside a live run, which adds the plugins enabled
 and installed since only when its own is one of them: a provider just installed can log in while windows are open, what
 the session runs stays at its version, and nothing is applied or recorded for the session. That apply records, beside the front door's own layer, the item of
