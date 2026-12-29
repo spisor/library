@@ -1668,7 +1668,6 @@ static void print_hosts_layouts(void) {
     FIELD(runtime_hosts_start_answer, version);
     FIELD(runtime_hosts_start_answer, home);
     FIELD(runtime_hosts_start_answer, requires_command);
-    FIELD(runtime_hosts_start_answer, application);
     FIELD(runtime_hosts_start_answer, settings);
     FIELD(runtime_hosts_start_answer, plan);
     FIELD(runtime_hosts_start_answer, reused_recorded_run);
