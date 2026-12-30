@@ -9,6 +9,7 @@
 #include "alive_stamp.h"
 #include "cache_folders.h"
 #include "directory_tree.h"
+#include "json_members.h"
 #include "json_service.h"
 #include "file_times.h"
 #include "host_references.h"
@@ -138,6 +139,16 @@ int runtime_is_run_record_of(const char *state, const char *host_id, const char 
     return inside;
 }
 
+/** Writes the record at path again, still naming the action it was written for; 0 as write_record. */
+static int restamp_record(const char *path, const cJSON *run, double check_milliseconds, const double *now,
+                          int *out_of_memory) {
+    cJSON *before = runtime_read_node_json(path, out_of_memory);
+    int written = !*out_of_memory && write_record(path, run, runtime_json_text(before, ACTION_MEMBER),
+                                                  check_milliseconds, now, out_of_memory);
+    cJSON_Delete(before);
+    return written;
+}
+
 runtime_run_stamp runtime_stamp_run(const char *state, const char *host_id, const char *record, const cJSON *run,
                                     double check_milliseconds, const double *now) {
     int out_of_memory = 0;
@@ -147,7 +158,7 @@ runtime_run_stamp runtime_stamp_run(const char *state, const char *host_id, cons
     char *folder = runs_folder(state, host_id);
     spisor_status made = folder == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
     out_of_memory = made == SPISOR_OUT_OF_MEMORY;
-    int stamped = made == SPISOR_OK && write_record(record, run, NULL, check_milliseconds, now, &out_of_memory);
+    int stamped = made == SPISOR_OK && restamp_record(record, run, check_milliseconds, now, &out_of_memory);
     spisor_memory_release(folder);
     if (folder == NULL || out_of_memory) {
         return RUNTIME_RUN_OUT_OF_MEMORY;
