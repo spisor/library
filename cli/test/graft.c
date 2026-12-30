@@ -28,15 +28,21 @@
 
 #define OUTLIVES_AFTER_SECONDS 6
 #define SAYS_MORE_AFTER_SECONDS 2
+#define WAITS_FOR_GO_AT_MOST_MILLISECONDS 90000
+#define LOOKS_FOR_GO_EVERY_MILLISECONDS 10
 
-static void sleep_seconds(int seconds) {
+static void sleep_milliseconds(int milliseconds) {
 #if defined(_WIN32)
-    Sleep((DWORD)seconds * 1000);
+    Sleep((DWORD)milliseconds);
 #else
-    struct timespec left = {seconds, 0};
+    struct timespec left = {milliseconds / 1000, (long)(milliseconds % 1000) * 1000000};
     while (nanosleep(&left, &left) != 0) {
     }
 #endif
+}
+
+static void sleep_seconds(int seconds) {
+    sleep_milliseconds(seconds * 1000);
 }
 
 static int write_mark(const char *folder, const char *name) {
@@ -44,6 +50,13 @@ static int write_mark(const char *folder, const char *name) {
     snprintf(path, sizeof path, "%s/%s", folder, name);
     FILE *mark = fopen(path, "wb");
     return mark == NULL || fclose(mark) != 0;
+}
+
+static int has_mark(const char *folder, const char *name) {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    FILE *mark = fopen(path, "rb");
+    return mark != NULL && fclose(mark) == 0;
 }
 
 /** Starts this program again with word and folder, and goes on. */
@@ -67,6 +80,19 @@ static int outlive(const char *folder) {
         return 1;
     }
     sleep_seconds(OUTLIVES_AFTER_SECONDS);
+    return write_mark(folder, "outlived");
+}
+
+static int outlive_until_go(const char *folder) {
+    if (write_mark(folder, "started") != 0) {
+        return 1;
+    }
+    for (int waited = 0; !has_mark(folder, "go"); waited += LOOKS_FOR_GO_EVERY_MILLISECONDS) {
+        if (waited >= WAITS_FOR_GO_AT_MOST_MILLISECONDS) {
+            return 1;
+        }
+        sleep_milliseconds(LOOKS_FOR_GO_EVERY_MILLISECONDS);
+    }
     return write_mark(folder, "outlived");
 }
 
@@ -200,6 +226,9 @@ static int run(int count, char **arguments) {
     }
     if (strcmp(word, "outlive") == 0 && count == 3) {
         return outlive(arguments[2]);
+    }
+    if (strcmp(word, "outlive-until-go") == 0 && count == 3) {
+        return outlive_until_go(arguments[2]);
     }
     if (strcmp(word, "say-on") == 0 && count == 3) {
         return start_beside(arguments[0], "say-on-beside", arguments[2]) || say_on(arguments[2], "said-on");
