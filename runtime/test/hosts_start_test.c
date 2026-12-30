@@ -406,6 +406,17 @@ static void an_action_of_a_newer_plugin_leaves_the_set_in_use(void) {
     finish_base();
 }
 
+/** What the user went back from stays installed and is the newest, so only what the rollback recorded tells. */
+static void an_action_after_a_rollback_runs_what_was_gone_back_to(void) {
+    start_updated_world("start-action-rolled-back");
+    end_start(start_host(1));
+    catalog_answer rolled = rollback_of(TEST_HOST, "a");
+    expect_success(rolled, "a rollback");
+    cJSON_Delete(rolled.tree);
+    end_start(start_action_at("0.9.0", 0, "an action after a rollback"));
+    finish_base();
+}
+
 /** A login may wait for its user for minutes, while the pages start other actions. */
 static void an_action_beside_a_running_one_runs_what_is_installed(void) {
     start_updated_world("start-actions-overlap");
@@ -2397,6 +2408,7 @@ int main(void) {
     actions_record_nothing_for_the_next_session(1);
     actions_record_nothing_for_the_next_session(3);
     an_action_of_a_newer_plugin_leaves_the_set_in_use();
+    an_action_after_a_rollback_runs_what_was_gone_back_to();
     an_action_beside_a_running_one_runs_what_is_installed();
     an_action_beside_a_session_and_an_action_keeps_to_the_session();
     an_action_started_beside_a_session_is_none_once_that_ended();
