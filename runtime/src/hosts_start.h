@@ -4,7 +4,10 @@
 #include "cJSON.h"
 #include "hosts_layers.h"
 
-/** How many turns of a held host's process timer may fail in a row before it stops, since it can no longer tell whether anyone holds it. */
+/**
+ * How many turns of a held host's process timer may fail in a row before it stops, since it can no longer tell whether
+ * anyone holds it.
+ */
 #define RUNTIME_PRUNE_FAILURES_BEFORE_EXIT 6
 
 /**
@@ -40,8 +43,8 @@ typedef struct runtime_hosts_start_request {
  * hosts.start: the whole start sequence of a host that runs its plugins in a language layer. Answers
  * {places, identity: {version, home, requiresCommand,
  * application?}, settings, plan, reusedRecordedRun, timers?: {recordRunMilliseconds, pruneFailuresBeforeExit,
- * updateCheckMilliseconds}, noColor, runId, standard?}: the places environment resolves to; the identity hostId's registration
- * records, refused with the reinstall fix unless it carries a string version and home, its version being
+ * updateCheckMilliseconds}, noColor, runId, standard?}: the places environment resolves to; the identity hostId's
+ * registration records, refused with the reinstall fix unless it carries a string version and home, its version being
  * the one the plan runs hostId at; the ecosystem settings of that home; and the plan updates.apply answers
  * with running naming hostId, the layer and each library at the version it runs. A start that is not the
  * session start, or is an in-process one, reuses instead the run updates.recorded answers while a live run record is
@@ -50,9 +53,10 @@ typedef struct runtime_hosts_start_request {
  * as the session start does, but for an action_plugin records neither references nor active set. The plan's plugins are
  * then narrowed to those the catalog lists in layer_language, an unlisted one running in no layer, and for an
  * action_plugin to it and every plugin of the layer providing, transitively, a capability it consumes; a layer_language
- * the catalog lists no language-host item for is refused, naming it, an action_plugin of another language is refused, naming its language, and a narrowed plugin consuming a
- * capability that no plugin of the layer provides and a plugin of another language does is refused, naming both. runId
- * is the identity the run publishes its ready record and holds its holders under, as runtime_run_identity answers it
+ * the catalog lists no language-host item for is refused, naming it, an action_plugin of another language is refused,
+ * naming its language, and a narrowed plugin consuming a capability that no plugin of the layer provides and a plugin
+ * of another language does is refused, naming both. runId is the identity the run publishes its ready record and holds
+ * its holders under, as runtime_run_identity answers it
  * for the front door runtime_read_loader_layers reads, and standard the loader standard that read holds, absent when
  * the loader carries none. The front door's SERVE session start runs, beside its own layer, the item of every other
  * layer the loader's plugins run in at the version its boot hint names, so its plan records them. A session start,
