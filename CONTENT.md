@@ -265,8 +265,9 @@ other runs as `<loader id>.<language>`, and publishes its ready record and is he
 catalog lists in no language, or a loader naming none whose plugins span two languages, is refused, naming them, as
 no language could hold the front door. A layer reads all it has to know of its loader from the registration, so a loader
 that is a program of its own has no further file for it. Only the front door's session start applies updates; every other layer's reuses
-the run it recorded, so one session applies once. So does an ACTION beside a live run, which adds the plugins enabled
-and installed since only when its own is one of them: a provider just installed can log in while windows are open, what
+the run it recorded, so one session applies once. So does an ACTION beside a live run of one of the loader's layers
+(the loader's own program, which shows its pages, is none and holds nothing back), which adds the plugins enabled and
+installed since only when its own is one of them: a provider just installed can log in while windows are open, what
 the session runs stays at its version, and nothing is applied or recorded for the session. That apply records, beside the front door's own layer, the item of
 every other layer the loader's plugins run in at the version its boot hint names, so `updates.check` repairs a damaged
 copy of any of them. A plugin enabled while a session runs therefore reaches a layer other than the front door's only at

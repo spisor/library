@@ -275,6 +275,45 @@ static void a_non_session_start_plans_afresh_when_the_recorded_run_is_dead(void)
     finish_base();
 }
 
+/** The host's own program runs, with the libraries the set has it load, as while it shows its pages. */
+static void record_the_host_s_program(void) {
+    cJSON *run = parsed("{\"test-host\":\"1.0.0\",\"runtime\":\"0.1.0\"}");
+    write_hint(TEST_HOST, "{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"/libraries/runtime\"}},"
+                          "\"host\":\"1.0.0\"}");
+    spisor_memory_release(written_run_record(state, TEST_HOST, run, RUNTIME_DEFAULT_CHECK_MILLISECONDS));
+    cJSON_Delete(run);
+}
+
+/** Its program is no session, so what the last session ran, which an update replaced since, holds for nobody. */
+static void a_start_beside_the_host_s_own_program_alone_runs_what_is_in_use(void) {
+    start_world("start-beside-program");
+    register_test_host("1.0.0");
+    enable_plugin_a();
+    record_a_previous_start();
+    record_the_host_s_program();
+    catalog_answer started = start_host(0);
+    expect_success(started, "beside the program");
+    CHECK(is_false_at(started.tree, "reusedRecordedRun"));
+    expect_member_json(started.tree, "plan/plugins", "{\"a\":\"1.0.0\"}", "the plugins in use");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
+static void a_start_beside_the_host_s_program_and_a_session_keeps_to_the_session(void) {
+    start_world("start-beside-both");
+    register_test_host("1.0.0");
+    enable_plugin_a();
+    record_a_previous_start();
+    record_the_host_s_program();
+    spisor_memory_release(record_a_live_run());
+    catalog_answer started = start_host(0);
+    expect_success(started, "beside a session");
+    CHECK(is_true_at(started.tree, "reusedRecordedRun"));
+    expect_member_json(started.tree, "plan/plugins", "{\"a\":\"0.9.0\"}", "the session's plugins");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
 static void a_live_recorded_run_with_a_version_that_is_no_text_is_refused_as_unreadable(void) {
     start_world("start-run-number");
     register_test_host("1.0.0");
@@ -2179,6 +2218,8 @@ int main(void) {
     a_start_answers_the_path_entries_place_its_environment_names();
     a_non_session_start_reuses_a_live_recorded_run();
     a_non_session_start_plans_afresh_when_the_recorded_run_is_dead();
+    a_start_beside_the_host_s_own_program_alone_runs_what_is_in_use();
+    a_start_beside_the_host_s_program_and_a_session_keeps_to_the_session();
     a_live_recorded_run_with_a_version_that_is_no_text_is_refused_as_unreadable();
     the_running_map_names_the_host_the_layer_and_every_library();
     an_unregistered_host_is_refused_with_the_reinstall_fix();

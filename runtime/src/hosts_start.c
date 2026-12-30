@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "active_set.h"
+#include "boot_hint.h"
 #include "cache_locate.h"
 #include "cache_folders.h"
 #include "refusal_json.h"
@@ -209,18 +210,42 @@ static cJSON *applied(const start_context *context, cJSON **refusal) {
     return runtime_updates_apply(&request, refusal);
 }
 
-/** 1 when a live run record of any process names host_id, 0 when none does, -1 when memory runs out. */
-static int runs_live(const char *state, const char *host_id) {
-    int has_newer = 0;
-    cJSON *runs = runtime_live_runs(state, runtime_now_milliseconds(), &has_newer);
-    if (runs == NULL) {
-        return -1;
+/**
+ * Whether run is that of a layer of host_id, which names what runs its plugins, and not that of the host's own program,
+ * which names the program and `libraries`, those the set has it load.
+ */
+static int is_layer_run(const cJSON *run, const char *host_id, const cJSON *libraries) {
+    const cJSON *item;
+    if (cJSON_GetObjectItemCaseSensitive(run, host_id) == NULL) {
+        return 0;
     }
-    int live = has_newer;
-    for (const cJSON *run = runs->child; !live && run != NULL; run = run->next) {
-        live = cJSON_GetObjectItemCaseSensitive(run, host_id) != NULL;
+    cJSON_ArrayForEach(item, run) {
+        if (strcmp(item->string, host_id) != 0 && cJSON_GetObjectItemCaseSensitive(libraries, item->string) == NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * 1 when a live run record is that of a layer of the host, 0 when none is, -1 when memory runs out.
+ *
+ * @implNote The host's own program is recorded for as long as it runs, so an action it starts always finds that record.
+ */
+static int runs_live(const start_context *context) {
+    const char *host_id = context->argument.host_id;
+    int has_newer = 0;
+    int out_of_memory = 0;
+    cJSON *hint = runtime_read_boot_hint(context->cache, host_id, &out_of_memory);
+    cJSON *runs = out_of_memory ? NULL
+                                : runtime_live_runs(context->state, runtime_now_milliseconds(), &has_newer);
+    const cJSON *libraries = cJSON_GetObjectItemCaseSensitive(hint, "libraries");
+    int live = runs == NULL ? -1 : has_newer;
+    for (const cJSON *run = runs == NULL ? NULL : runs->child; !live && run != NULL; run = run->next) {
+        live = is_layer_run(run, host_id, libraries);
     }
     cJSON_Delete(runs);
+    cJSON_Delete(hint);
     return live;
 }
 
@@ -333,8 +358,8 @@ static cJSON *run_to_reuse(const start_context *context, const cJSON *recorded, 
 
 /**
  * What a start that is not the front door's session start runs, an in-process one and another layer's session start
- * included: the run the host's last start recorded, as run_to_reuse says, while a live run record names the host, else
- * what updates.apply answers.
+ * included: the run the host's last start recorded, as run_to_reuse says, while a layer of the host runs, else what
+ * updates.apply answers.
  *
  * @implNote updates.apply may switch the host and its plugins to a scheduled version and rewrite their
  * references, which a second process beside a running session host must not do; a host with no live run
@@ -348,7 +373,7 @@ static cJSON *recorded_or_applied(const start_context *context, int *reused, cJS
     runtime_updates_target target = updates_target(context);
     cJSON *recorded = runtime_updates_recorded(&target, refusal);
     const cJSON *run = cJSON_GetObjectItemCaseSensitive(recorded, "run");
-    int live = run == NULL || run->child == NULL ? 0 : runs_live(context->state, context->argument.host_id);
+    int live = run == NULL || run->child == NULL ? 0 : runs_live(context);
     cJSON *plan = NULL;
     if (recorded != NULL && live == 1) {
         cJSON *reusable = run_to_reuse(context, run, refusal);
