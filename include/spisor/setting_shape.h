@@ -22,7 +22,7 @@ extern "C" {
 
 /**
  * Where a value or a shape departs from what is read. `path` is the caller's buffer of `path_bytes`, at least 1, filled
- * with the place inside it, such as `opus[0].model`, empty for the whole and cut short when it does not fit;
+ * with the place inside it, such as `prime[0].model`, empty for the whole and cut short when it does not fit;
  * `expected` is what was expected there and `found` what stood there, each static text. A value none of the shapes of an
  * `any` fits departs where it does from the last of them, so the usual one is listed last.
  */

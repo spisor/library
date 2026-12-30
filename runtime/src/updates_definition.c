@@ -266,7 +266,7 @@ static spisor_status serve_apply(const runtime_updates_apply_argument *argument,
     cJSON *call = apply_call(argument);
     runtime_updates_target target = {argument->state, argument->cache, argument->host_id, argument->platform};
     runtime_updates_apply_request request = {with_platform(target), member_of(call, "settings"),
-                                             member_of(call, "defaults"), member_of(call, "running"), NULL};
+                                             member_of(call, "defaults"), member_of(call, "running"), NULL, NULL};
     cJSON *answered = call == NULL ? NULL : runtime_updates_apply(&request, &operation_refusal);
     spisor_status status = answered == NULL ? runtime_refuse_json(refusal, operation_refusal)
                                             : fill_apply(answered, answer);

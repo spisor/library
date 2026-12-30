@@ -135,7 +135,8 @@ const cJSON *runtime_pages_problem_of(const runtime_pages_handle *pages, const c
 
 const char *runtime_pages_plugin_name(const runtime_pages_handle *pages, const char *plugin) {
     const cJSON *const rows[] = {runtime_pages_description(pages, plugin), runtime_pages_row_of(pages, "detected", plugin),
-                                 runtime_pages_row_of(pages, "available", plugin)};
+                                 runtime_pages_row_of(pages, "available", plugin),
+                                 runtime_pages_problem_of(pages, plugin)};
     for (size_t index = 0; index < sizeof rows / sizeof *rows; index++) {
         const char *name = runtime_json_nonempty_text(rows[index], "displayName");
         if (name != NULL) {

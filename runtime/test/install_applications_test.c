@@ -17,13 +17,13 @@
 #include "registry.h"
 #include "registry_call.h"
 
-#define LOADER_ID "claude-loader"
-#define BINARY "claude-binary"
-#define PACKAGES "{\"fake\": \"claude-pkg\"}"
+#define LOADER_ID "quill-loader"
+#define BINARY "quill-binary"
+#define PACKAGES "{\"fake\": \"quill-pkg\"}"
 
-static void list_claude(install_base *base, const char *packages_json, const char *commands_json) {
+static void list_quill(install_base *base, const char *packages_json, const char *commands_json) {
     list_foundation(base);
-    list_loader(base, LOADER_ID, "1.0.0", application_json("claude", BINARY, packages_json), commands_json, 0,
+    list_loader(base, LOADER_ID, "1.0.0", application_json("quill", BINARY, packages_json), commands_json, 0,
                 "[]");
     write_catalog(base);
 }
@@ -85,10 +85,10 @@ static cJSON *recorded_provenance(const install_base *base) {
     return provenance;
 }
 
-/** The version the fake method holds for claude-pkg, or NULL when it holds none. */
+/** The version the fake method holds for quill-pkg, or NULL when it holds none. */
 static char *stored_version(const install_base *base) {
     cJSON *store = json_in(base->cache, "methods/fake/installed.json");
-    const char *version = text_at(store, "claude-pkg");
+    const char *version = text_at(store, "quill-pkg");
     char *copy = version == NULL ? NULL : spisor_memory_allocate(strlen(version) + 1);
     if (copy != NULL) {
         strcpy(copy, version);
@@ -117,12 +117,12 @@ static catalog_answer through_record(const install_base *base, const char *opera
 static void asks_nothing_installs_nothing_and_reports_the_exact_flag(void) {
     install_base base;
     start_install_base(&base, "applications", "flag");
-    list_claude(&base, PACKAGES, "[]");
+    list_quill(&base, PACKAGES, "[]");
     cJSON *report = install_choosing(&base, "{}", NULL);
-    expect_json(application_row(report, "claude"),
-                "{\"id\":\"claude\",\"state\":\"missing\",\"offered\":[\"fake\"],\"flag\":\"--application claude=fake\"}",
+    expect_json(application_row(report, "quill"),
+                "{\"id\":\"quill\",\"state\":\"missing\",\"offered\":[\"fake\"],\"flag\":\"--application quill=fake\"}",
                 "missing row");
-    expect_json(cJSON_GetObjectItemCaseSensitive(report, "missing"), "[{\"application\":\"claude\",\"methods\":[\"fake\"]}]",
+    expect_json(cJSON_GetObjectItemCaseSensitive(report, "missing"), "[{\"application\":\"quill\",\"methods\":[\"fake\"]}]",
                 "missing list");
     expect_json(cJSON_GetObjectItemCaseSensitive(report, "loaders"), "[]", "no loader");
     char *version = stored_version(&base);
@@ -134,11 +134,11 @@ static void asks_nothing_installs_nothing_and_reports_the_exact_flag(void) {
 static void installs_through_the_method_a_choice_names(void) {
     install_base base;
     start_install_base(&base, "applications", "choice");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON *report = install_choosing(&base, "{\"claude\": \"fake\"}", NULL);
-    expect_json(application_row(report, "claude"),
-                "{\"id\":\"claude\",\"state\":\"installed\",\"installedThrough\":\"fake\",\"origin\":{\"method\":\"fake\","
-                "\"package\":\"claude-pkg\",\"version\":\"1.0.0\"}}",
+    list_quill(&base, PACKAGES, "[]");
+    cJSON *report = install_choosing(&base, "{\"quill\": \"fake\"}", NULL);
+    expect_json(application_row(report, "quill"),
+                "{\"id\":\"quill\",\"state\":\"installed\",\"installedThrough\":\"fake\",\"origin\":{\"method\":\"fake\","
+                "\"package\":\"quill-pkg\",\"version\":\"1.0.0\"}}",
                 "installed row");
     expect_json(cJSON_GetObjectItemCaseSensitive(report, "missing"), "[]", "nothing missing");
     char *version = stored_version(&base);
@@ -151,9 +151,9 @@ static void installs_through_the_method_a_choice_names(void) {
 static void installs_nothing_when_the_choice_is_skip(void) {
     install_base base;
     start_install_base(&base, "applications", "skip");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON *report = install_choosing(&base, "{\"claude\": \"skip\"}", NULL);
-    expect_json(application_row(report, "claude"), "{\"id\":\"claude\",\"state\":\"skipped\"}", "skipped row");
+    list_quill(&base, PACKAGES, "[]");
+    cJSON *report = install_choosing(&base, "{\"quill\": \"skip\"}", NULL);
+    expect_json(application_row(report, "quill"), "{\"id\":\"quill\",\"state\":\"skipped\"}", "skipped row");
     CHECK(stored_version(&base) == NULL);
     cJSON_Delete(report);
     finish_install_base(&base);
@@ -162,9 +162,9 @@ static void installs_nothing_when_the_choice_is_skip(void) {
 static void reports_a_method_unavailable_with_the_reason_when_none_is_built_in(void) {
     install_base base;
     start_install_base(&base, "applications", "unavailable");
-    list_claude(&base, "{\"npm\": \"claude-pkg\"}", "[]");
+    list_quill(&base, "{\"npm\": \"quill-pkg\"}", "[]");
     cJSON *report = install_choosing(&base, "{}", NULL);
-    const cJSON *row = application_row(report, "claude");
+    const cJSON *row = application_row(report, "quill");
     check_text(text_at(row, "state"), "unavailable", "unavailable state");
     const cJSON *reason = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(row, "unavailable"), 0);
     check_text(text_at(reason, "method"), "npm", "unavailable method");
@@ -177,9 +177,9 @@ static void reports_a_method_unavailable_with_the_reason_when_none_is_built_in(v
 static void refuses_a_choice_naming_a_method_that_is_not_offered_listing_the_ones_that_are(void) {
     install_base base;
     start_install_base(&base, "applications", "not-offered");
-    list_claude(&base, PACKAGES, "[]");
-    catalog_answer answer = install_with(&base, "{\"choices\": {\"claude\": \"winget\"}}", NULL);
-    expect_cache_refusal_refused(answer, "claude=winget", "not offered");
+    list_quill(&base, PACKAGES, "[]");
+    catalog_answer answer = install_with(&base, "{\"choices\": {\"quill\": \"winget\"}}", NULL);
+    expect_cache_refusal_refused(answer, "quill=winget", "not offered");
     CHECK(strstr(text_at(answer.tree, "message"), "fake, skip") != NULL);
     CHECK(!exists_in(base.cache, "bundles"));
     cJSON_Delete(answer.tree);
@@ -189,10 +189,10 @@ static void refuses_a_choice_naming_a_method_that_is_not_offered_listing_the_one
 static void refuses_a_choice_naming_an_application_the_catalog_does_not_list(void) {
     install_base base;
     start_install_base(&base, "applications", "unknown");
-    list_claude(&base, PACKAGES, "[]");
+    list_quill(&base, PACKAGES, "[]");
     catalog_answer answer = install_with(&base, "{\"choices\": {\"cursor\": \"fake\"}}", NULL);
     expect_cache_refusal_refused(answer, "cursor", "unknown application");
-    CHECK(strstr(text_at(answer.tree, "message"), "claude") != NULL);
+    CHECK(strstr(text_at(answer.tree, "message"), "quill") != NULL);
     cJSON_Delete(answer.tree);
     finish_install_base(&base);
 }
@@ -201,15 +201,15 @@ static void registers_one_loader_per_installed_or_detected_application_with_its_
     install_base base;
     start_install_base(&base, "applications", "loaders");
     list_foundation(&base);
-    list_loader(&base, "claude-loader", "1.0.0", application_json("claude", "claude", "{}"), "[]", 0, "[]");
-    list_loader(&base, "opencode-loader", "1.0.0", application_json("opencode", "opencode", "{}"), "[]", 0, "[]");
+    list_loader(&base, "quill-loader", "1.0.0", application_json("quill", "quill", "{}"), "[]", 0, "[]");
+    list_loader(&base, "plum-loader", "1.0.0", application_json("plum", "plum", "{}"), "[]", 0, "[]");
     write_catalog(&base);
-    char *bin = install_binary(&base, "claude");
-    char *opencode = install_binary(&base, "opencode");
+    char *bin = install_binary(&base, "quill");
+    char *plum = install_binary(&base, "plum");
     cJSON *report = install_choosing(&base, "{}", bin);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(report, "loaders")) == 2);
-    const char *ids[2] = {"claude-loader", "opencode-loader"};
-    const char *applications[2] = {"claude", "opencode"};
+    const char *ids[2] = {"quill-loader", "plum-loader"};
+    const char *applications[2] = {"quill", "plum"};
     for (int index = 0; index < 2; index++) {
         cJSON *registration = registration_of(&base, ids[index]);
         char home_rest[128];
@@ -220,7 +220,7 @@ static void registers_one_loader_per_installed_or_detected_application_with_its_
         spisor_memory_release(home);
         cJSON_Delete(registration);
     }
-    spisor_memory_release(opencode);
+    spisor_memory_release(plum);
     spisor_memory_release(bin);
     cJSON_Delete(report);
     finish_install_base(&base);
@@ -229,7 +229,7 @@ static void registers_one_loader_per_installed_or_detected_application_with_its_
 static void records_the_registered_version_of_each_loader_keeping_what_it_scheduled(void) {
     install_base base;
     start_install_base(&base, "applications", "loader-references");
-    list_claude(&base, "{}", "[]");
+    list_quill(&base, "{}", "[]");
     write_in(base.state, "bundles/" LOADER_ID ".json", "{\"run\": {}, \"next\": {\"" LOADER_ID "\": \"2.0.0\"}}");
     char *bin = install_binary(&base, BINARY);
     cJSON_Delete(install_choosing(&base, "{}", bin));
@@ -242,7 +242,7 @@ static void records_the_registered_version_of_each_loader_keeping_what_it_schedu
 
 /** The settings the loader's own home and the portable place merge to, as a launch of the loader reads them. */
 static cJSON *loader_settings(const install_base *base) {
-    char *home = runtime_joined(base->user, "homes/claude");
+    char *home = runtime_joined(base->user, "homes/quill");
     cJSON *refusal = NULL;
     cJSON *values = runtime_ecosystem_settings_values(home, base->portable, &refusal);
     CHECK(values != NULL && refusal == NULL);
@@ -251,16 +251,16 @@ static cJSON *loader_settings(const install_base *base) {
     return values;
 }
 
-static void list_claude_requiring(install_base *base, const char *plugins_json) {
+static void list_quill_requiring(install_base *base, const char *plugins_json) {
     list_foundation(base);
-    list_loader_requiring(base, LOADER_ID, "1.0.0", application_json("claude", BINARY, "{}"), "[]", 0, "[]", plugins_json);
+    list_loader_requiring(base, LOADER_ID, "1.0.0", application_json("quill", BINARY, "{}"), "[]", 0, "[]", plugins_json);
 }
 
 static void installs_and_enables_each_plugin_a_loader_requires_in_the_loader_s_home(void) {
     install_base base;
     start_install_base(&base, "applications", "required-plugins");
     list_plugin(&base, "plugin-stub", "1.0.0", "fixture-one");
-    list_claude_requiring(&base, "[\"plugin-stub\"]");
+    list_quill_requiring(&base, "[\"plugin-stub\"]");
     write_catalog(&base);
     char *bin = install_binary(&base, BINARY);
     cJSON *report = install_choosing(&base, "{}", bin);
@@ -277,7 +277,7 @@ static void installs_and_enables_each_plugin_a_loader_requires_in_the_loader_s_h
                 "the loader references its plugin and itself");
     cJSON_Delete(references);
     cJSON *registration = json_in(base.state, "hosts/" LOADER_ID ".json");
-    check_text(runtime_json_text(registration, "label"), "claude", "the registered label");
+    check_text(runtime_json_text(registration, "label"), "quill", "the registered label");
     check_text(runtime_json_text(registration, "frontDoor"), "plugin-stub", "the registered front door");
     expect_json(cJSON_GetObjectItemCaseSensitive(registration, "requires"), "[]", "what it requires beside the front door");
     cJSON_Delete(registration);
@@ -301,7 +301,7 @@ static void a_loader_with_a_standard_is_registered_as_a_native_host_says_it(void
 }
 
 static void set_loader_setting(const install_base *base, const char *content) {
-    char *home = runtime_joined(base->user, "homes/claude");
+    char *home = runtime_joined(base->user, "homes/quill");
     write_in(home, "config/settings.json", content);
     spisor_memory_release(home);
 }
@@ -310,7 +310,7 @@ static void leaves_a_required_plugin_the_user_disabled_disabled_and_reports_it(v
     install_base base;
     start_install_base(&base, "applications", "required-disabled");
     list_plugin(&base, "plugin-stub", "1.0.0", "fixture-one");
-    list_claude_requiring(&base, "[\"plugin-stub\"]");
+    list_quill_requiring(&base, "[\"plugin-stub\"]");
     write_catalog(&base);
     char *bin = install_binary(&base, BINARY);
     cJSON_Delete(install_choosing(&base, "{}", bin));
@@ -334,7 +334,7 @@ static void names_the_portable_settings_file_when_the_portable_layer_disables_a_
     install_base base;
     start_install_base(&base, "applications", "required-disabled-portable");
     list_plugin(&base, "plugin-stub", "1.0.0", "fixture-one");
-    list_claude_requiring(&base, "[\"plugin-stub\"]");
+    list_quill_requiring(&base, "[\"plugin-stub\"]");
     write_catalog(&base);
     char *bin = install_binary(&base, BINARY);
     cJSON_Delete(install_choosing(&base, "{}", bin));
@@ -357,7 +357,7 @@ static void reports_a_required_plugin_this_machine_cannot_install_naming_it(void
     install_base base;
     start_install_base(&base, "applications", "required-foreign");
     list_foreign_plugin(&base, "plugin-stub", "1.0.0");
-    list_claude_requiring(&base, "[\"plugin-stub\"]");
+    list_quill_requiring(&base, "[\"plugin-stub\"]");
     write_catalog(&base);
     char *bin = install_binary(&base, BINARY);
     cJSON *report = install_choosing(&base, "{}", bin);
@@ -375,7 +375,7 @@ static void reports_a_required_plugin_this_machine_cannot_install_naming_it(void
 static void refuses_a_loader_whose_required_plugin_no_catalog_lists_without_a_row_for_the_plugin(void) {
     install_base base;
     start_install_base(&base, "applications", "required-absent");
-    list_claude_requiring(&base, "[\"plugin-stub\"]");
+    list_quill_requiring(&base, "[\"plugin-stub\"]");
     write_catalog(&base);
     char *bin = install_binary(&base, BINARY);
     cJSON *report = install_choosing(&base, "{}", bin);
@@ -396,7 +396,7 @@ static void refuses_a_loader_whose_required_plugin_no_catalog_lists_without_a_ro
 static void registers_nothing_for_an_application_neither_installed_nor_detected(void) {
     install_base base;
     start_install_base(&base, "applications", "absent");
-    list_claude(&base, "{}", "[]");
+    list_quill(&base, "{}", "[]");
     cJSON *report = install_choosing(&base, "{}", NULL);
     expect_json(cJSON_GetObjectItemCaseSensitive(report, "loaders"), "[]", "no loaders");
     cJSON *registration = registration_of(&base, LOADER_ID);
@@ -410,7 +410,7 @@ static void refuses_a_loader_that_names_a_host_to_keep_running(void) {
     install_base base;
     start_install_base(&base, "applications", "background");
     list_foundation(&base);
-    list_loader(&base, LOADER_ID, "1.0.0", application_json("claude", BINARY, "{}"), "[]", 0, "[\"keeper\"]");
+    list_loader(&base, LOADER_ID, "1.0.0", application_json("quill", BINARY, "{}"), "[]", 0, "[\"keeper\"]");
     list_host(&base, "keeper", "1.0.0", "native", NULL);
     write_catalog(&base);
     char *bin = install_binary(&base, BINARY);
@@ -540,10 +540,10 @@ static void writes_each_entry_reports_one_without_and_removing_the_loader_takes_
     install_base base;
     start_install_base(&base, "applications", "entries");
     list_foundation(&base);
-    list_loader(&base, "claude-loader", "1.0.0", application_with_hook_entry("claude", "claude", "{}"), "[]", 0, "[]");
-    list_loader(&base, "elsewhere-loader", "1.0.0", application_json("elsewhere", "claude", "{}"), "[]", 0, "[]");
+    list_loader(&base, "quill-loader", "1.0.0", application_with_hook_entry("quill", "quill", "{}"), "[]", 0, "[]");
+    list_loader(&base, "elsewhere-loader", "1.0.0", application_json("elsewhere", "quill", "{}"), "[]", 0, "[]");
     write_catalog(&base);
-    char *bin = install_binary(&base, "claude");
+    char *bin = install_binary(&base, "quill");
     make_directory_in_user(&base, "homes");
     char *before = text_in(base.user, ".profile");
     cJSON *report = install_choosing(&base, "{}", bin);
@@ -551,15 +551,15 @@ static void writes_each_entry_reports_one_without_and_removing_the_loader_takes_
     CHECK(cJSON_GetArraySize(loaders) == 2);
     for (const cJSON *loader = loaders->child; loader != NULL; loader = loader->next) {
         const cJSON *entry = cJSON_GetObjectItemCaseSensitive(loader, "entry");
-        if (strcmp(text_at(loader, "id"), "claude-loader") == 0) {
-            expect_json(entry, "{\"written\":true}", "claude entry written");
+        if (strcmp(text_at(loader, "id"), "quill-loader") == 0) {
+            expect_json(entry, "{\"written\":true}", "quill entry written");
         } else {
             CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(entry, "written")) && text_at(entry, "message") != NULL);
         }
     }
-    CHECK(exists_in(base.user, "homes/claude/settings.json") && exists_in(base.state, "entries/claude-loader"));
-    remove_host_id(&base, "claude-loader");
-    CHECK(!exists_in(base.user, "homes/claude") && !exists_in(base.state, "entries"));
+    CHECK(exists_in(base.user, "homes/quill/settings.json") && exists_in(base.state, "entries/quill-loader"));
+    remove_host_id(&base, "quill-loader");
+    CHECK(!exists_in(base.user, "homes/quill") && !exists_in(base.state, "entries"));
     spisor_memory_release(before);
     spisor_memory_release(bin);
     cJSON_Delete(report);
@@ -569,8 +569,8 @@ static void writes_each_entry_reports_one_without_and_removing_the_loader_takes_
 static void keeps_the_first_install_s_provenance_on_a_second_install(void) {
     install_base base;
     start_install_base(&base, "applications", "first-provenance");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON_Delete(install_choosing(&base, "{\"claude\": \"fake\"}", NULL));
+    list_quill(&base, PACKAGES, "[]");
+    cJSON_Delete(install_choosing(&base, "{\"quill\": \"fake\"}", NULL));
     cJSON *first = recorded_provenance(&base);
     char *bin = install_binary(&base, BINARY);
     cJSON_Delete(install_choosing(&base, "{}", bin));
@@ -585,7 +585,7 @@ static void keeps_the_first_install_s_provenance_on_a_second_install(void) {
 static void requests_each_command_running_spisor_boot_with_launch(void) {
     install_base base;
     start_install_base(&base, "applications", "commands");
-    list_claude(&base, "{}", "[\"cc\"]");
+    list_quill(&base, "{}", "[\"cc\"]");
     char *bin = install_binary(&base, BINARY);
     cJSON *report = install_choosing(&base, "{}", bin);
     const cJSON *loader = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(report, "loaders"), 0);
@@ -618,14 +618,14 @@ static void requests_each_command_running_spisor_boot_with_launch(void) {
 static void records_one_shape_for_an_application_installed_through_a_method_and_found_through_it(void) {
     install_base base;
     start_install_base(&base, "applications", "same-shape");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON_Delete(install_choosing(&base, "{\"claude\": \"fake\"}", NULL));
+    list_quill(&base, PACKAGES, "[]");
+    cJSON_Delete(install_choosing(&base, "{\"quill\": \"fake\"}", NULL));
     cJSON *installed = recorded_provenance(&base);
     remove_host_id(&base, LOADER_ID);
     cJSON_Delete(install_choosing(&base, "{}", NULL));
     cJSON *found = recorded_provenance(&base);
     check_text(text_at(installed, "method"), "fake", "installed method");
-    check_text(text_at(installed, "package"), "claude-pkg", "installed package");
+    check_text(text_at(installed, "package"), "quill-pkg", "installed package");
     check_text(text_at(installed, "version"), "1.0.0", "installed version");
     check_text(text_at(found, "method"), "fake", "found method");
     check_text(text_at(found, "version"), "1.0.0", "found version");
@@ -642,7 +642,7 @@ static void records_one_shape_for_an_application_installed_through_a_method_and_
 static void records_method_path_and_the_binary_s_path_for_an_application_found_only_on_path(void) {
     install_base base;
     start_install_base(&base, "applications", "path-only");
-    list_claude(&base, "{}", "[]");
+    list_quill(&base, "{}", "[]");
     char *bin = install_binary(&base, BINARY);
     cJSON_Delete(install_choosing(&base, "{}", bin));
     cJSON *recorded = recorded_provenance(&base);
@@ -658,8 +658,8 @@ static void records_method_path_and_the_binary_s_path_for_an_application_found_o
 static void updates_through_the_recorded_method_and_refreshes_the_recorded_version(void) {
     install_base base;
     start_install_base(&base, "applications", "update");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON_Delete(install_choosing(&base, "{\"claude\": \"fake\"}", NULL));
+    list_quill(&base, PACKAGES, "[]");
+    cJSON_Delete(install_choosing(&base, "{\"quill\": \"fake\"}", NULL));
     catalog_answer answer = through_record(&base, "update");
     expect_json(answer.tree, "{\"operation\":\"update\",\"version\":\"2.0.0\"}", "update answer");
     cJSON_Delete(answer.tree);
@@ -675,8 +675,8 @@ static void updates_through_the_recorded_method_and_refreshes_the_recorded_versi
 static void removes_through_the_recorded_method_and_leaves_the_loader_registered(void) {
     install_base base;
     start_install_base(&base, "applications", "remove");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON_Delete(install_choosing(&base, "{\"claude\": \"fake\"}", NULL));
+    list_quill(&base, PACKAGES, "[]");
+    cJSON_Delete(install_choosing(&base, "{\"quill\": \"fake\"}", NULL));
     catalog_answer answer = through_record(&base, "remove");
     expect_json(answer.tree, "{\"operation\":\"remove\"}", "remove answer");
     cJSON_Delete(answer.tree);
@@ -690,7 +690,7 @@ static void removes_through_the_recorded_method_and_leaves_the_loader_registered
 static void refuses_an_update_and_a_remove_of_a_path_application_naming_where_it_came_from(void) {
     install_base base;
     start_install_base(&base, "applications", "path-refused");
-    list_claude(&base, "{}", "[]");
+    list_quill(&base, "{}", "[]");
     char *bin = install_binary(&base, BINARY);
     cJSON_Delete(install_choosing(&base, "{}", bin));
     const char *operations[2] = {"update", "remove"};
@@ -719,8 +719,8 @@ static void make_registration_unrewritable(const install_base *base) {
 static void reports_an_update_done_noting_a_version_that_could_not_be_recorded(void) {
     install_base base;
     start_install_base(&base, "applications", "update-unrecorded");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON_Delete(install_choosing(&base, "{\"claude\": \"fake\"}", NULL));
+    list_quill(&base, PACKAGES, "[]");
+    cJSON_Delete(install_choosing(&base, "{\"quill\": \"fake\"}", NULL));
     make_registration_unrewritable(&base);
     catalog_answer answer = through_record(&base, "update");
     CHECK(answer.status == SPISOR_OK);
@@ -738,8 +738,8 @@ static void reports_an_update_done_noting_a_version_that_could_not_be_recorded(v
 static void never_removes_the_application_when_its_loader_is_removed(void) {
     install_base base;
     start_install_base(&base, "applications", "loader-removed");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON_Delete(install_choosing(&base, "{\"claude\": \"fake\"}", NULL));
+    list_quill(&base, PACKAGES, "[]");
+    cJSON_Delete(install_choosing(&base, "{\"quill\": \"fake\"}", NULL));
     remove_host_id(&base, LOADER_ID);
     char *version = stored_version(&base);
     check_text(version, "1.0.0", "application kept");
@@ -761,8 +761,8 @@ static catalog_answer register_loader(const install_base *base, const char *vers
 static void registers_an_installed_loader_again_keeping_its_provenance_and_requesting_its_commands(void) {
     install_base base;
     start_install_base(&base, "applications", "register-again");
-    list_claude(&base, PACKAGES, "[\"cc\"]");
-    cJSON_Delete(install_choosing(&base, "{\"claude\": \"fake\"}", NULL));
+    list_quill(&base, PACKAGES, "[\"cc\"]");
+    cJSON_Delete(install_choosing(&base, "{\"quill\": \"fake\"}", NULL));
     cJSON *installed = recorded_provenance(&base);
     catalog_answer registered = register_loader(&base, "1.0.0", base.path);
     if (registered.status != SPISOR_OK) {
@@ -775,7 +775,7 @@ static void registers_an_installed_loader_again_keeping_its_provenance_and_reque
     cJSON *kept = recorded_provenance(&base);
     CHECK(installed != NULL && kept != NULL && cJSON_Compare(installed, kept, 1));
     cJSON *registration = registration_of(&base, LOADER_ID);
-    check_text(text_at(cJSON_GetObjectItemCaseSensitive(registration, "application"), "id"), "claude", "application");
+    check_text(text_at(cJSON_GetObjectItemCaseSensitive(registration, "application"), "id"), "quill", "application");
     cJSON_Delete(registration);
     cJSON_Delete(kept);
     cJSON_Delete(installed);
@@ -787,8 +787,8 @@ static void registers_an_installed_loader_again_keeping_its_provenance_and_reque
 static void refuses_to_register_a_loader_version_that_is_not_installed(void) {
     install_base base;
     start_install_base(&base, "applications", "register-absent");
-    list_claude(&base, PACKAGES, "[]");
-    cJSON_Delete(install_choosing(&base, "{\"claude\": \"fake\"}", NULL));
+    list_quill(&base, PACKAGES, "[]");
+    cJSON_Delete(install_choosing(&base, "{\"quill\": \"fake\"}", NULL));
     catalog_answer refused = register_loader(&base, "9.9.9", base.path);
     CHECK(refused.status == SPISOR_REFUSED && text_at(refused.tree, "fix") != NULL);
     cJSON *registration = registration_of(&base, LOADER_ID);

@@ -109,6 +109,26 @@ static void every_record_of_a_running_process_begins_with_the_head(void) {
     runtime_remove_tree(STATE);
 }
 
+/** The action its record names after a stamp, NULL for a start of any other kind. */
+static void expect_action_kept(const char *action, const char *label) {
+    int out_of_memory = 0;
+    double stamped_at = 4000000000000.0;
+    spisor_prepared_path removal;
+    cJSON *run = parsed("{\"a\": \"1.0.0\"}");
+    start_empty_directory(STATE);
+    char *path = runtime_record_action(STATE, HOST, run, action, &removal, &out_of_memory);
+    CHECK(path != NULL && runtime_stamp_run(STATE, HOST, path, run, 5000, &stamped_at) == RUNTIME_RUN_STAMPED);
+    cJSON *record = read_json_file(path);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(record, "aliveAt")) == stamped_at);
+    const char *kept = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "action"));
+    CHECK(action == NULL ? kept == NULL : check_text(kept, action, label));
+    cJSON_Delete(record);
+    spisor_release_prepared_path(&removal);
+    spisor_memory_release(path);
+    cJSON_Delete(run);
+    runtime_remove_tree(STATE);
+}
+
 static void expect_judged(const char *format, double pid, double started, int expected, const char *label) {
     char text[256];
     snprintf(text, sizeof text, format, pid, started);
@@ -275,6 +295,8 @@ static void what_a_gone_newer_process_left_blocks_nobody(void) {
 
 int main(void) {
     every_record_of_a_running_process_begins_with_the_head();
+    expect_action_kept("a", "a stamped action");
+    expect_action_kept(NULL, "a stamped session");
     the_records_and_their_locks_stay_where_every_version_looks();
     a_later_install_s_hold_has_as_long_a_name();
 #if defined(_WIN32) || defined(__APPLE__)

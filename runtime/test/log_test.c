@@ -306,7 +306,7 @@ static void unreadable_settings_mean_console_off_colour_on(void) {
  */
 static void colour_matches_basekit(void) {
     CHECK(runtime_name_colour("p") == 33);
-    CHECK(runtime_name_colour("antigravity") == 95);
+    CHECK(runtime_name_colour("opal") == 95);
     CHECK(runtime_name_colour("caf\xc3\xa9") == 32);
     CHECK(runtime_name_colour("x\xf0\x9f\x98\x80y") == 36);
 }

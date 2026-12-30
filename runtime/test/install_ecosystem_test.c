@@ -360,20 +360,20 @@ static void refuses_other_files_under_an_installed_version_having_changed_nothin
     finish_install_base(&base);
 }
 
-/** The run record of a window of loader some-loader that this process keeps open. */
-static void open_a_window(const install_base *base) {
+/** The run record of a window of loader some-loader that this process keeps open, or of what else its members say. */
+static void open_a_window(const install_base *base, const char *members) {
     char record[512];
     snprintf(record, sizeof record,
-             "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"run\": {\"some-loader\": \"1.0.0\"}}",
-             (int)fixture_process_id(), runtime_now_milliseconds());
+             "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, %s\"run\": {\"some-loader\": \"1.0.0\"}}",
+             (int)fixture_process_id(), runtime_now_milliseconds(), members);
     write_in(base->state, "bundles/runs/some-loader/window.json", record);
 }
 
-static void refuses_to_replace_what_an_open_window_runs(void) {
+static void refuses_to_replace_what_an_open_window_or_an_action_runs(const char *members) {
     install_base base;
     start_install_base(&base, "ecosystem", "open-window");
     install_and_list_newer(&base);
-    open_a_window(&base);
+    open_a_window(&base, members);
     expect_refused(install_with(&base, "{}", NULL), "an open window of some-loader still runs",
                    "an install beside an open window");
     CHECK(!exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
@@ -619,7 +619,7 @@ static void installs_beside_an_open_window_what_it_does_not_replace(void) {
     start_install_base(&base, "ecosystem", "beside-window");
     list_ecosystem(&base);
     cJSON_Delete(install_defaults(&base, ""));
-    open_a_window(&base);
+    open_a_window(&base, "");
     list_plugin(&base, "later", "1.0.0", "fixture-one");
     write_catalog(&base);
     cJSON *report = expect_report(install_with(&base, "{\"requested\": [\"later\"]}", NULL),
@@ -1259,12 +1259,12 @@ static void two_concurrent_installs_end_with_one_consistent_registry_and_cache(c
     char *manifest = typescript_host_json("1.2.3", "22.18.0", served.url, served.sha256);
     list_language_host(&base, "typescript", "javascript", "1.0.0", manifest);
     spisor_memory_release(manifest);
-    cJSON *application = application_json("claude", "claude", "{}");
-    list_loader(&base, "claude-loader", "1.0.0", application, "[]", 0, "[]");
+    cJSON *application = application_json("quill", "quill", "{}");
+    list_loader(&base, "quill-loader", "1.0.0", application, "[]", 0, "[]");
     write_catalog(&base);
-    write_in(base.path, "claude.cmd", "@echo off\r\n");
+    write_in(base.path, "quill.cmd", "@echo off\r\n");
 #if !defined(_WIN32)
-    char *binary = runtime_joined(base.path, "claude");
+    char *binary = runtime_joined(base.path, "quill");
     write_file(binary, "#!/bin/sh\n");
     CHECK(chmod(binary, 0755) == 0);
     spisor_memory_release(binary);
@@ -1283,7 +1283,7 @@ static void two_concurrent_installs_end_with_one_consistent_registry_and_cache(c
     expect_json(cJSON_GetObjectItemCaseSensitive(hosts.tree, "unreadable"), "[]", "no unreadable registration");
     cJSON_Delete(hosts.tree);
     const char *versions[7] = {"bundles/spisor-host/1.0.0", "bundles/announcer/1.0.0", "bundles/viewer/1.0.0",
-                               "bundles/scripted/1.0.0", "bundles/typescript-host/1.0.0", "bundles/claude-loader/1.0.0",
+                               "bundles/scripted/1.0.0", "bundles/typescript-host/1.0.0", "bundles/quill-loader/1.0.0",
                                NULL};
     for (size_t index = 0; versions[index] != NULL; index++) {
         expect_intact(&base, versions[index]);
@@ -1342,7 +1342,8 @@ int main(int argc, char **argv) {
     records_a_local_source_in_the_application_layer_never_the_portable_one();
     puts_the_source_installed_from_first_and_keeps_the_others();
     refuses_other_files_under_an_installed_version_having_changed_nothing();
-    refuses_to_replace_what_an_open_window_runs();
+    refuses_to_replace_what_an_open_window_or_an_action_runs("");
+    refuses_to_replace_what_an_open_window_or_an_action_runs("\"action\": \"viewer\", ");
     refuses_beside_a_window_that_hangs_and_names_its_process();
     keeps_a_library_and_a_host_of_two_forms_out_of_use();
     keeps_a_newer_set_out_of_use_beside_a_library_listed_no_more();

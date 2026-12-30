@@ -209,11 +209,11 @@ static void a_standard_without_a_proxy_hands_what_was_published(void) {
 static void the_models_the_launch_read_are_set_over_the_environment(void) {
     cJSON *base = cJSON_Parse("{\"ACME_MODEL\": \"mine\"}");
     cJSON *published = cJSON_Parse(PUBLISHED);
-    cJSON *models = cJSON_Parse("{\"ACME_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\"}");
+    cJSON *models = cJSON_Parse("{\"ACME_MODEL\": \"m-prime\", \"ACME_DEFAULT_PRIME_MODEL\": \"m-prime\"}");
     cJSON *standard = cJSON_Parse(standard_text);
     cJSON *started = host_application_environment(base, published, models, standard);
-    check_text(value_of(started, "ACME_MODEL"), "m-opus", "a model set over the user's own");
-    check_text(value_of(started, "ACME_DEFAULT_OPUS_MODEL"), "m-opus", "a tier's model");
+    check_text(value_of(started, "ACME_MODEL"), "m-prime", "a model set over the user's own");
+    check_text(value_of(started, "ACME_DEFAULT_PRIME_MODEL"), "m-prime", "a tier's model");
     check_text(value_of(started, "ACME_BASE_URL"), "http://127.0.0.1:40001", "the published address beside them");
     cJSON_Delete(started);
     cJSON_Delete(standard);

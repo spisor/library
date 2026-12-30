@@ -26,6 +26,16 @@ char *runtime_record_run(const char *state, const char *host_id, const cJSON *ru
                          spisor_prepared_path *removal, int *out_of_memory);
 
 /**
+ * As runtime_record_run, for a start that runs action, the id of the plugin whose action it is, and nothing else: the
+ * record names it as its `action`. NULL as action records a start of any other kind.
+ *
+ * @implNote What an action runs stays installed as long as it does, but it is no session: what is started beside it
+ * need not keep to its versions. A record without the member counts as a session's.
+ */
+char *runtime_record_action(const char *state, const char *host_id, const cJSON *run, const char *action,
+                            spisor_prepared_path *removal, int *out_of_memory);
+
+/**
  * Whether record is the path of one run record of host_id, a .json file named directly inside its
  * folder under state/bundles/runs/, as runtime_record_run answers it; 0 with *out_of_memory set to 1 when memory
  * ran out finding out, and to 0 otherwise.
@@ -40,9 +50,9 @@ typedef enum runtime_run_stamp {
 } runtime_run_stamp;
 
 /**
- * Stamps the run record at record alive again at `*now`, NULL for the current time, as runtime_record_run wrote it,
- * making its folder again when a removal took it. NOT_A_RECORD, writing nothing, when record is no run record of
- * host_id.
+ * Stamps the run record at record alive again at `*now`, NULL for the current time, as runtime_record_run or
+ * runtime_record_action wrote it, making its folder again when a removal took it. NOT_A_RECORD, writing nothing, when
+ * record is no run record of host_id.
  */
 runtime_run_stamp runtime_stamp_run(const char *state, const char *host_id, const char *record, const cJSON *run,
                                     double check_milliseconds, const double *now);
@@ -57,6 +67,9 @@ runtime_run_stamp runtime_stamp_run(const char *state, const char *host_id, cons
  * @implNote This is the format's one reader: the cache sweep keeps what it answers.
  */
 cJSON *runtime_live_runs(const char *state, double now, int *has_newer);
+
+/** As runtime_live_runs, without what the starts run that runtime_record_action recorded for an action. */
+cJSON *runtime_live_runs_but_actions(const char *state, double now, int *has_newer);
 
 /**
  * {id: version}, what the live start of host_id in process runs, as runtime_live_runs reads the records; NULL when none

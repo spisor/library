@@ -226,7 +226,7 @@ static void a_serve_run_started_publishes_that_it_is_ready(void) {
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
     "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 0, "                                         \
-    "\"placeholderAuthorization\": \"Bearer sk-ant-loader-proxy\"}}}, "                                       \
+    "\"placeholderAuthorization\": \"Bearer sk-loader-proxy\"}}}, "                                           \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:proxy.placeholderAuthorization\"}, "             \
     "\"access\": [{\"kind\": \"network\", \"target\": \"example.com\", \"mode\": \"connect\"}, "                \
     "{\"kind\": \"port\", \"target\": \"setting:proxy.port\", \"mode\": \"listen\"}]}"
@@ -301,7 +301,7 @@ static void expect_published(started_run run, const char *expected, const char *
 #define PUBLISHED(authorization, setting)                                                                    \
     "{\"address\": \"http://127.0.0.1:43123\", \"authorization\": \"" authorization                           \
     "\", \"authorizationSetting\": \"" setting "\"}"
-#define PUBLISHED_DEFAULT PUBLISHED("Bearer sk-ant-loader-proxy", "proxy.placeholderAuthorization")
+#define PUBLISHED_DEFAULT PUBLISHED("Bearer sk-loader-proxy", "proxy.placeholderAuthorization")
 
 /**
  * The front door listens on the port its manifest declares by the setting `proxy.port`, which the user set to 43123
@@ -315,10 +315,10 @@ static void a_front_door_serve_run_publishes_its_address_and_its_authorization(v
     expect_published(serving_front_door("listening-on-a-number",
                                         "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", "
                                         "\"entry\": \"index.js\", \"config\": {\"name\": \"a\", \"defaults\": "
-                                        "{\"token\": \"Bearer sk-ant-loader-proxy\"}}, "
+                                        "{\"token\": \"Bearer sk-loader-proxy\"}}, "
                                         "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\"}, "
                                         "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"),
-                     PUBLISHED("Bearer sk-ant-loader-proxy", "token"), "a front door listening on a declared number");
+                     PUBLISHED("Bearer sk-loader-proxy", "token"), "a front door listening on a declared number");
     expect_published(serving_front_door("naming-no-authorization",
                                         "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", "
                                         "\"entry\": \"index.js\", "
@@ -543,8 +543,8 @@ static void a_front_door_port_is_never_one_its_plugin_wrote(void) {
 static void a_front_door_authorization_the_user_changes_is_the_one_published(void) {
     expect_published(serving_front_door_set("authorization-changed", LISTENING_MANIFEST,
                                             "{\"proxy\": {\"port\": 43123, "
-                                            "\"placeholderAuthorization\": \"Bearer sk-ant-changed\"}}"),
-                     PUBLISHED("Bearer sk-ant-changed", "proxy.placeholderAuthorization"),
+                                            "\"placeholderAuthorization\": \"Bearer sk-changed\"}}"),
+                     PUBLISHED("Bearer sk-changed", "proxy.placeholderAuthorization"),
                      "an authorization the user changed");
     expect_published(serving_front_door_set("authorization-of-one-word", LISTENING_MANIFEST,
                                             "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"bare\"}}"),
@@ -598,7 +598,7 @@ static void a_front_door_authorization_no_header_can_carry_whole_publishes_a_ref
 
 #define GUARDED_MANIFEST                                                                                          \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                       \
-    "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "                          \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-loader-proxy\"}}, "                              \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\", \"entry\": \"path\"}, "                          \
     "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"
 
@@ -677,12 +677,12 @@ static void a_front_door_that_asks_for_no_secret_is_told_none(void) {
     "\"tierModelName\": \"ACME_DEFAULT_{{TIER}}_MODEL_NAME\", \"model\": \"ACME_MODEL\"}}}}"
 #define MODEL_MAP_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "              \
-    "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "                 \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-loader-proxy\"}}, "                     \
     "\"settings\": {\"routing.modelMap\": {\"type\": \"structured\", \"layer\": \"portable\", \"remembered\": true}}, " \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\", \"modelMap\": \"setting:routing.modelMap\"}, " \
     "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"
 #define MAP_SETTING(map) "{\"routing\": {\"modelMap\": " map "}}"
-#define OPUS_ENTRY "[{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus\"}]"
+#define PRIME_ENTRY "[{\"provider\": \"p\", \"model\": \"m-prime\", \"name\": \"M Prime\"}]"
 
 /** What a launch read of the front door's map: whether it answered, the models, every mapped id, the warnings and the refusal. */
 typedef struct handed_models {
@@ -757,30 +757,30 @@ static void expect_models(const char *label, const char *settings, const char *s
  */
 static void a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares(void) {
     expect_models("models-under-the-standard-names",
-                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"sonnet\": [], "
-                              "\"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}, {\"provider\": \"q\", "
-                              "\"model\": \"m-later\"}], \"default\": " OPUS_ENTRY "}"),
+                  MAP_SETTING("{\"prime\": " PRIME_ENTRY ", \"swift\": [], "
+                              "\"little\": [{\"provider\": \"p\", \"model\": \"m-little\"}, {\"provider\": \"q\", "
+                              "\"model\": \"m-later\"}], \"default\": " PRIME_ENTRY "}"),
                   MODELS_STANDARD,
-                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\", "
-                  "\"ACME_DEFAULT_HAIKU_MODEL\": \"haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\", "
+                  "{\"ACME_DEFAULT_PRIME_MODEL\": \"prime\", \"ACME_DEFAULT_PRIME_MODEL_NAME\": \"M Prime\", "
+                  "\"ACME_DEFAULT_LITTLE_MODEL\": \"little\", \"ACME_DEFAULT_LITTLE_MODEL_NAME\": \"m-little\", "
                   "\"ACME_MODEL\": \"default\"}",
                   NULL, 0);
-    expect_models("every-tier-placeholder-replaced", MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"),
+    expect_models("every-tier-placeholder-replaced", MAP_SETTING("{\"prime\": " PRIME_ENTRY "}"),
                   "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                   "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "
                   "\"modelVariables\": {\"tierModel\": \"ZED_{{TIER}}_OR_{{TIER}}\"}}}}",
-                  "{\"ZED_OPUS_OR_OPUS\": \"opus\"}", NULL, 0);
+                  "{\"ZED_PRIME_OR_PRIME\": \"prime\"}", NULL, 0);
 }
 
 /** A request can reach any entry of a chain, so a fallback's model counts as mapped like the first one's. */
 static void a_launch_answers_every_model_of_the_stored_map_once(void) {
     handed_models read = models_at_launch(
         "every-mapped-model", MODEL_MAP_MANIFEST,
-        MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"sonnet\": [], \"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}, "
-                    "{\"provider\": \"q\", \"model\": \"m-later\"}], \"fable\": [{\"provider\": \"p\", \"model\": \"m \"}], "
-                    "\"default\": " OPUS_ENTRY "}"),
+        MAP_SETTING("{\"prime\": " PRIME_ENTRY ", \"swift\": [], \"little\": [{\"provider\": \"p\", \"model\": \"m-little\"}, "
+                    "{\"provider\": \"q\", \"model\": \"m-later\"}], \"broad\": [{\"provider\": \"p\", \"model\": \"m \"}], "
+                    "\"default\": " PRIME_ENTRY "}"),
         MODELS_STANDARD);
-    expect_json(read.mapped.ids, "[\"m-opus\", \"m-haiku\", \"m-later\"]", "every mapped model");
+    expect_json(read.mapped.ids, "[\"m-prime\", \"m-little\", \"m-later\"]", "every mapped model");
     check_text(read.mapped.setting, "the setting routing.modelMap of a", "where the map is");
     release_models(&read);
 }
@@ -792,14 +792,15 @@ static void a_launch_answers_every_model_of_the_stored_map_once(void) {
 static void a_slot_holding_the_own_login_hands_no_model(void) {
     handed_models read = models_at_launch(
         "own-login", MODEL_MAP_MANIFEST,
-        MAP_SETTING("{\"opus\": [{\"ownLogin\": true}, {\"provider\": \"p\", \"model\": \"m-opus\"}], "
-                    "\"sonnet\": [{\"provider\": \"q\", \"model\": \"m-sonnet\"}, {\"ownLogin\": true}], "
-                    "\"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}], \"default\": [{\"ownLogin\": true}]}"),
+        MAP_SETTING("{\"prime\": [{\"ownLogin\": true}, {\"provider\": \"p\", \"model\": \"m-prime\"}], "
+                    "\"swift\": [{\"provider\": \"q\", \"model\": \"m-swift\"}, {\"ownLogin\": true}], "
+                    "\"little\": [{\"provider\": \"p\", \"model\": \"m-little\"}], "
+                    "\"default\": [{\"ownLogin\": true}]}"),
         MODELS_STANDARD);
-    expect_json(read.models, "{\"ACME_DEFAULT_HAIKU_MODEL\": \"haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\"}",
+    expect_json(read.models, "{\"ACME_DEFAULT_LITTLE_MODEL\": \"little\", \"ACME_DEFAULT_LITTLE_MODEL_NAME\": \"m-little\"}",
                 "only the slot without it hands a model");
-    expect_json(read.mapped.ids, "[\"m-opus\", \"m-sonnet\", \"m-haiku\"]", "the models of providers");
-    expect_json(read.mapped.own_login, "{\"opus\": [\"m-opus\"], \"sonnet\": [\"m-sonnet\"], \"default\": []}",
+    expect_json(read.mapped.ids, "[\"m-prime\", \"m-swift\", \"m-little\"]", "the models of providers");
+    expect_json(read.mapped.own_login, "{\"prime\": [\"m-prime\"], \"swift\": [\"m-swift\"], \"default\": []}",
                 "the slots holding it, with the models beside it");
     CHECK(cJSON_GetArraySize(read.warnings) == 0);
     release_models(&read);
@@ -809,7 +810,7 @@ static void expect_fallback(const char *map, const char *expected, const char *e
     char settings[512];
     snprintf(settings, sizeof settings, MAP_SETTING("%s"), map);
     handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, settings, MODELS_STANDARD);
-    cJSON *tiers = parsed("[\"opus\", \"sonnet\", \"haiku\"]");
+    cJSON *tiers = parsed("[\"prime\", \"swift\", \"little\"]");
     const char *slot = runtime_fallback_slot(&read.mapped, tiers);
     check_text(runtime_fallback_model(&read.mapped, tiers), expected, map);
     check_text(slot == NULL ? "none" : slot, expected_slot, map);
@@ -819,12 +820,12 @@ static void expect_fallback(const char *map, const char *expected, const char *e
 
 /** What the user did not map is meant for the default, else for the first tier mapped, whatever order the map is in. */
 static void the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers(void) {
-    expect_fallback("{\"haiku\": [{\"provider\": \"p\", \"model\": \"h\"}], \"opus\": " OPUS_ENTRY
+    expect_fallback("{\"little\": [{\"provider\": \"p\", \"model\": \"h\"}], \"prime\": " PRIME_ENTRY
                     ", \"default\": [{\"provider\": \"p\", \"model\": \"d\"}, {\"provider\": \"q\", \"model\": \"e\"}]}", "d", "default");
-    expect_fallback("{\"haiku\": [{\"provider\": \"p\", \"model\": \"h\"}], \"mythos\": " OPUS_ENTRY
-                    ", \"opus\": [], \"sonnet\": [{\"provider\": \"p\", \"model\": \"s\"}]}", "s", "sonnet");
-    expect_fallback("{\"mythos\": " OPUS_ENTRY "}", "m-opus", "mythos");
-    expect_fallback("{\"opus\": [{\"ownLogin\": true}, {\"provider\": \"p\", \"model\": \"o\"}]}", "o", "none");
+    expect_fallback("{\"little\": [{\"provider\": \"p\", \"model\": \"h\"}], \"near\": " PRIME_ENTRY
+                    ", \"prime\": [], \"swift\": [{\"provider\": \"p\", \"model\": \"s\"}]}", "s", "swift");
+    expect_fallback("{\"near\": " PRIME_ENTRY "}", "m-prime", "near");
+    expect_fallback("{\"prime\": [{\"ownLogin\": true}, {\"provider\": \"p\", \"model\": \"o\"}]}", "o", "none");
     handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, "{}", MODELS_STANDARD);
     CHECK(runtime_fallback_model(&read.mapped, NULL) == NULL);
     release_models(&read);
@@ -833,7 +834,7 @@ static void the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapp
 /** A remembered map is noted when a launch reads it, however it was stored, and its loss is said at the next one. */
 static void a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone(void) {
     static const char *const WARNED[1] = {"what you set as \"routing.modelMap\" is missing from your settings"};
-    started_run run = serving_front_door_set("chosen-noted", MODEL_MAP_MANIFEST, MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"));
+    started_run run = serving_front_door_set("chosen-noted", MODEL_MAP_MANIFEST, MAP_SETTING("{\"prime\": " PRIME_ENTRY "}"));
     handed_models chosen = read_models(MODELS_STANDARD);
     cJSON *refusal = NULL;
     cJSON *settings = runtime_ecosystem_settings_values(application_home, portable, &refusal);
@@ -893,30 +894,32 @@ static void a_launch_with_no_stored_map_or_no_model_variables_hands_no_models(vo
  */
 static void a_launch_skips_each_fault_of_the_stored_map_with_a_warning(void) {
     const char *no_object[1] = {"holds no object of tiers to lists of models"};
-    const char *faults[5] = {"tier op=us is not letters, digits and _ alone", "tier sonnet holds no list",
-                             "tier haiku holds no list", "tier fable holds no list",
-                             "tier mythos holds a model or name with a control character"};
-    const char *repeated[1] = {"tier OPUS names a variable an earlier tier already set"};
-    const char *unsendable_name[1] = {"tier opus holds a model or name with a control character"};
-    expect_models("map-no-object", MAP_SETTING("[\"m-opus\"]"), MODELS_STANDARD, "{}", no_object, 1);
+    const char *faults[5] = {"tier pri=me is not letters, digits and _ alone", "tier swift holds no list",
+                             "tier little holds no list", "tier broad holds no list",
+                             "tier near holds a model or name with a control character"};
+    const char *repeated[1] = {"tier PRIME names a variable an earlier tier already set"};
+    const char *unsendable_name[1] = {"tier prime holds a model or name with a control character"};
+    expect_models("map-no-object", MAP_SETTING("[\"m-prime\"]"), MODELS_STANDARD, "{}", no_object, 1);
     expect_models("map-faults",
-                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"op=us\": " OPUS_ENTRY ", "
-                              "\"sonnet\": {\"provider\": \"p\", \"model\": \"m-sonnet\"}, \"haiku\": null, "
-                              "\"fable\": [{\"provider\": \"p\", \"model\": \"m-fable\"}, {\"provider\": \"p\"}], "
-                              "\"mythos\": [{\"provider\": \"p\", \"model\": \"m\\r\\nX-Injected: 1\"}]}"),
+                  MAP_SETTING("{\"prime\": " PRIME_ENTRY ", \"pri=me\": " PRIME_ENTRY ", "
+                              "\"swift\": {\"provider\": \"p\", \"model\": \"m-swift\"}, \"little\": null, "
+                              "\"broad\": [{\"provider\": \"p\", \"model\": \"m-broad\"}, {\"provider\": \"p\"}], "
+                              "\"near\": [{\"provider\": \"p\", \"model\": \"m\\r\\nX-Injected: 1\"}]}"),
                   MODELS_STANDARD,
-                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults, 5);
+                  "{\"ACME_DEFAULT_PRIME_MODEL\": \"prime\", "
+                  "\"ACME_DEFAULT_PRIME_MODEL_NAME\": \"M Prime\"}",
+                  faults, 5);
     expect_models("map-unseen-characters",
-                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"mythos\": [{\"provider\": \"p\", \"model\": \"m\\u009b2J\"}]}"),
+                  MAP_SETTING("{\"prime\": " PRIME_ENTRY ", \"near\": [{\"provider\": \"p\", \"model\": \"m\\u009b2J\"}]}"),
                   MODELS_STANDARD,
-                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults + 4, 1);
+                  "{\"ACME_DEFAULT_PRIME_MODEL\": \"prime\", \"ACME_DEFAULT_PRIME_MODEL_NAME\": \"M Prime\"}", faults + 4, 1);
     expect_models("map-repeated-tier",
-                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"OPUS\": [{\"provider\": \"q\", \"model\": \"other\"}]}"),
+                  MAP_SETTING("{\"prime\": " PRIME_ENTRY ", \"PRIME\": [{\"provider\": \"q\", \"model\": \"other\"}]}"),
                   MODELS_STANDARD,
-                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", repeated,
+                  "{\"ACME_DEFAULT_PRIME_MODEL\": \"prime\", \"ACME_DEFAULT_PRIME_MODEL_NAME\": \"M Prime\"}", repeated,
                   1);
     expect_models("map-name-with-a-trailing-space",
-                  MAP_SETTING("{\"opus\": [{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus \"}]}"),
+                  MAP_SETTING("{\"prime\": [{\"provider\": \"p\", \"model\": \"m-prime\", \"name\": \"M Prime \"}]}"),
                   MODELS_STANDARD, "{}", unsendable_name, 1);
 }
 
@@ -938,17 +941,17 @@ static void a_launch_whose_front_door_declares_no_model_map_is_refused(void) {
 /** The map is read at each launch, so one the user edits while the front door serves reaches the next launch. */
 static void a_map_edited_while_the_front_door_serves_reaches_the_next_launch(void) {
     started_run run = serving_front_door_set("map-edited-while-serving", MODEL_MAP_MANIFEST,
-                                             MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"));
+                                             MAP_SETTING("{\"prime\": " PRIME_ENTRY "}"));
     handed_models first = read_models(MODELS_STANDARD);
     handed_models second;
-    write_in(portable, "plugins/a/config.json", MAP_SETTING("{\"opus\": [{\"provider\": \"p\", \"model\": \"m-new\"}]}"));
+    write_in(portable, "plugins/a/config.json", MAP_SETTING("{\"prime\": [{\"provider\": \"p\", \"model\": \"m-new\"}]}"));
     second = read_models(MODELS_STANDARD);
-    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first.models, "ACME_DEFAULT_OPUS_MODEL_NAME")),
-               "M Opus", "the map before the edit");
-    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(second.models, "ACME_DEFAULT_OPUS_MODEL_NAME")),
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first.models, "ACME_DEFAULT_PRIME_MODEL_NAME")),
+               "M Prime", "the map before the edit");
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(second.models, "ACME_DEFAULT_PRIME_MODEL_NAME")),
                "m-new", "the map after the edit");
-    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(second.models, "ACME_DEFAULT_OPUS_MODEL")),
-               "opus", "the name the window asks by, before the edit and after it");
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(second.models, "ACME_DEFAULT_PRIME_MODEL")),
+               "prime", "the name the window asks by, before the edit and after it");
     release_models(&second);
     release_models(&first);
     release_run(&run);

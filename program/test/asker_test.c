@@ -15,6 +15,7 @@
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
 #include "spisor/mutex.h"
+#include "thread.h"
 
 #if defined(_WIN32)
 #define open_run(command) _popen(command, "rb")
@@ -30,7 +31,8 @@
 #define STARTED SCRATCH_PATH "/started"
 #define SAY(output, errors, code) "[\"say\", \"" output "\", \"" errors "\", \"" code "\"]"
 #define OUTLIVED SCRATCH_PATH "/outlived"
-#define OUTLIVE "[\"outlive\", \"" SCRATCH_PATH "\"]"
+#define LET_GO SCRATCH_PATH "/go"
+#define OUTLIVE "[\"outlive-until-go\", \"" SCRATCH_PATH "\"]"
 /** Far below what a command that outlives takes. */
 #define AT_ONCE_MILLISECONDS 3000
 #define SAID_ON SCRATCH_PATH "/said-on"
@@ -117,6 +119,22 @@ static void wait_for_mark(const char *path) {
         runtime_pause_milliseconds(1);
     }
     CHECK(spisor_probe_file(path) == SPISOR_FILE_PRESENT);
+}
+
+static void forget_what_outlived(void) {
+    remove(OUTLIVED);
+    remove(LET_GO);
+}
+
+static void let_the_command_go(void) {
+    FILE *go = fopen(LET_GO, "wb");
+    CHECK(go != NULL && fclose(go) == 0);
+}
+
+static void expect_the_command_to_go_on_until_let_go(void) {
+    CHECK(spisor_probe_file(OUTLIVED) != SPISOR_FILE_PRESENT);
+    let_the_command_go();
+    wait_for_mark(OUTLIVED);
 }
 
 /** An asker of question that is running words, which mark that they started. */
@@ -217,13 +235,12 @@ static void a_change_ends_beside_a_page_that_is_left(void) {
 /** Leaves by leave a question whose command goes on, which takes no time, and waits for the command to come to its end. */
 static void goes_on_without_the_asker(void (*leave)(spisor_program_asker *asker)) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
-    remove(OUTLIVED);
+    forget_what_outlived();
     spisor_program_asker *asker = open_running(&place, &LASTING_QUESTION, OUTLIVE);
     double left_at = runtime_now_milliseconds();
     leave(asker);
     CHECK(runtime_now_milliseconds() - left_at < AT_ONCE_MILLISECONDS);
-    CHECK(spisor_probe_file(OUTLIVED) != SPISOR_FILE_PRESENT);
-    wait_for_mark(OUTLIVED);
+    expect_the_command_to_go_on_until_let_go();
 }
 
 static void ask_another_and_close(spisor_program_asker *asker) {
@@ -275,17 +292,52 @@ static int leave_one(void) {
     return check_failures;
 }
 
+typedef struct read_pipe {
+    FILE *output;
+    bell ended;
+} read_pipe;
+
+static void read_to_the_end(void *context) {
+    read_pipe *piped = context;
+    while (fgetc(piped->output) != EOF) {
+    }
+    ring(&piped->ended);
+}
+
+/** Whether output ends while the command still waits; when it does not, lets the command go, so that it ends at all. */
+static int ends_while_the_command_waits(FILE *output) {
+    read_pipe piped = {output, {SPISOR_MUTEX_INIT, 0}};
+    runtime_thread reader;
+    if (!runtime_thread_start(&reader, read_to_the_end, &piped)) {
+        fputs("no thread to read the pipe on\n", stderr);
+        let_the_command_go();
+        return 0;
+    }
+    double end = runtime_now_milliseconds() + PATIENT_MILLISECONDS;
+    while (times_rung(&piped.ended) == 0 && runtime_now_milliseconds() < end) {
+        runtime_pause_milliseconds(1);
+    }
+    int has_ended = times_rung(&piped.ended) != 0;
+    if (!has_ended) {
+        fputs("the output is held: the pipe of the program that left did not end while its command waits\n", stderr);
+        let_the_command_go();
+    }
+    runtime_thread_join(&reader);
+    return has_ended;
+}
+
 /** @implNote The pipe ends only once no process holds the output of the one that left, as a terminal waits for it too. */
 static void what_goes_on_holds_nothing_of_the_program_that_left_it(const char *this_program) {
     char command[1024];
     CHECK((size_t)snprintf(command, sizeof command, "\"%s\" " LEAVE_ONE, this_program) < sizeof command);
-    remove(OUTLIVED);
+    forget_what_outlived();
     FILE *output = open_run(command);
-    while (output != NULL && fgetc(output) != EOF) {
-    }
+    int is_unheld = output != NULL && ends_while_the_command_waits(output);
+    CHECK(is_unheld);
     CHECK(output != NULL && close_run(output) == 0);
-    CHECK(spisor_probe_file(OUTLIVED) != SPISOR_FILE_PRESENT);
-    wait_for_mark(OUTLIVED);
+    if (is_unheld) {
+        expect_the_command_to_go_on_until_let_go();
+    }
 }
 
 static void a_change_ended_for_what_it_wrote_says_to_look_again(void) {
@@ -300,13 +352,14 @@ static void a_change_ended_for_what_it_wrote_says_to_look_again(void) {
 
 static void a_change_that_goes_on_says_to_look_again(void) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
-    remove(OUTLIVED);
+    forget_what_outlived();
     spisor_program_asker *asker = open_running(&place, &LASTING_CHANGE, OUTLIVE);
     spisor_program_stop_asker(asker);
     spisor_program_answer answer = look(asker);
     expect_failed(&answer, "goes on by itself", SPISOR_PROGRAM_LOOK_AGAIN);
     spisor_program_free_answer(&answer);
     spisor_program_close_asker(asker);
+    let_the_command_go();
     wait_for_mark(OUTLIVED);
 }
 

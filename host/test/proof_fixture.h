@@ -116,15 +116,15 @@ static inline int proof_run(host_world *world, program *run, const char *executa
     return code;
 }
 
-/** A loader for Claude Code at version, served by the fake application and requesting one command. */
+/** A loader for Quill at version, served by the fake application and requesting one command. */
 static inline char *write_proof_loader(const host_world *world, const char *version) {
     char rest[256];
     snprintf(rest, sizeof rest, "inputs/loader-%s", version);
     char *directory = runtime_joined(world->base.root, rest);
     char manifest[4096];
     snprintf(manifest, sizeof manifest,
-             "{\"id\": \"" LOADER_ID "\", \"version\": \"%s\", \"runtime\": \"native\", \"application\": {\"id\": \"claude\", "
-             "\"label\": \"Claude Code\", \"binary\": \"" APPLICATION_ID "\", \"home\": {\"candidates\": [\"~/homes/claude\"]}, "
+             "{\"id\": \"" LOADER_ID "\", \"version\": \"%s\", \"runtime\": \"native\", \"application\": {\"id\": \"quill\", "
+             "\"label\": \"Quill\", \"binary\": \"" APPLICATION_ID "\", \"home\": {\"candidates\": [\"~/homes/quill\"]}, "
              "\"packages\": {\"fake\": \"fixture-pkg\"}, \"entry\": " HOOK_ENTRY_JSON "}, \"pathCommands\": {\"requested\": [\"" PROOF_COMMAND "\"], \"minimum\": 0}, "
              "\"background\": [], \"plugins\": []}",
              version);
@@ -204,11 +204,11 @@ static inline void build_proof_catalog(host_world *world, const char *const *loa
     spisor_memory_release(plugin);
 }
 
-/** The home of the user the world installs for, holding Claude Code's home with settings of its own. */
+/** The home of the user the world installs for, holding Quill's home with settings of its own. */
 static inline void prepare_user(const host_world *world) {
     CHECK(spisor_make_directories(world->base.user) == SPISOR_OK);
     write_in(world->base.user, ".profile", "# profile\n");
-    write_in(world->base.user, "homes/claude/settings.json", "{\n  \"theme\": \"dark\"\n}\n");
+    write_in(world->base.user, "homes/quill/settings.json", "{\n  \"theme\": \"dark\"\n}\n");
 }
 
 #endif

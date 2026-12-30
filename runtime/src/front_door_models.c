@@ -38,10 +38,13 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-/** The version of plugin a live run of loader_id runs, freed; NULL when none does, *out_of_memory set when memory ran out. */
+/**
+ * The version of plugin a live run of loader_id that is no action's runs, freed; NULL when none does, *out_of_memory
+ * set when memory ran out.
+ */
 static char *running_version(const char *state, const char *loader_id, const char *plugin, int *out_of_memory) {
     int has_newer = 0;
-    cJSON *runs = runtime_live_runs(state, runtime_now_milliseconds(), &has_newer);
+    cJSON *runs = runtime_live_runs_but_actions(state, runtime_now_milliseconds(), &has_newer);
     char *version = NULL;
     const cJSON *run;
     *out_of_memory = runs == NULL;

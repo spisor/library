@@ -27,7 +27,7 @@ static char *move_into_profile(host_world *world) {
     CHECK(spisor_make_directories(world->bin) == SPISOR_OK);
     write_in(profile, ".profile", "# J\xc3\xb6rg's profile\n");
     write_in(profile, "notes/caf\xc3\xa9.txt", "kept as it is\n");
-    write_in(profile, "homes/claude/settings.json",
+    write_in(profile, "homes/quill/settings.json",
              "{\n  \"theme\": \"dark\",\n  \"enabledPlugins\": {\"other@market\": true}\n}\n");
     return profile;
 }
@@ -69,7 +69,7 @@ static void installs_launches_through_its_command_and_removes_leaving_the_profil
     start_world_at(&world, "profile", "joerg");
     char *profile = move_into_profile(&world);
     install_fake_application(&world);
-    list_launch_catalog_for(&world, "claude", "[\"" COMMAND_NAME "\"]", 0);
+    list_launch_catalog_for(&world, "quill", "[\"" COMMAND_NAME "\"]", 0);
     char *before = tree_snapshot(profile, "/spisor");
     CHECK(world_install(&world, NULL, NULL) == 0);
     char *installed = tree_snapshot(profile, "/spisor");

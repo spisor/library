@@ -83,19 +83,25 @@ static int paint_plugin_that_is_on(const runtime_pages_handle *pages, const cJSO
     return (problem == NULL || row.about != NULL) && paint_plugin(pages, &row);
 }
 
-static int is_damaged(const runtime_pages_handle *pages, const cJSON *problem) {
+static int keeps_from_running(const runtime_pages_handle *pages, const cJSON *problem) {
     return !runtime_ui_is_catalog_problem(problem) &&
            runtime_pages_row_of(pages, "plugins", runtime_json_text(problem, "id")) == NULL;
 }
 
-/** Paints each plugin that is on and cannot run once, however much is wrong with it; 0 when memory runs out. */
-static int paint_damaged(const runtime_pages_handle *pages) {
+/** Paints each plugin that is on and does not run here once, however much is wrong with it; 0 when memory runs out. */
+static int paint_not_running(const runtime_pages_handle *pages) {
     const cJSON *problem;
     cJSON_ArrayForEach(problem, cJSON_GetObjectItemCaseSensitive(pages->session, "problems")) {
         const char *id = runtime_json_text(problem, "id");
         plugin_row row = {id, runtime_json_text(problem, "version"), "damaged", TERMINAL_ROLE_DANGER_TEXT, NULL};
-        if (!is_damaged(pages, problem) || runtime_pages_problem_of(pages, id) != problem) {
+        if (!keeps_from_running(pages, problem) || runtime_pages_problem_of(pages, id) != problem) {
             continue;
+        }
+        if (runtime_ui_is_uninstalled_problem(problem)) {
+            row.state = "not installed";
+        } else if (runtime_ui_is_left_out_problem(problem)) {
+            row.state = "for another application";
+            row.role = TERMINAL_ROLE_TEXT_MUTED;
         }
         row.about = words_of_problem(problem);
         if (row.about == NULL || !paint_plugin(pages, &row)) {
@@ -128,7 +134,7 @@ static int paint_there(const runtime_pages_handle *pages) {
             return 0;
         }
     }
-    return paint_damaged(pages) && paint_switched_off(pages);
+    return paint_not_running(pages) && paint_switched_off(pages);
 }
 
 /** Paints what the session's list holds and nobody chose yet; 0 when memory runs out. */
@@ -154,7 +160,7 @@ static row_counts count_rows(const runtime_pages_handle *pages) {
     row_counts counts = {cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(pages->session, "plugins")),
                          cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(pages->session, "available"))};
     cJSON_ArrayForEach(row, cJSON_GetObjectItemCaseSensitive(pages->session, "problems")) {
-        counts.there += is_damaged(pages, row);
+        counts.there += keeps_from_running(pages, row);
     }
     cJSON_ArrayForEach(row, cJSON_GetObjectItemCaseSensitive(pages->session, "detected")) {
         counts.there += is_switched_off(row);

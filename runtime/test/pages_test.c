@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "host_facts.h"
 #include "identity.h"
 #include "pages_world.h"
 
@@ -31,7 +32,7 @@ static void open_plugin(pages_world *world) {
     check_text(book_page(&world->book), PLUGIN_PAGE, "the page of the plugin");
 }
 
-static void lists_what_is_on_damaged_off_and_on_offer(void) {
+static void lists_what_is_on_missing_off_and_on_offer(void) {
     static pages_world world;
     start_pages_world("pages-plugins");
     list_plugin("idle", "1.1.0", "1.1.0");
@@ -47,7 +48,7 @@ static void lists_what_is_on_damaged_off_and_on_offer(void) {
     page_book *book = &world.book;
     book_open(book, PLUGINS_PAGE);
     book_expect(book, "row Orchard | 1.0.0 | on\n");
-    book_expect(book, "row ruined |  | damaged | ruined is enabled but not installed; ");
+    book_expect(book, "row ruined |  | not installed | ruined is enabled but not installed; ");
     book_expect(book, "row idle | 1.1.0 | off\n");
     book_expect(book, "heading On offer\nrow fresh | 1.2.0 | not installed\n");
     book_expect_not(book, "No plugin is on");
@@ -420,17 +421,80 @@ static void opens_a_plugin_the_catalog_lists_under_another_name(void) {
     close_world(&world);
 }
 
-static void shows_a_damaged_plugin_whatever_its_name(void) {
+static void shows_a_plugin_that_is_missing_whatever_its_name(void) {
     static pages_world world;
     page_book *book = &world.book;
     start_pages_world("pages-named-catalog");
     write_ecosystem_settings("{\"plugins\":{\"catalog\":{\"enabled\":true}}}");
     open_pages_of(&world, LOADER);
     book_open(book, PLUGINS_PAGE);
-    book_expect(book, "row catalog |  | damaged | catalog is enabled but not installed; ");
+    book_expect(book, "row catalog |  | not installed | catalog is enabled but not installed; ");
     book_choose(book, "plugin/catalog");
     book_expect_id(book, "install");
     book_expect_id(book, "switch-off");
+    close_world(&world);
+}
+
+/** Lists id at 1.0.0 and installs it with the manifest given. */
+static void install_with_manifest(const char *id, const char *manifest) {
+    char rest[128];
+    list_plugin(id, "1.0.0", "1.0.0");
+    mark_installed("bundles", id, "1.0.0");
+    activate(id, "1.0.0");
+    snprintf(rest, sizeof rest, "bundles/%s/1.0.0/plugin.json", id);
+    write_in(cache, rest, manifest);
+}
+
+/** Lets the catalog's item of id state name. */
+static void state_name(const char *id, const char *name) {
+    cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(catalog_items, id), "displayName", name);
+}
+
+#define DOOR_MANIFEST(id) "{\"id\":\"" id "\",\"version\":\"1.0.0\",\"entry\":\"index.js\",\"frontDoor\":{}}"
+
+/** The front doors of another loader are on here too, because the user's settings hold for both. */
+static void says_why_each_plugin_that_is_on_does_not_run(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    start_pages_world("pages-not-running");
+    register_facts_in(state, LOADER, "{\"frontDoor\":\"" PLUGIN "\"}");
+    install_with_manifest("broken", "{\"id\":");
+    install_with_manifest("neighbour", DOOR_MANIFEST("neighbour"));
+    install_with_manifest("nameless", DOOR_MANIFEST("nameless"));
+    state_name("neighbour", "The Neighbour");
+    write_catalog();
+    write_ecosystem_settings("{\"plugins\":{\"" PLUGIN "\":{\"enabled\":true},\"missing\":{\"enabled\":true},"
+                             "\"broken\":{\"enabled\":true},\"neighbour\":{\"enabled\":true},"
+                             "\"nameless\":{\"enabled\":true}}}");
+    open_pages_of(&world, LOADER);
+    book_open(book, PLUGINS_PAGE);
+    book_expect(book, "row Orchard | 1.0.0 | on\n");
+    book_expect(book, "row missing |  | not installed | missing is enabled but not installed; ");
+    book_expect(book, "row broken | 1.0.0 | damaged | ");
+    book_expect(book, "row The Neighbour |  | for another application | neighbour serves another application and ");
+    book_expect(book, "row nameless |  | for another application | nameless serves another application and ");
+    book_expect_role(book, "plugin/broken", TERMINAL_ROLE_DANGER_TEXT);
+    book_expect_role(book, "plugin/neighbour", TERMINAL_ROLE_TEXT_MUTED);
+    book_choose(book, "plugin/neighbour");
+    book_expect(book, "title The Neighbour");
+    book_expect(book, "text neighbour serves another application and runs only in its sessions; ");
+    CHECK(book->text_role == TERMINAL_ROLE_TEXT);
+    book_expect_id(book, "switch-off");
+    close_world(&world);
+}
+
+/** It is on, though not for this application, so the page never says that none is. */
+static void counts_a_plugin_of_another_application_as_on(void) {
+    static pages_world world;
+    start_pages_world("pages-neighbour-alone");
+    register_facts_in(state, LOADER, "{\"frontDoor\":\"" PLUGIN "\"}");
+    install_with_manifest("neighbour", DOOR_MANIFEST("neighbour"));
+    write_catalog();
+    write_ecosystem_settings("{\"plugins\":{\"neighbour\":{\"enabled\":true}}}");
+    open_pages_of(&world, LOADER);
+    book_open(&world.book, PLUGINS_PAGE);
+    book_expect(&world.book, "row neighbour |  | for another application | ");
+    book_expect_not(&world.book, "No plugin is on.");
     close_world(&world);
 }
 
@@ -995,7 +1059,7 @@ static void refuses_an_argument_out_of_shape(void) {
 }
 
 int main(void) {
-    lists_what_is_on_damaged_off_and_on_offer();
+    lists_what_is_on_missing_off_and_on_offer();
     says_when_no_plugin_is_on();
     never_calls_unreadable_settings_nothing_chosen();
     shows_the_reason_for_a_host_that_is_not_registered();
@@ -1014,7 +1078,9 @@ int main(void) {
     says_that_switching_off_drops_what_was_typed();
     asks_before_a_plugin_is_switched_off_or_on();
     opens_a_plugin_the_catalog_lists_under_another_name();
-    shows_a_damaged_plugin_whatever_its_name();
+    shows_a_plugin_that_is_missing_whatever_its_name();
+    says_why_each_plugin_that_is_on_does_not_run();
+    counts_a_plugin_of_another_application_as_on();
     runs_an_action_for_this_host_in_its_places();
     shows_why_an_action_failed();
     asks_what_an_action_still_wants();

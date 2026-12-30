@@ -30,11 +30,11 @@
 #include "json_members.h"
 
 #ifdef _WIN32
-#define FIXTURE_HOME "C:/home/claude"
-#define NEWER_HOME "C:/home/claude-two"
+#define FIXTURE_HOME "C:/home/quill"
+#define NEWER_HOME "C:/home/quill-two"
 #else
-#define FIXTURE_HOME "/home/claude"
-#define NEWER_HOME "/home/claude-two"
+#define FIXTURE_HOME "/home/quill"
+#define NEWER_HOME "/home/quill-two"
 #endif
 
 typedef struct scratch {
@@ -173,24 +173,24 @@ static void register_then_get(void) {
     scratch place;
     fresh_scratch(&place, "get");
     answer registered = call(REGISTRY_REGISTER,
-                             register_request(&place, registration_for("claude", "1.0.0", "npm", place.directory)));
+                             register_request(&place, registration_for("quill", "1.0.0", "npm", place.directory)));
     CHECK(registered.status == SPISOR_OK);
     const cJSON *answered = cJSON_GetObjectItemCaseSensitive(registered.tree, "registration");
-    check_text(runtime_json_text(answered, "id"), "claude", "registered id");
+    check_text(runtime_json_text(answered, "id"), "quill", "registered id");
     check_text(provenance_text(answered, "installedAt"), "2026-11-02T10:00:00Z", "registered installed_at");
     cJSON_Delete(registered.tree);
-    cJSON *stored = loaded_directly(&place, "claude");
+    cJSON *stored = loaded_directly(&place, "quill");
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(stored, "commands")) == 0);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(stored, "changes")) == 0);
     cJSON_Delete(stored);
 
-    cJSON *fetched = get_registration(&place, "claude");
+    cJSON *fetched = get_registration(&place, "quill");
     check_text(runtime_json_text(fetched, "kind"), "host", "kind");
     check_text(runtime_json_text(fetched, "version"), "1.0.0", "version");
     check_text(runtime_json_text(fetched, "home"), FIXTURE_HOME, "home");
     check_text(provenance_text(fetched, "method"), "npm", "method");
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(fetched, "requiresCommand")));
-    CHECK(host_file_exists(&place, "claude"));
+    CHECK(host_file_exists(&place, "quill"));
     cJSON_Delete(fetched);
     CHECK(get_registration(&place, "unknown") == NULL);
 }
@@ -198,8 +198,8 @@ static void register_then_get(void) {
 static void add_command_and_change(const scratch *place, const char *id) {
     cJSON *stored = loaded_directly(place, id);
     cJSON *command = cJSON_CreateObject();
-    cJSON_AddStringToObject(command, "name", "claude-weivel");
-    cJSON_AddStringToObject(command, "requested", "claude-weivel");
+    cJSON_AddStringToObject(command, "name", "quill-weivel");
+    cJSON_AddStringToObject(command, "requested", "quill-weivel");
     cJSON_AddStringToObject(command, "owner", "host");
     cJSON_AddStringToObject(command, "state", "active");
     cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(stored, "commands"), command);
@@ -213,24 +213,24 @@ static void add_command_and_change(const scratch *place, const char *id) {
 static void re_registration_keeps_commands_and_changes_and_replaces_the_rest(void) {
     scratch place;
     fresh_scratch(&place, "reregister");
-    CHECK(register_host(&place, registration_for("claude", "1.0.0", "npm", place.directory)));
-    add_command_and_change(&place, "claude");
+    CHECK(register_host(&place, registration_for("quill", "1.0.0", "npm", place.directory)));
+    add_command_and_change(&place, "quill");
 
-    cJSON *newer = registration_for("claude", "2.0.0", "winget", place.cache);
+    cJSON *newer = registration_for("quill", "2.0.0", "winget", place.cache);
     cJSON_ReplaceItemInObjectCaseSensitive(newer, "home", cJSON_CreateString(NEWER_HOME));
     cJSON_AddItemToObject(newer, "commands", cJSON_CreateArray());
     cJSON_AddItemToObject(newer, "changes", cJSON_CreateArray());
     CHECK(register_host(&place, newer));
 
-    cJSON *fetched = get_registration(&place, "claude");
+    cJSON *fetched = get_registration(&place, "quill");
     check_text(runtime_json_text(fetched, "version"), "2.0.0", "version replaced");
     check_text(provenance_text(fetched, "method"), "winget", "provenance replaced");
     check_text(provenance_text(fetched, "location"), place.cache, "location replaced");
     check_text(runtime_json_text(fetched, "home"), NEWER_HOME, "home replaced");
     cJSON_Delete(fetched);
-    cJSON *stored = loaded_directly(&place, "claude");
+    cJSON *stored = loaded_directly(&place, "quill");
     const cJSON *commands = cJSON_GetObjectItemCaseSensitive(stored, "commands");
-    check_text(runtime_json_text(cJSON_GetArrayItem(commands, 0), "name"), "claude-weivel", "command kept");
+    check_text(runtime_json_text(cJSON_GetArrayItem(commands, 0), "name"), "quill-weivel", "command kept");
     CHECK(cJSON_GetArraySize(commands) == 1);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(stored, "changes")) == 1);
     cJSON_Delete(stored);
@@ -419,27 +419,27 @@ static void mark_every_change_reversed(const scratch *place, const char *id) {
 static void forget_is_refused_while_a_change_is_unreversed_then_removes_everything(void) {
     scratch place;
     fresh_scratch(&place, "forget");
-    CHECK(register_host(&place, registration_for("claude", "1.0.0", "npm", place.directory)));
+    CHECK(register_host(&place, registration_for("quill", "1.0.0", "npm", place.directory)));
     CHECK(register_host(&place, registration_for("other", "1.0.0", "npm", place.directory)));
-    add_command_and_change(&place, "claude");
-    make_host_file(&place, "claude", "nested.txt", 0);
-    make_host_file(&place, "claude", "downloads.bin", 1);
+    add_command_and_change(&place, "quill");
+    make_host_file(&place, "quill", "nested.txt", 0);
+    make_host_file(&place, "quill", "downloads.bin", 1);
     make_host_file(&place, "other", "own.txt", 0);
 
-    CHECK(refused(REGISTRY_FORGET, id_request(&place, "claude"), "not reversed"));
-    CHECK(host_file_exists(&place, "claude"));
-    CHECK(host_directory_exists(place.state, "claude"));
-    CHECK(host_directory_exists(place.cache, "claude"));
+    CHECK(refused(REGISTRY_FORGET, id_request(&place, "quill"), "not reversed"));
+    CHECK(host_file_exists(&place, "quill"));
+    CHECK(host_directory_exists(place.state, "quill"));
+    CHECK(host_directory_exists(place.cache, "quill"));
 
-    mark_every_change_reversed(&place, "claude");
-    answer forgotten = call(REGISTRY_FORGET, id_request(&place, "claude"));
+    mark_every_change_reversed(&place, "quill");
+    answer forgotten = call(REGISTRY_FORGET, id_request(&place, "quill"));
     CHECK(forgotten.status == SPISOR_OK);
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(forgotten.tree, "forgotten")));
     cJSON_Delete(forgotten.tree);
-    CHECK(!host_file_exists(&place, "claude"));
-    CHECK(!host_directory_exists(place.state, "claude"));
-    CHECK(!host_directory_exists(place.cache, "claude"));
-    CHECK(get_registration(&place, "claude") == NULL);
+    CHECK(!host_file_exists(&place, "quill"));
+    CHECK(!host_directory_exists(place.state, "quill"));
+    CHECK(!host_directory_exists(place.cache, "quill"));
+    CHECK(get_registration(&place, "quill") == NULL);
     CHECK(host_file_exists(&place, "other") && host_directory_exists(place.state, "other"));
 }
 

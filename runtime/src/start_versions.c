@@ -35,7 +35,7 @@ static cJSON *apply_versions(const runtime_launch_place *place, const char *id, 
     const char *version = own == NULL ? runtime_json_text(registration, "version") : own;
     cJSON *running = settings == NULL ? NULL : running_of(id, version);
     runtime_updates_apply_request request = {{place->state, place->cache, id, runtime_platform_key()}, settings, NULL,
-                                             running, own};
+                                             running, own, NULL};
     cJSON *applied = running == NULL ? NULL : runtime_updates_apply(&request, refusal);
     if (applied != NULL) {
         remove_run_record(place->state, id, applied);

@@ -20,7 +20,7 @@
 #include "runtime/install.h"
 #include "timestamp_text.h"
 
-#define BINARY "claude-binary"
+#define BINARY "quill-binary"
 
 /**
  * @implNote A repeat is a second install, so only every REPEAT_EVERY-th OUT_OF_MEMORY answer is repeated, while an OK
@@ -50,7 +50,7 @@ static void prepare_ecosystem(install_base *base) {
     list_plugin(base, "announcer", "1.0.0", "fixture-one");
     list_plugin(base, "viewer", "1.0.0", "fixture-one");
     list_plugin(base, "wanted", "1.0.0", "fixture-one");
-    list_loader(base, "claude-loader", "1.0.0", application_with_hook_entry("claude", BINARY, "{}"), "[]", 0, "[]");
+    list_loader(base, "quill-loader", "1.0.0", application_with_hook_entry("quill", BINARY, "{}"), "[]", 0, "[]");
     write_catalog(base);
     place_binary(base);
 }
@@ -107,7 +107,7 @@ static void fresh_places(const install_base *base) {
     CHECK(runtime_remove_tree(base->portable) == SPISOR_OK && runtime_remove_tree(base->state) == SPISOR_OK &&
           runtime_remove_tree(base->cache) == SPISOR_OK && runtime_remove_tree(base->user) == SPISOR_OK);
     write_in(base->user, ".profile", "# profile\n");
-    char *homes = runtime_joined(base->user, "homes/claude");
+    char *homes = runtime_joined(base->user, "homes/quill");
     CHECK(spisor_make_directories(homes) == SPISOR_OK);
     spisor_memory_release(homes);
 }

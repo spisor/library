@@ -265,14 +265,16 @@ typedef struct runtime_hosts_definition {
     spisor_status (*provenance)(void *context, const runtime_hosts_provenance_argument *argument,
                                 runtime_hosts_provenance_answer *answer, spisor_refusal *refusal);
     /**
-     * The whole start of a host: resolves the places, reads the host's registration and its home's settings, then
-     * plans what runs as updates' apply does, with the layer and each library at the version it runs; a start that is
-     * not the session start of the layer holding the front door reuses instead the run a live run record of the host
-     * names, with a run record of its own naming that run and what this start runs beside it, so one session applies
-     * updates once. The plan holds only the enabled plugins the catalog lists in `layer_language`, and for an ACTION
-     * start only `action_plugin` and every plugin of the layer that provides, transitively, a capability it consumes. A
-     * refused session start publishes its refusal to the ready record of the run's identity, the host id for the layer
-     * that holds the front door and `<host id>.<layer language>` for any other, once its places resolved.
+     * The whole start of a host: resolves the places, reads the host's registration and its home's settings, then plans
+     * what runs as updates' apply does, with the layer and each library at the version it runs; a start that is not the
+     * session start of the layer holding the front door reuses instead the run a live run record of a layer of the host
+     * names, a record of the host's own program or of an ACTION not counting, with a run record of its own naming that
+     * run and what this start runs beside it, so one session applies updates once. Without such a record it plans as
+     * that session start does, an ACTION recording nothing but its own run record. The plan holds only the enabled plugins the
+     * catalog lists in `layer_language`, and for an ACTION start only `action_plugin` and every plugin of the layer
+     * that provides, transitively, a capability it consumes. A refused session start publishes its refusal to the ready
+     * record of the run's identity, the host id for the layer that holds the front door and `<host id>.<layer
+     * language>` for any other, once its places resolved.
      *
      * @return OK; MALFORMED, also for a `layer_language` that is no language name: a lowercase letter, then lowercase
      * letters and digits in words joined by single hyphens, and never `spisor`; REFUSED when the host is not registered
