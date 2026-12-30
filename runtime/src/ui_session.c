@@ -535,9 +535,17 @@ int runtime_ui_is_catalog_problem(const cJSON *problem) {
     return detail != NULL && strcmp(detail, CATALOG_DETAIL) == 0;
 }
 
-int runtime_ui_is_uninstalled_problem(const cJSON *problem) {
+static int has_fix(const cJSON *problem, const char *expected) {
     const char *fix = runtime_json_text(problem, "fix");
-    return fix != NULL && strcmp(fix, NOT_INSTALLED_FIX) == 0;
+    return fix != NULL && strcmp(fix, expected) == 0;
+}
+
+int runtime_ui_is_left_out_problem(const cJSON *problem) {
+    return has_fix(problem, LEFT_OUT_FIX);
+}
+
+int runtime_ui_is_uninstalled_problem(const cJSON *problem) {
+    return has_fix(problem, NOT_INSTALLED_FIX);
 }
 
 cJSON *runtime_ui_session(const cJSON *places, const char *host_id, cJSON **refusal) {

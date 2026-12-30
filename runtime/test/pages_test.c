@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "host_facts.h"
 #include "identity.h"
 #include "pages_world.h"
 
@@ -430,6 +431,30 @@ static void shows_a_damaged_plugin_whatever_its_name(void) {
     book_expect(book, "row catalog |  | damaged | catalog is enabled but not installed; ");
     book_choose(book, "plugin/catalog");
     book_expect_id(book, "install");
+    book_expect_id(book, "switch-off");
+    close_world(&world);
+}
+
+/** The front door of another loader, on for both because the user's settings hold for both, is whole and serves only there. */
+static void a_plugin_that_serves_another_application_is_not_called_damaged(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    start_pages_world("pages-neighbour");
+    register_facts_in(state, LOADER, "{\"frontDoor\":\"" PLUGIN "\"}");
+    list_plugin("neighbour", "1.0.0", "1.0.0");
+    mark_installed("bundles", "neighbour", "1.0.0");
+    activate("neighbour", "1.0.0");
+    write_in(cache, "bundles/neighbour/1.0.0/plugin.json",
+             "{\"id\":\"neighbour\",\"version\":\"1.0.0\",\"entry\":\"index.js\",\"frontDoor\":{}}");
+    write_catalog();
+    write_ecosystem_settings("{\"plugins\":{\"" PLUGIN "\":{\"enabled\":true},\"neighbour\":{\"enabled\":true}}}");
+    open_pages_of(&world, LOADER);
+    book_open(book, PLUGINS_PAGE);
+    book_expect(book, "row Orchard | 1.0.0 | on\n");
+    book_expect(book, "row neighbour |  | for another application | neighbour serves another application and ");
+    book_expect_not(book, "damaged");
+    book_choose(book, "plugin/neighbour");
+    book_expect(book, "text neighbour serves another application and runs only in its sessions; ");
     book_expect_id(book, "switch-off");
     close_world(&world);
 }
@@ -1015,6 +1040,7 @@ int main(void) {
     asks_before_a_plugin_is_switched_off_or_on();
     opens_a_plugin_the_catalog_lists_under_another_name();
     shows_a_damaged_plugin_whatever_its_name();
+    a_plugin_that_serves_another_application_is_not_called_damaged();
     runs_an_action_for_this_host_in_its_places();
     shows_why_an_action_failed();
     asks_what_an_action_still_wants();

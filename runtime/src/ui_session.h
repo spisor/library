@@ -14,6 +14,9 @@ cJSON *runtime_ui_session(const cJSON *places, const char *host_id, cJSON **refu
 /** Whether problem, one of a session's, is that of the catalog, which is no plugin's, though a plugin may have its id. */
 int runtime_ui_is_catalog_problem(const cJSON *problem);
 
+/** Whether problem, one of a session's, is that its plugin serves another application, which is no fault of it. */
+int runtime_ui_is_left_out_problem(const cJSON *problem);
+
 /** Whether problem, one of a session's, is that its plugin is enabled and not installed. */
 int runtime_ui_is_uninstalled_problem(const cJSON *problem);
 
