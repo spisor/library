@@ -3,6 +3,7 @@
 
 #include "active_set.h"
 #include "boot_stub.h"
+#include "hosts_start.h"
 #include "recorded_hints.h"
 #include "run_records.h"
 #include "session_layers.h"
@@ -899,6 +900,62 @@ static void its_session_is_opened_looked_at_and_given_back(void) {
     finish_world(&world);
 }
 
+#define EXTRA_PLUGIN "quill-extra"
+
+/** Has Quill's session run once, which records the plugins it ran. */
+static void run_a_session(host_world *world) {
+    program run;
+    write_in(world->signals, "session.release", "");
+    start_session(world, &run);
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == OPENED);
+    expect_contains(run.out, EXTRA_PLUGIN " serves", "the plugin the session ran");
+    program_free(&run);
+}
+
+/** Expects the layer to plan EXTRA_PLUGIN at version for an action of it. */
+static void expect_action_planned(const host_world *world, const char *version, const char *label) {
+    cJSON *environment = world_environment(world);
+    cJSON *libraries = parsed("{\"runtime\": \"1.0.0\"}");
+    cJSON *refusal = NULL;
+    const runtime_hosts_start_request request = {environment, QUILL_ID, "fixture-one-host", "1.0.0", libraries, 0, 0,
+                                                 "fixture-one", EXTRA_PLUGIN, 0};
+    cJSON *started = runtime_hosts_start(&request, &refusal);
+    const cJSON *plan = cJSON_GetObjectItemCaseSensitive(started, "plan");
+    CHECK(started != NULL);
+    check_text(text_at(cJSON_GetObjectItemCaseSensitive(plan, "plugins"), EXTRA_PLUGIN), version, label);
+    if (plan != NULL) {
+        runtime_hosts_start_undo(plan);
+    }
+    cJSON_Delete(refusal);
+    cJSON_Delete(started);
+    cJSON_Delete(libraries);
+    cJSON_Delete(environment);
+}
+
+/** An install leaves what the last session ran on record, and a program that only shows its pages is no session. */
+static void an_action_of_an_updated_plugin_is_planned_as_installed_while_the_program_is_open(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "action-updated", QUILL_LOADER_PATH);
+    world.fixture_ready = "{\"address\": \"http://quill\"}";
+    world.front_door_language = "fixture-one";
+    list_plugin(&world.base, EXTRA_PLUGIN, "1.0.0", "fixture-one");
+    write_catalog(&world.base);
+    start_install(&world, &run, "--plugin", EXTRA_PLUGIN);
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == 0);
+    program_free(&run);
+    run_a_session(&world);
+    list_plugin(&world.base, EXTRA_PLUGIN, "1.1.0", "fixture-one");
+    write_catalog(&world.base);
+    expect_install(&world, 0, NULL, "the update");
+    start_program(&world, &run, "1.0.0", "open");
+    expect_signal(&world, "open.opened");
+    expect_action_planned(&world, "1.1.0", "the plugin an action runs after the update");
+    write_in(world.signals, "open.release", "");
+    expect_ended(&run, OPENED, NULL, "the program");
+    finish_world(&world);
+}
+
 static void one_that_can_never_finish_goes_on_and_says_so(void) {
     host_world world;
     program run;
@@ -1378,6 +1435,7 @@ int main(int count, char **arguments) {
         CASE(pages_that_fail_are_closed_and_say_why),
         CASE(it_runs_an_action_of_one_of_its_plugins),
         CASE(an_action_that_leaves_something_behind_still_ends_as_it_did),
+        CASE(an_action_of_an_updated_plugin_is_planned_as_installed_while_the_program_is_open),
         CASE(an_install_killed_anywhere_is_finished_by_the_command),
         CASE(one_killed_between_two_hosts_is_finished_by_either),
         CASE(a_layer_starts_while_a_plugin_is_added_beside_an_open_window),
