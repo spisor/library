@@ -20,6 +20,7 @@
 #include "fetch_stoppable.h"
 #include "file_times.h"
 #include "pause.h"
+#include "proxy_environment.h"
 #include "runtime/fetch.h"
 #include "scratch_directory.h"
 #include "sha256_file.h"
@@ -545,16 +546,6 @@ static void an_unusable_argument_is_refused(void) {
     expect_nothing_stored("unusable argument");
 }
 
-#if !defined(_WIN32)
-static void clear_proxy_environment(void) {
-    const char *names[] = {"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy",
-                           "ALL_PROXY",  "no_proxy",   "NO_PROXY"};
-    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
-        unsetenv(names[index]);
-    }
-}
-#endif
-
 /** Fetches /file under its pin into at, the destination of this one call, expecting it stored there whole. */
 static void expect_stored_at(const char *at, const char *label) {
     char kept[sizeof destination];
@@ -916,9 +907,7 @@ static void run_what_is_asked_again(void) {
 }
 
 int main(void) {
-#if !defined(_WIN32)
     clear_proxy_environment();
-#endif
     prepare_body();
     start_scratch();
     download_allow_plain_http(1);

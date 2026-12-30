@@ -22,7 +22,12 @@ typedef enum spisor_status {
     SPISOR_NONE = 1,
     SPISOR_MALFORMED = 2,
     SPISOR_REFUSED = 3,
-    SPISOR_OUT_OF_MEMORY = 4
+    SPISOR_OUT_OF_MEMORY = 4,
+    /**
+     * Whether it was done cannot be known: the call had begun to leave for another program and no usable answer came
+     * back. A repeat may do it twice, where one after REFUSED cannot. No refusal says more.
+     */
+    SPISOR_OUTCOME_UNKNOWN = 5
 } spisor_status;
 
 /**

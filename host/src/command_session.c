@@ -11,19 +11,18 @@
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_output.h"
-#include "launch_session.h"
-#include "loader_layers.h"
+#include "layers_look.h"
+#include "layers_session.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "loader_start.h"
 #include "cli/stops.h"
-#include "hosts_session.h"
-#include "opening_stop.h"
+#include "command_caller.h"
+#include "cli/terminal_question.h"
+#include "install_run.h"
 #include "own_run.h"
 #include "pause.h"
 #include "process_alive.h"
-#include "required_plugins.h"
-#include "session_wire.h"
 #include "thread.h"
 
 #if defined(_WIN32)
@@ -79,6 +78,16 @@ static int is_input_over(void) {
 }
 #endif
 
+/** Whether nobody needs the session any more. That asks for no stop, so what leaves keeps its time. */
+static volatile int is_called_off;
+
+static int is_to_stop(void *context, runtime_wait wait) {
+    (void)context;
+    return cli_stop_code() != 0 || (wait == RUNTIME_WAIT_OPENING && is_called_off);
+}
+
+static const runtime_caller keeper = {NULL, host_write_entry, is_to_stop};
+
 /**
  * Waits for the end of this process's input, which the system closes too when whoever holds its other end is killed.
  *
@@ -88,7 +97,7 @@ static void await_the_end_of_input(void *unused) {
     (void)unused;
     while (is_more_input()) {
     }
-    host_call_off_opening();
+    is_called_off = 1;
 }
 
 /** The process a session is kept for, by its id and, 0 where that is not known, when it started. */
@@ -102,33 +111,30 @@ static void await_the_end_of_application(void *argument) {
     while (runtime_may_be_process(application->id, application->started)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
-    host_call_off_opening();
+    is_called_off = 1;
 }
 
-/** {<language>: <endpoint>} of every layer that serves others now; NULL when it cannot be told. */
-static cJSON *serving_layers(const launch_session *session) {
-    runtime_session_place place = {session->context->state, session->loader_id, NULL, NULL};
-    int out_of_memory = 0;
-    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
-    cJSON *serving = out_of_memory ? NULL : cJSON_CreateObject();
+/** {<language>: <run>} of every layer that serves now; NULL when it cannot be told. */
+static cJSON *serving_layers(runtime_layers_session *session) {
+    cJSON *looked = runtime_look_at_layers(session);
+    cJSON *serving = looked == NULL ? NULL : cJSON_CreateObject();
     const cJSON *layer;
-    cJSON_ArrayForEach(layer, cJSON_GetObjectItemCaseSensitive(wire, "endpoints")) {
-        const char *endpoint = runtime_running_endpoint(wire, layer->string);
-        if (serving != NULL && endpoint != NULL && cJSON_AddStringToObject(serving, layer->string, endpoint) == NULL) {
+    cJSON_ArrayForEach(layer, cJSON_GetObjectItemCaseSensitive(looked, "layers")) {
+        double run = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(layer, "run"));
+        if (serving != NULL && cJSON_AddNumberToObject(serving, runtime_json_text(layer, "language"), run) == NULL) {
             cJSON_Delete(serving);
             serving = NULL;
         }
     }
-    cJSON_Delete(wire);
+    cJSON_Delete(looked);
     return serving;
 }
 
-/** Whether now has a layer that known has not, or has at another endpoint. */
+/** Whether now has a layer that known has not, or has in another run. */
 static int is_any_new(const cJSON *known, const cJSON *now) {
     const cJSON *layer;
     cJSON_ArrayForEach(layer, now) {
-        const char *before = runtime_json_text(known, layer->string);
-        if (before == NULL || strcmp(before, layer->valuestring) != 0) {
+        if (!cJSON_Compare(cJSON_GetObjectItemCaseSensitive(known, layer->string), layer, 1)) {
             return 1;
         }
     }
@@ -136,7 +142,7 @@ static int is_any_new(const cJSON *known, const cJSON *now) {
 }
 
 /** Writes a line when a layer serves that did not when *known was read, which is then what serves now. */
-static void say_what_changed(const launch_session *session, cJSON **known) {
+static void say_what_changed(runtime_layers_session *session, cJSON **known) {
     cJSON *now = serving_layers(session);
     if (now == NULL) {
         return;
@@ -149,19 +155,17 @@ static void say_what_changed(const launch_session *session, cJSON **known) {
 }
 
 /** Holds the open session for application until something asks for its end. */
-static void keep(launch_session *session, double application) {
+static void keep(runtime_layers_session *session, const kept_application *application) {
     double look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
     cJSON *serving = serving_layers(session);
-    host_hold_for_application(session, application);
-    host_start_watching(session);
+    runtime_hold_layers_for(session, application->id, application->started);
     cli_write(0, READY_LINE);
-    while (!host_asks_to_stop(HOST_WAIT_OPENING)) {
+    while (!runtime_asks_to_stop(&keeper, RUNTIME_WAIT_OPENING)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
         if (runtime_clock_milliseconds() >= look_due) {
             say_what_changed(session, &serving);
             look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
         }
-        host_stamp_own_run_when_due(session->own_run);
     }
     cJSON_Delete(serving);
 }
@@ -174,45 +178,36 @@ static int start_waiting(kept_application *application) {
            runtime_thread_start(&input, await_the_end_of_input, NULL);
 }
 
-static int keep_session(own_run *run, const char *loader_id, const loader_start *loader,
-                        const cJSON *layers, const cJSON *starts, double application) {
+static int keep_session(const host_context *context, const char *loader_id, const cJSON *plugins, double application) {
     static kept_application awaited;
+    runtime_layers_opening opening = {.caller = &keeper, .environment = context->environment,
+                                      .portable = context->portable, .state = context->state, .cache = context->cache,
+                                      .loader_id = loader_id, .plugins = plugins, .is_kept = 1, .is_told_again = cli_error_is_terminal()};
+    runtime_layers_session *session = NULL;
     cJSON *refusal = NULL;
-    launch_session session = {.context = run->context, .loader_id = loader_id, .starts = starts, .layers = layers,
-                              .home = host_text(loader->registration, "home"), .holder = host_process_id(),
-                              .own_run = run, .is_kept = 1};
     awaited.id = application;
     awaited.started = runtime_process_start(application);
     cli_take_stops();
-    cli_outlive_readers();
     if (!start_waiting(&awaited)) {
         return cli_refuse(NULL);
     }
-    int opened = host_open_session(&session, &refusal);
-    if (opened) {
-        keep(&session, application);
-        host_close_session(&session);
+    runtime_layers_end end = runtime_open_layers(&opening, &session, &refusal);
+    if (end == RUNTIME_LAYERS_FAILED) {
+        return cli_refuse(refusal);
     }
-    if (opened || host_asks_to_stop(HOST_WAIT_OPENING)) {
-        cJSON_Delete(refusal);
-        return cli_stop_code();
+    if (end == RUNTIME_LAYERS_OPENED) {
+        keep(session, &awaited);
+        runtime_free_layers_session(session);
     }
-    return cli_refuse(refusal);
+    return cli_stop_code();
 }
 
-static int form_recorded(own_run *run, const char *loader_id, double application) {
-    const host_context *context = run->context;
+static int form_recorded(const host_context *context, const char *loader_id, double application) {
     loader_start loader;
     cJSON *refusal = NULL;
-    cJSON *layers = NULL;
-    int started = host_start_loader(context, loader_id, &loader, &refusal) &&
-                  runtime_check_required_plugins(context->cache, context->portable, loader_id,
-                                                 host_text(loader.registration, "home"), loader.standard, &refusal);
-    cJSON *starts = started ? host_loader_starts(context, loader_id, &loader, &layers, &refusal) : NULL;
-    int code = starts == NULL ? cli_refuse(refusal)
-                              : keep_session(run, loader_id, &loader, layers, starts, application);
-    cJSON_Delete(starts);
-    cJSON_Delete(layers);
+    int code = host_start_loader(context, &keeper, loader_id, &loader, &refusal)
+                   ? keep_session(context, loader_id, loader.plugins, application)
+                   : cli_refuse(refusal);
     host_finish_loader(&loader);
     return code;
 }
@@ -221,8 +216,8 @@ static int form_recorded(own_run *run, const char *loader_id, double application
 static int form_for(const host_context *context, const char *loader_id, double application) {
     own_run run = {0};
     cJSON *refusal = NULL;
-    host_start_own_run(&run, context);
-    int code = host_is_own_run_current(&run, &refusal) ? form_recorded(&run, loader_id, application)
+    host_start_own_run(&run, context, &keeper, RUNTIME_ECOSYSTEM_HOST_ID);
+    int code = host_is_own_run_current(&run, &refusal) ? form_recorded(context, loader_id, application)
                                                        : cli_refuse(refusal);
     host_finish_own_run(&run);
     return code;
@@ -259,6 +254,7 @@ int host_command_session(int count, char **arguments) {
     if (is_input_over()) {
         return cli_refuse(input_refusal());
     }
+    cli_outlive_readers();
     host_context context;
     cJSON *refusal = NULL;
     int code = host_open_context(&context, &refusal) ? form_for(&context, arguments[0], application)

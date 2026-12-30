@@ -15,7 +15,7 @@ static int nothing_was_started(const host_world *world) {
 
 static void registers_the_loader_and_records_its_reference_starting_nothing_and_printing_nothing(void) {
     host_world world;
-    install_launch_world(&world, "hook", "records", 1);
+    install_launch_world(&world, "hook", "records");
     char *references_file = runtime_joined(world.base.state, "bundles/" LOADER_ID ".json");
     CHECK(runtime_remove_file_entry(references_file) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(references_file);
@@ -26,7 +26,6 @@ static void registers_the_loader_and_records_its_reference_starting_nothing_and_
     cJSON *references = references_of(&world, LOADER_ID);
     check_text(text_at(cJSON_GetObjectItemCaseSensitive(references, "run"), LOADER_ID), "1.0.0", "reference recorded");
     CHECK(nothing_was_started(&world));
-    CHECK(!exists_in(world.base.state, "processes/" BACKGROUND_ID ".json"));
     CHECK(!exists_in(world.base.state, "processes/" LOADER_ID ".json"));
     cJSON_Delete(references);
     program_free(&run);
@@ -35,7 +34,7 @@ static void registers_the_loader_and_records_its_reference_starting_nothing_and_
 
 static void registers_and_records_the_version_in_use(void) {
     host_world world;
-    install_launch_world(&world, "hook", "switch", 0);
+    install_launch_world(&world, "hook", "switch");
     use_second_loader(&world);
     program run;
     CHECK(run_hook(&world, &run, LOADER_ID, "session-start") == 0);
@@ -43,7 +42,7 @@ static void registers_and_records_the_version_in_use(void) {
     cJSON *references = references_of(&world, LOADER_ID);
     cJSON_DeleteItemFromObjectCaseSensitive(references, "unrecorded");
     expect_json(references,
-                "{\"run\":{\"" LOADER_ID "\":\"2.0.0\"},\"next\":{}}",
+                "{\"run\":{\"" LOADER_ID "\":\"2.0.0\",\"" SESSION_PLUGIN "\":\"1.0.0\"},\"next\":{}}",
                 "switched references");
     cJSON *registration = registration_in(&world, LOADER_ID);
     check_text(text_at(registration, "version"), "2.0.0", "registered at the switched version");
@@ -57,7 +56,7 @@ static void registers_and_records_the_version_in_use(void) {
 
 static void prints_what_the_launch_told_under_the_member_the_application_shows_and_nothing_else(void) {
     host_world world;
-    install_launch_world(&world, "hook", "told", 0);
+    install_launch_world(&world, "hook", "told");
     const char *arguments[] = {"hook", LOADER_ID, "told-at-launch", "message", NULL};
     program run;
     CHECK(world_run(&world, &run, arguments, NULL) == 0);
@@ -75,7 +74,7 @@ static void prints_what_the_launch_told_under_the_member_the_application_shows_a
 
 static void writes_a_refusal_and_its_fix_to_stderr_and_still_exits_0(void) {
     host_world world;
-    install_launch_world(&world, "hook", "refusals", 0);
+    install_launch_world(&world, "hook", "refusals");
     program unknown;
     CHECK(run_hook(&world, &unknown, LOADER_ID, "session-end") == 0);
     check_text(unknown.out, "", "unknown event stdout");
@@ -114,15 +113,12 @@ static void keeps_the_application_s_provenance_across_a_launch_and_a_hook(void) 
     const char *passed[] = {"provenance", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "provenance");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     release_application(&world, "provenance");
     CHECK(program_finish(&launcher, 30000) == 0);
     program hook;
     CHECK(run_hook(&world, &hook, LOADER_ID, "session-start") == 0);
     cJSON *kept = recorded_provenance(&world);
     CHECK(installed != NULL && kept != NULL && cJSON_Compare(installed, kept, 1));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
     cJSON_Delete(kept);
     cJSON_Delete(started);
     cJSON_Delete(installed);
@@ -133,13 +129,13 @@ static void keeps_the_application_s_provenance_across_a_launch_and_a_hook(void) 
 
 static void keeps_the_version_a_launch_switched_to_when_a_later_hook_records_the_loader(void) {
     host_world world;
-    install_launch_world(&world, "hook", "after-launch", 0);
+    install_launch_world(&world, "hook", "after-launch");
     use_second_loader(&world);
     program launcher;
     const char *passed[] = {"switched", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "switched");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "switched");
     CHECK(program_finish(&launcher, 30000) == 0);
     program hook;
@@ -152,8 +148,8 @@ static void keeps_the_version_a_launch_switched_to_when_a_later_hook_records_the
     check_text(text_at(registration, "version"), "2.0.0", "registered at it");
     sweep(&world);
     CHECK(exists_in(world.base.cache, "bundles/" LOADER_ID "/2.0.0"));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(registration);
     cJSON_Delete(references);
     cJSON_Delete(started);

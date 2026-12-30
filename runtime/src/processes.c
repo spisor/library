@@ -19,35 +19,12 @@
 #include "processes_holders.h"
 #include "run_records.h"
 #include "spisor/file.h"
-#include "environment_names.h"
 
 #define WRITABLE_STATE_FIX "check that SPISOR_STATE names a writable folder, then try again"
 
 cJSON *runtime_processes_state_refusal(const char *what, const char *path) {
     const char *parts[4] = {what, " at ", path, " could not be used"};
     return spisor_refusal_json(parts, 4, WRITABLE_STATE_FIX);
-}
-
-static int is_named_earlier(const cJSON *environment, const cJSON *variable) {
-    for (const cJSON *earlier = environment->child; earlier != variable; earlier = earlier->next) {
-        if (spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, earlier->string, variable->string)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-int runtime_processes_is_environment(const cJSON *environment) {
-    if (!cJSON_IsObject(environment)) {
-        return 0;
-    }
-    for (const cJSON *variable = environment->child; variable != NULL; variable = variable->next) {
-        if (!cJSON_IsString(variable) || *variable->string == 0 || strchr(variable->string, '=') != NULL ||
-            is_named_earlier(environment, variable)) {
-            return 0;
-        }
-    }
-    return 1;
 }
 
 cJSON *runtime_processes_holders_array(const double *holders, size_t count) {

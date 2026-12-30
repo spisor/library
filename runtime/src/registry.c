@@ -1,3 +1,4 @@
+#include "registered_host.h"
 #include "registry.h"
 #include "kept_format.h"
 #include "registry_snapshot.h"
@@ -393,7 +394,9 @@ static const char *registration_defect(const cJSON *registration) {
     if (!cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(registration, "requiresCommand"))) {
         return "the registration's requiresCommand is not a boolean";
     }
-    return start_defect_of(cJSON_GetObjectItemCaseSensitive(registration, "start"));
+    const char *facts_defect = runtime_host_facts_defect(registration);
+    return facts_defect != NULL ? facts_defect
+                                : start_defect_of(cJSON_GetObjectItemCaseSensitive(registration, "start"));
 }
 
 static cJSON *refuse_registration(const char *defect, cJSON **refusal) {
@@ -403,7 +406,8 @@ static cJSON *refuse_registration(const char *defect, cJSON **refusal) {
                 "\"provenance\": {\"method\", \"version\", \"location\": <absolute path>, \"os\", \"architecture\", "
                 "\"installedAt\": <ISO 8601 UTC>, ...}, "
                 "\"requiresCommand\", \"start\"?: {\"runtime\": \"javascript\" | \"jvm\" | \"native\", "
-                "\"entry\": <relative path inside the bundle>}}}", refusal);
+                "\"entry\": <relative path inside the bundle>}, \"label\"?, \"closing\"?, \"frontDoor\"?: <plugin>, "
+                "\"requires\"?: [<plugin>], \"servesInside\"?: <bool>}}", refusal);
 }
 
 static int add_copy(cJSON *target, const cJSON *source, const char *member) {
@@ -419,11 +423,13 @@ static int add_copy(cJSON *target, const cJSON *source, const char *member) {
     return copy != NULL;
 }
 
+static const char *const HOST_FACTS[] = {"label", "closing", "frontDoor", "requires", "servesInside"};
+
 int runtime_registry_copy_host_facts(cJSON *target, const cJSON *source) {
-    static const char *const FACTS[] = {"label", "closing", "frontDoor", "requires", "servesInside"};
     int copied = 1;
-    for (size_t index = 0; index < sizeof FACTS / sizeof FACTS[0]; index++) {
-        copied = copied && add_copy(target, source, FACTS[index]);
+    for (size_t index = 0; index < sizeof HOST_FACTS / sizeof HOST_FACTS[0]; index++) {
+        cJSON_DeleteItemFromObjectCaseSensitive(target, HOST_FACTS[index]);
+        copied = copied && add_copy(target, source, HOST_FACTS[index]);
     }
     return copied;
 }
@@ -439,6 +445,16 @@ static int add_stored_list(cJSON *target, const cJSON *stored, const char *membe
     return list != NULL;
 }
 
+/** Whether registration has anything of what a host.json says. */
+static int says_host_facts(const cJSON *registration) {
+    for (size_t index = 0; index < sizeof HOST_FACTS / sizeof HOST_FACTS[0]; index++) {
+        if (cJSON_GetObjectItemCaseSensitive(registration, HOST_FACTS[index]) != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static const cJSON *provenance_source(const cJSON *given, const cJSON *stored, int keep_stored_provenance) {
     int keeps = keep_stored_provenance && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(stored, "provenance"));
     return keeps ? stored : given;
@@ -448,8 +464,9 @@ static const cJSON *provenance_source(const cJSON *given, const cJSON *stored, i
  * The record to store: the given registration's own fields, with commands, changes and the
  * changes service's nextSequence counter carried over from stored (empty when stored is NULL), and
  * the stored provenance in place of the given one when keep_stored_provenance asks for it and stored
- * has one. Anything else in the given registration or the stored one is dropped, so the file never
- * holds a member nothing owns.
+ * has one. What its host.json says is stored's too unless given says it, as a registration made through
+ * the service, which has no words for it, never does. Anything else in the given registration or the
+ * stored one is dropped, so the file never holds a member nothing owns.
  *
  * @implNote Commands and changes are owned by the services that record them, never by a host
  * registering itself, so a host's start cannot erase what an install or a command left behind.
@@ -461,7 +478,7 @@ static cJSON *merged_registration(const cJSON *given, const cJSON *stored, int k
                    add_copy(merged, given, "version") && add_copy(merged, given, "home") &&
                    add_copy(merged, given, "application") && add_copy(merged, provenance, "provenance") &&
                    add_copy(merged, given, "requiresCommand") && add_copy(merged, given, "start") &&
-                   runtime_registry_copy_host_facts(merged, given) &&
+                   runtime_registry_copy_host_facts(merged, says_host_facts(given) ? given : stored) &&
                    add_stored_list(merged, stored, "commands") &&
                    add_stored_list(merged, stored, "changes") && add_copy(merged, stored, "nextSequence");
     if (!complete) {

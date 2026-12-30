@@ -59,8 +59,7 @@ static void list_set(install_base *base, const char *version) {
     list_plugin(base, DOOR, version, "fixture-one");
     list_plugin(base, "announcer", version, "fixture-one");
     list_spisor_host(base, version);
-    list_library(base, "runtime", version);
-    list_library(base, "forebay-library", version);
+    list_own_libraries(base, version);
     list_language_host(base, "fixture-one", "native", version, "{\"entry\": \"program\", \"runtime\": \"native\"}");
     write_catalog(base);
 }
@@ -242,8 +241,7 @@ static void whatever_starts_next_finishes_an_install_stopped_after_its_switch(vo
     cJSON_Delete(install(&base, "the set that was stopped"));
     write_in(base.state, "hosts/" LOADER ".json", old_loader);
     write_in(base.state, "hosts/spisor-host.json", old_host);
-    cJSON *unfinished = parsed("{\"ownHost\": true, \"enable\": [\"" DOOR "\"], \"applications\": [], "
-                               "\"background\": []}");
+    cJSON *unfinished = parsed("{\"ownHost\": true, \"enable\": [\"" DOOR "\"], \"applications\": []}");
     cJSON *loader = cJSON_AddObjectToObject(unfinished, "row");
     cJSON_AddStringToObject(loader, "id", LOADER);
     loader = cJSON_DetachItemFromObjectCaseSensitive(unfinished, "row");
@@ -393,7 +391,7 @@ static void takes_a_record_of_another_shape_for_unreadable(void) {
         "{\"unfinished\": \"x\"}",
         "{\"unfinished\": {\"loaders\": [{\"name\": \"x\"}]}}",
         "{\"unfinished\": {\"loaders\": [5]}}",
-        "{\"unfinished\": {\"background\": [{}]}}",
+        "{\"unfinished\": {\"nativeHosts\": [{}]}}",
         "{\"unfinished\": {\"enable\": [5]}}",
         "{\"unfinished\": {\"sources\": \"x\"}}",
         "{\"unfinished\": {\"applications\": [5]}}",

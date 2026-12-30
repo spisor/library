@@ -5,6 +5,7 @@
 #include "boot_stub.h"
 #include "recorded_hints.h"
 #include "run_records.h"
+#include "session_layers.h"
 #include "runnable.h"
 
 /**
@@ -193,9 +194,13 @@ static void an_install_has_it_register_itself_and_its_command_starts_it(void) {
     host_world world;
     program run;
     const char *arguments[] = {QUILL_ID, "open", NULL};
+    const char *status[] = {"status", NULL};
     start_program_world(&world, "registers", QUILL_LOADER_PATH);
     expect_install(&world, 0, "Quill\\x1b[2J was looked for", "what it said is in the report");
     expect_registered(&world, "1.0.0", "after the install");
+    CHECK(world_run(&world, &run, status, NULL) == 0);
+    expect_contains(run.out, "\"label\": \"" QUILL_LABEL "\"", "status names what the host says it is called");
+    program_free(&run);
     CHECK(count_live_runs(&world) == 0);
     put_old_starter(&world);
     expect_install(&world, 0, "say where Quill is", "what to do about it, over a starter that starts spisor-host alone");
@@ -203,6 +208,8 @@ static void an_install_has_it_register_itself_and_its_command_starts_it(void) {
     CHECK(run_starter(&world, &run, arguments) == OPENED);
     const char *said = strstr(run.err, "Quill is open");
     CHECK(said != NULL && strstr(said + 1, "Quill is open") != NULL);
+    const char *passed = strstr(run.err, "Quill 1.0.0");
+    CHECK(passed != NULL && strstr(passed + 1, "Quill 1.0.0") == NULL);
     program_free(&run);
     CHECK(count_live_runs(&world) == 0);
     finish_world(&world);
@@ -844,6 +851,54 @@ static void a_layer_starts_while_a_plugin_is_added_beside_an_open_window(void) {
     finish_world(&world);
 }
 
+/** Starts Quill's session for a user who has QUILL_INK. */
+static void start_session(host_world *world, program *run) {
+    const char *arguments[] = {"session", NULL};
+    char *path = program_path(world, "1.0.0");
+    cJSON *environment = world_environment(world);
+    cJSON *list = strings_of(arguments);
+    char streams[32];
+    cJSON_AddStringToObject(environment, "QUILL_INK", "of the user");
+    snprintf(streams, sizeof streams, "run-%d", ++world->runs);
+    prepare_program(run, world->streams, streams);
+    runtime_make_runnable(path);
+    program_start(run, path, list, environment, world->base.root, 1);
+    cJSON_Delete(list);
+    cJSON_Delete(environment);
+    spisor_memory_release(path);
+}
+
+static void its_session_is_opened_looked_at_and_given_back(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "session", QUILL_LOADER_PATH);
+    world.fixture_ready = "{\"address\": \"http://quill\"}";
+    world.front_door_language = "fixture-one";
+    expect_install(&world, 0, NULL, "the first install");
+    start_session(&world, &run);
+    expect_signal(&world, "session.opened");
+    cJSON *ready = runtime_read_ready_record(world.base.state, QUILL_ID, &(int){0});
+    double layer = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(ready, "pid"));
+    CHECK(runtime_process_is_alive(layer));
+    write_in(world.signals, "session.release", "");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == OPENED);
+    expect_contains(run.out, "front door http://quill", "the front door");
+    expect_contains(run.out, QUILL_FRONT_DOOR " serves", "the plugin that is the front door");
+    expect_contains(run.out, QUILL_PLUGIN " serves", "the plugin it requires");
+    expect_contains(run.out, "inside of the session, the user's of the user", "what a launch inside it finds");
+    CHECK(gone_within((long)layer, STOP_ALLOWANCE));
+    cJSON_Delete(ready);
+    program_free(&run);
+    forget_signal(&world, "session.opened");
+    write_in(world.signals, "session.stop", "");
+    start_session(&world, &run);
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == OPENED);
+    expect_contains(run.out, "stopped", "an opening that is ended");
+    CHECK(!exists_in(world.signals, "session.opened"));
+    program_free(&run);
+    finish_world(&world);
+}
+
 static void one_that_can_never_finish_goes_on_and_says_so(void) {
     host_world world;
     program run;
@@ -1326,6 +1381,7 @@ int main(int count, char **arguments) {
         CASE(an_install_killed_anywhere_is_finished_by_the_command),
         CASE(one_killed_between_two_hosts_is_finished_by_either),
         CASE(a_layer_starts_while_a_plugin_is_added_beside_an_open_window),
+        CASE(its_session_is_opened_looked_at_and_given_back),
         CASE(one_that_can_never_finish_goes_on_and_says_so),
         CASE(a_name_another_program_holds_is_told_by_the_start_that_registers),
         CASE(an_entry_refused_at_the_first_start_is_tried_at_every_later_one),

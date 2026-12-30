@@ -20,6 +20,7 @@ static const status_name STATUS_NAMES[] = {
     {"MALFORMED", SPISOR_MALFORMED},
     {"REFUSED", SPISOR_REFUSED},
     {"OUT_OF_MEMORY", SPISOR_OUT_OF_MEMORY},
+    {"OUTCOME_UNKNOWN", SPISOR_OUTCOME_UNKNOWN},
 };
 
 static int unread(const char *key, const char *why) {

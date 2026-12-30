@@ -32,9 +32,9 @@ static void write_plugin(const char *id, const char *capability) {
 }
 
 static void expect_awaited(const cJSON *wire, const char *expected, int has_ready, const char *label) {
-    host_context context;
-    memset(&context, 0, sizeof context);
-    context.cache = CACHE;
+    runtime_launch_place place;
+    memset(&place, 0, sizeof place);
+    place.cache = CACHE;
     cJSON *layers = cJSON_Parse("[{\"language\": \"front\", \"plugins\": {\"door\": true, \"near\": true}}, "
                                 "{\"language\": \"slow\", \"plugins\": {\"far\": true, \"tool\": true, \"farther\": true}}]");
     loader_start loader;
@@ -42,7 +42,7 @@ static void expect_awaited(const cJSON *wire, const char *expected, int has_read
     loader.standard = cJSON_Parse(STANDARD);
     loader.plugins = cJSON_Parse("{\"door\": \"1.0.0\", \"near\": \"1.0.0\", \"far\": \"1.0.0\", \"tool\": \"1.0.0\", "
                                  "\"farther\": \"1.0.0\"}");
-    launch_session session = {.context = &context, .loader_id = "acme-loader", .layers = layers};
+    launch_session session = {.place = &place, .loader_id = "acme-loader", .layers = layers};
     session_providers providers;
     CHECK(host_awaited_providers(&session, &loader, wire, &providers));
     check_text(providers.awaited == NULL ? "none" : providers.awaited, expected, label);

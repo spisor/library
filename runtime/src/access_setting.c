@@ -7,6 +7,7 @@
 #include "config.h"
 #include "download/origin.h"
 #include "json_members.h"
+#include "url_fault.h"
 
 /** Room for a `, and <count> more` after the places named, whatever the count. */
 #define COUNT_SIZE 32
@@ -14,16 +15,50 @@
 #define DEFAULT_FAULT "a default, which does not count as listed: only the user lists an address of the private network"
 
 /**
- * What the setting holds now, in `*value`, freed: OK, NONE when it holds nothing, or why it cannot be read. Without the
+ * Fills each blank of a url's path, query or fragment, which whoever sends the url writes as `%20`, so the origin of
+ * what is left reads by the very rules a request's url does; a blank before them stays and is no url's.
+ */
+static void fill_path_blanks(char *text) {
+    char *scheme_end = text == NULL ? NULL : strstr(text, "://");
+    if (scheme_end == NULL) {
+        return;
+    }
+    char *path = scheme_end + 3 + strcspn(scheme_end + 3, "/?#");
+    for (char *blank = strchr(path, ' '); blank != NULL; blank = strchr(blank, ' ')) {
+        *blank = '+';
+    }
+}
+
+static void fill_blanks_of(cJSON *value, const char *member) {
+    cJSON *item;
+    if (cJSON_IsString(value)) {
+        fill_path_blanks(value->valuestring);
+        return;
+    }
+    cJSON_ArrayForEach(item, value) {
+        cJSON *text = member == NULL ? item : cJSON_GetObjectItemCaseSensitive(item, member);
+        if (cJSON_IsString(text)) {
+            fill_path_blanks(text->valuestring);
+        }
+    }
+}
+
+/**
+ * What the setting holds now, in `*value`, freed, for reading the origins in it: OK, NONE when it holds nothing, or why it cannot be read. Without the
  * `defaults` of the manifest it is what the user set alone.
  */
-static spisor_status read_setting(const runtime_plugin_scope *scope, const char *key, int defaults, cJSON **value) {
+static spisor_status read_setting(const runtime_plugin_scope *scope, const runtime_access_setting *setting,
+                                  int defaults, cJSON **value) {
     runtime_config_request request = runtime_plugin_scope_request(scope);
-    request.key = key;
+    request.key = setting->key;
     if (!defaults) {
         request.config = NULL;
     }
-    return runtime_config_get_value(&request, value, NULL);
+    spisor_status status = runtime_config_get_value(&request, value, NULL);
+    if (status == SPISOR_OK) {
+        fill_blanks_of(*value, setting->member);
+    }
+    return status;
 }
 
 static const char *item_text(const cJSON *item, const char *member) {
@@ -54,7 +89,7 @@ spisor_status runtime_access_setting_allows(const runtime_plugin_scope *scope, c
                                             const char *url, int *allowed) {
     cJSON *value = NULL;
     int defaults = !setting->is_reached || !download_travels_in_clear(url);
-    spisor_status status = read_setting(scope, setting->key, defaults, &value);
+    spisor_status status = read_setting(scope, setting, defaults, &value);
     *allowed = status == SPISOR_OK && value_names_origin(setting, value, url);
     cJSON_Delete(value);
     return status == SPISOR_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
@@ -89,9 +124,11 @@ static void name_fault(runtime_left_out *left_out, const char *format, ...) {
 }
 
 /** What keeps a text of the setting from being a target, NULL for one that is; `own` is what the user set alone. */
-static const char *fault_in(const runtime_access_setting *setting, const cJSON *own, const char *text) {
+static const char *fault_in(runtime_left_out *left_out, const runtime_access_setting *setting, const cJSON *own,
+                            const char *text) {
     const char *fault = setting->fault_of(text);
     if (fault != NULL) {
+        left_out->has_host_past_ascii |= setting->is_reached && runtime_is_host_past_ascii(text);
         return fault;
     }
     int needs_user = setting->is_reached && download_travels_in_clear(text);
@@ -102,7 +139,7 @@ static void name_item_fault(runtime_left_out *left_out, const runtime_access_set
                             size_t index, const char *text) {
     const char *dot = setting->member == NULL ? "" : ".";
     const char *member = setting->member == NULL ? "" : setting->member;
-    const char *fault = text == NULL ? NULL : fault_in(setting, own, text);
+    const char *fault = text == NULL ? NULL : fault_in(left_out, setting, own, text);
     if (text == NULL) {
         name_fault(left_out, "%s[%zu] holds no text%s%s", setting->key, index, setting->member == NULL ? "" : " ", member);
     } else if (fault != NULL) {
@@ -115,7 +152,7 @@ static void name_faults(runtime_left_out *left_out, const runtime_access_setting
     const cJSON *item;
     size_t index = 0;
     if (setting->member == NULL && cJSON_IsString(value)) {
-        const char *fault = fault_in(setting, own, value->valuestring);
+        const char *fault = fault_in(left_out, setting, own, value->valuestring);
         if (fault != NULL) {
             name_fault(left_out, "the setting %s is %s", setting->key, fault);
         }
@@ -134,9 +171,9 @@ spisor_status runtime_left_out_add(runtime_left_out *left_out, const runtime_plu
                                    const runtime_access_setting *setting) {
     cJSON *own = NULL;
     cJSON *value = NULL;
-    spisor_status status = setting->is_reached ? read_setting(scope, setting->key, 0, &own) : SPISOR_OK;
+    spisor_status status = setting->is_reached ? read_setting(scope, setting, 0, &own) : SPISOR_OK;
     if (status != SPISOR_OUT_OF_MEMORY) {
-        status = read_setting(scope, setting->key, 1, &value);
+        status = read_setting(scope, setting, 1, &value);
     }
     if (status == SPISOR_OK) {
         name_faults(left_out, setting, own, value);

@@ -36,6 +36,7 @@
 #include "directory_tree.h"
 #include "registry.h"
 #include "host_provenance.h"
+#include "links.h"
 #include "registry_call.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
@@ -378,20 +379,6 @@ static int is_held_on_path(const cJSON *environment, const char *shims, const ch
     int held = holder != NULL && !out_of_memory;
     spisor_memory_release(holder);
     return held;
-}
-
-/** Has link lead to folder: a junction on Windows, which any user may make, elsewhere a symbolic link. */
-static void link_folder(const char *folder, const char *link) {
-    char command[3000];
-#ifdef _WIN32
-    snprintf(command, sizeof command, "mklink /J \"%s\" \"%s\" >NUL", link, folder);
-    for (char *at = strchr(command, '"'); *at != '\0'; at++) {
-        *at = *at == '/' ? '\\' : *at;
-    }
-#else
-    snprintf(command, sizeof command, "ln -s '%s' '%s'", folder, link);
-#endif
-    CHECK(system(command) == 0);
 }
 
 /** The shims' folder is spisor's own however the PATH spells it, so what stands in it is no other program. */

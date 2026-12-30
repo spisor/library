@@ -898,6 +898,68 @@ static void a_link_left_where_a_file_was_is_removed_never_followed(void) {
     spisor_memory_release(kept);
 }
 
+/** A home whose `linked` leads to the empty folder `theirs`, by a junction on Windows with is_junction. */
+static int start_linked_folder(scratch *place, int is_junction, char link[1400]) {
+    char folder[1400];
+    fresh_scratch(place, is_junction ? "junction" : "linked-folder");
+    register_host(place, "alpha");
+    in_home(place, "theirs", folder, sizeof folder);
+    in_home(place, "linked", link, 1400);
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    if (!is_junction) {
+        return create_folder_link_or_skip(link, folder);
+    }
+    link_folder(folder, link);
+    return 1;
+}
+
+static void a_link_to_a_folder_is_a_folder_the_user_has(int is_junction) {
+    scratch place;
+    char link[1400];
+    if (!start_linked_folder(&place, is_junction, link)) {
+        return;
+    }
+    CHECK(apply_unneeded(&place, "alpha", directory_change(&place, "linked")));
+    CHECK(applied_sequence(&place, "alpha", file_change(&place, "linked/made", "the host's", 0)) == 1);
+    CHECK(home_file_is(&place, "theirs/made", "the host's"));
+    CHECK(reverse_counts(&place, "alpha", 1, 0));
+    CHECK(!home_entry_exists(&place, "theirs/made") && home_entry_exists(&place, "theirs"));
+    CHECK(remove_folder_link(link));
+}
+
+/** The folder a host made is one the user replaced by then, so no other host shares it and nobody takes it away. */
+static void a_link_in_the_place_of_a_made_folder_is_the_users(void) {
+    scratch place;
+    char link[1400];
+    fresh_scratch(&place, "folder-now-linked");
+    register_host(&place, "alpha");
+    register_host(&place, "beta");
+    in_home(&place, "tools", link, sizeof link);
+    char folder[1400];
+    in_home(&place, "theirs", folder, sizeof folder);
+    CHECK(applied_sequence(&place, "alpha", directory_change(&place, "tools")) == 1);
+    CHECK(rename(link, folder) == 0);
+    link_folder(folder, link);
+    CHECK(apply_unneeded(&place, "beta", directory_change(&place, "tools")));
+    CHECK(reverse_counts(&place, "alpha", 1, 1));
+    CHECK(home_entry_exists(&place, "theirs") && remove_folder_link(link));
+}
+
+static void a_link_to_no_folder_is_refused(void) {
+    scratch place;
+    char link[1400];
+    char folder[1400];
+    if (!start_linked_folder(&place, 0, link)) {
+        return;
+    }
+    in_home(&place, "theirs", folder, sizeof folder);
+    CHECK(runtime_remove_empty_directory(folder) == RUNTIME_ENTRY_DONE);
+    CHECK(apply_refused(&place, "alpha", directory_change(&place, "linked")));
+    write_text(folder, "a file by now");
+    CHECK(apply_refused(&place, "alpha", directory_change(&place, "linked")));
+    CHECK(remove_folder_link(link));
+}
+
 static void a_link_to_a_profile_the_host_created_stays_without_the_line(void) {
     scratch place;
     fresh_scratch(&place, "linked-profile");
@@ -1140,6 +1202,10 @@ int main(void) {
     the_c_entry_point_records_like_the_json_one();
     a_refused_change_says_what_to_do();
     a_link_left_where_a_file_was_is_removed_never_followed();
+    a_link_to_a_folder_is_a_folder_the_user_has(0);
+    a_link_to_a_folder_is_a_folder_the_user_has(1);
+    a_link_in_the_place_of_a_made_folder_is_the_users();
+    a_link_to_no_folder_is_refused();
     a_link_to_a_profile_the_host_created_stays_without_the_line();
     an_appended_line_is_crlf_only_when_every_line_of_the_profile_is();
     return summary_with_links("changes_test");

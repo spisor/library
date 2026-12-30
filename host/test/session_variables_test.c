@@ -3,6 +3,7 @@
 
 #include "check.h"
 #include "launch_environment.h"
+#include "launch_note.h"
 #include "session_compaction.h"
 #include "session_variables.h"
 
@@ -345,9 +346,9 @@ static void nothing_shortens_a_conversation_that_needs_it_not(void) {
 static void an_application_is_not_started_without_its_front_doors_address(void) {
     char standard_json[1024];
     snprintf(standard_json, sizeof standard_json, STANDARD, "true");
-    host_context context = {cJSON_CreateObject(), {0}, "no-portable", "no-state", "no-cache"};
+    runtime_launch_place place = {cJSON_CreateObject(), "no-portable", "no-state", "no-cache"};
     loader_start loader = {cJSON_CreateObject(), cJSON_CreateArray(), cJSON_Parse(standard_json), NULL};
-    launch_session session = {.context = &context, .loader_id = "acme-loader", .published = cJSON_CreateObject(),
+    launch_session session = {.place = &place, .loader_id = "acme-loader", .published = cJSON_CreateObject(),
                               .is_front_missing = 1};
     launch_models models;
     cJSON *refusal = NULL;
@@ -361,10 +362,130 @@ static void an_application_is_not_started_without_its_front_doors_address(void) 
     cJSON_Delete(loader.standard);
     cJSON_Delete(loader.plugins);
     cJSON_Delete(loader.registration);
-    cJSON_Delete(context.environment);
+    cJSON_Delete(place.environment);
+}
+
+#define GUARDED_STANDARD                                                                                               \
+    "{\"application\": {\"label\": \"Acme\", \"proxy\": {\"baseUrlVariable\": \"ACME_URL\", "                         \
+    "\"placeholder\": {\"variable\": \"ACME_TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "                         \
+    "\"ownLogin\": {\"variables\": [\"ACME_KEY\"]}}}}"
+
+static void hear(void *context, const char *line, const char *fix, int is_passing) {
+    (void)is_passing;
+    cJSON_AddItemToArray(context, cJSON_CreateString(line));
+    CHECK(fix != NULL && fix[0] != 0);
+}
+
+/** The environment a launch hands on from environment_json, as a session keeps it, freed; what it said is added to said. */
+static cJSON *handed_from(const char *environment_json, cJSON *said) {
+    cJSON *found = cJSON_Parse(environment_json);
+    runtime_launch_place place = {runtime_users_environment(found), "no-portable", "no-state", "no-cache"};
+    loader_start loader = {cJSON_CreateObject(), cJSON_CreateObject(), cJSON_Parse(GUARDED_STANDARD), NULL};
+    runtime_caller caller = {said, hear, NULL};
+    launch_session session = {.place = &place, .loader_id = "acme-loader", .caller = &caller,
+                              .published = cJSON_Parse("{\"address\": \"" FRONT_DOOR "\", \"authorization\": \"Bearer inner\"}")};
+    launch_models models;
+    cJSON *refusal = NULL;
+    session.told_before = cJSON_CreateArray();
+    cJSON *environment = host_launch_environment(&session, &loader, &models, &refusal);
+    CHECK(environment != NULL && refusal == NULL);
+    host_end_launch_models(&models);
+    cJSON_Delete(refusal);
+    cJSON_Delete(session.told_before);
+    cJSON_Delete(session.published);
+    cJSON_Delete(loader.standard);
+    cJSON_Delete(loader.plugins);
+    cJSON_Delete(loader.registration);
+    cJSON_Delete(place.environment);
+    cJSON_Delete(found);
+    return environment;
+}
+
+static int says(const cJSON *said, const char *text) {
+    const cJSON *line;
+    cJSON_ArrayForEach(line, said) {
+        if (strstr(line->valuestring, text) != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void a_launch_notes_no_token(void) {
+    cJSON *said = cJSON_CreateArray();
+    cJSON *environment = handed_from("{\"HOME\": \"/me\"}", said);
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISOR_LAUNCH"));
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_TOKEN")), "inner", "the token");
+    CHECK(note != NULL && strstr(note, "ACME_TOKEN") != NULL && strstr(note, "inner") == NULL);
+    CHECK(!says(said, "ACME_TOKEN") && !says(said, "ACME_KEY"));
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
+}
+
+/** An address of the user's own may have a login in it, whatever this front door asks for. */
+static void a_launch_notes_no_login_of_the_address_it_replaced(void) {
+    cJSON *said = cJSON_CreateArray();
+    cJSON *environment = handed_from("{\"ACME_URL\": \"https://me:users-password@gateway.invalid\"}", said);
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISOR_LAUNCH"));
+    CHECK(note != NULL && strstr(note, "ACME_URL") != NULL && strstr(note, "users-password") == NULL);
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
+}
+
+#define AROUND(token)                                                                                                  \
+    "{\"ACME_KEY\": \"\", \"ACME_TOKEN\": \"" token "\", \"SPISOR_LAUNCH\": \"{\\\"loader\\\":\\\"other-loader\\\","      \
+    "\\\"changed\\\":{\\\"ACME_KEY\\\":{\\\"secret\\\":true},\\\"ACME_TOKEN\\\":{\\\"secret\\\":true}}}\"}"
+
+/** Else the user looks for their own key in an application that never got it back. */
+static void a_launch_inside_another_says_which_secrets_stay_as_that_one_left_them(void) {
+    cJSON *said = cJSON_CreateArray();
+    cJSON *environment = handed_from(AROUND("outer"), said);
+    CHECK(says(said, "ACME_KEY stays") && says(said, "ACME_TOKEN stays"));
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
+    said = cJSON_CreateArray();
+    environment = handed_from(AROUND("inner"), said);
+    CHECK(says(said, "ACME_KEY stays") && !says(said, "ACME_TOKEN stays"));
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
+}
+
+/** The other loader's secret is in a variable this one knows nothing of, and its own application's environment. */
+static void a_launch_inside_another_notes_no_secret_of_that_one(void) {
+    cJSON *said = cJSON_CreateArray();
+    cJSON *environment = handed_from(
+        "{\"ACME_TOKEN\": \"outer\", \"OTHER_URL\": \"http://127.0.0.1:1/outer-secret\", \"SPISOR_LAUNCH\": \"{\\\"loader\\\":"
+        "\\\"other-loader\\\",\\\"changed\\\":{\\\"OTHER_URL\\\":{\\\"secret\\\":true}}}\"}", said);
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISOR_LAUNCH"));
+    CHECK(note != NULL && strstr(note, "\"OTHER_URL\":{\"secret\":true}") != NULL);
+    CHECK(note != NULL && strstr(note, "outer-secret") == NULL && strstr(note, "acme-loader") != NULL);
+    CHECK(says(said, "OTHER_URL stays"));
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
+}
+
+static void a_launch_inside_one_whose_note_cannot_be_read_says_so_and_notes_no_value(void) {
+    cJSON *said = cJSON_CreateArray();
+    cJSON *environment = handed_from("{\"ACME_URL\": \"http://127.0.0.1:1/outer-secret\", \"SPISOR_LAUNCH\": \"{\"}", said);
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISOR_LAUNCH"));
+    CHECK(note != NULL && strstr(note, "\"set\"") == NULL && strstr(note, "\"before\"") == NULL);
+    CHECK(says(said, "the note in SPISOR_LAUNCH of the application around this one cannot be read"));
+    char *inside = cJSON_PrintUnformatted(environment);
+    cJSON *said_inside = cJSON_CreateArray();
+    cJSON_Delete(handed_from(inside, said_inside));
+    CHECK(!says(said_inside, "cannot be read"));
+    cJSON_free(inside);
+    cJSON_Delete(said_inside);
+    cJSON_Delete(environment);
+    cJSON_Delete(said);
 }
 
 int main(void) {
+    a_launch_inside_one_whose_note_cannot_be_read_says_so_and_notes_no_value();
+    a_launch_inside_another_notes_no_secret_of_that_one();
+    a_launch_notes_no_token();
+    a_launch_notes_no_login_of_the_address_it_replaced();
+    a_launch_inside_another_says_which_secrets_stay_as_that_one_left_them();
     an_application_is_not_started_without_its_front_doors_address();
     the_own_login_is_told_of_no_shorter_reply();
     a_conversation_on_the_own_login_stays_short_enough_for_who_takes_over();

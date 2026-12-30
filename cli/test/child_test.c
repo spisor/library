@@ -149,7 +149,7 @@ static void terminate_through(double pid, void *other) {
 static void a_terminate_another_thread_takes_never_goes_to_a_collected_child(void) {
     pthread_t other;
     int told[2];
-    cli_child_watch watch = {terminate_through, NULL, 0, &other};
+    cli_child_watch watch = {terminate_through, &other};
     CHECK(pipe(told) == 0);
     CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
     is_collected = 0;
@@ -167,7 +167,7 @@ static void a_terminate_another_thread_takes_never_goes_to_a_collected_child(voi
 static void a_terminate_another_thread_takes_reaches_the_child(void) {
     pthread_t other;
     int told[2];
-    cli_child_watch watch = {terminate_through, NULL, 0, &other};
+    cli_child_watch watch = {terminate_through, &other};
     CHECK(pipe(told) == 0);
     CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
     is_collected = 0;
@@ -225,7 +225,7 @@ static int run_in_place(const char *script) {
         cJSON *arguments = cJSON_CreateArray();
         cJSON_AddItemToArray(arguments, cJSON_CreateString("-c"));
         cJSON_AddItemToArray(arguments, cJSON_CreateString(script));
-        cJSON_Delete(cli_replace_process("/bin/sh", arguments, NULL));
+        cJSON_Delete(cli_replace_process("/bin/sh", arguments));
         _exit(127);
     }
     CHECK(child > 0 && waitpid(child, &status, 0) == child);
@@ -278,7 +278,7 @@ static void quit_this_program(double pid, void *unused) {
 
 /** As with Ctrl+\\, which the terminal sends to both, while the child takes it for a key of its own. */
 static void a_quit_the_child_takes_does_not_end_this_program(void) {
-    const cli_child_watch watch = {quit_this_program, NULL, 0, NULL};
+    const cli_child_watch watch = {quit_this_program, NULL};
     CHECK(run_child("trap '' QUIT; sleep 0.2; exit 7", &watch) == 7);
 }
 

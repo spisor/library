@@ -1,6 +1,18 @@
 #include "c_plugin_fixture.h"
 #include "directory_listing.h"
+#include "native_host_fixture.h"
 #include "old_starter.h"
+#include "processes_ready.h"
+#include "runtime/hosts.h"
+#include "runtime/processes.h"
+
+#if defined(_WIN32)
+#include <process.h>
+#define current_process_id() _getpid()
+#else
+#include <unistd.h>
+#define current_process_id() getpid()
+#endif
 
 #define FRONT_DOOR_PLUGIN "compiled-one"
 #define SERVING_PLUGIN "serving-one"
@@ -394,9 +406,163 @@ static void a_plugin_installed_beside_an_open_window_runs_its_actions_at_once(vo
     finish_world(&world);
 }
 
+#define NATIVE_DOOR_PORT 43127
+#define NATIVE_DOOR_ADDRESS "http://127.0.0.1:43127"
+#define NATIVE_SECOND_IDENTITY QUILL_ID "." SECOND_LANGUAGE
+
+/** The variables of environment, borrowed from it, their count at count; freed with spisor_memory_release. */
+static runtime_variable *variables_of(const cJSON *environment, size_t *count) {
+    runtime_variable *variables = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(environment) + 1,
+                                                                sizeof *variables);
+    const cJSON *variable;
+    cJSON_ArrayForEach(variable, environment) {
+        variables[*count].name = variable->string;
+        variables[(*count)++].value = variable->valuestring;
+    }
+    return variables;
+}
+
+/** Registers the installed native host as its program does once it found its application, which the fake one never does. */
+static void register_native_host(host_world *world) {
+    const runtime_hosts_definition *hosts = runtime_hosts_definition_of();
+    runtime_registry_provenance origin = SPISOR_INIT(runtime_registry_provenance);
+    runtime_registration registration = SPISOR_INIT(runtime_registration);
+    runtime_hosts_register_argument argument = SPISOR_INIT(runtime_hosts_register_argument);
+    runtime_install_register_loader_answer answer = SPISOR_INIT(runtime_install_register_loader_answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    cJSON *environment = world_environment(world);
+    runtime_variable *variables = variables_of(environment, &argument.environment_count);
+    origin.method = origin.os = origin.architecture = "test";
+    origin.version = registration.version = "1.0.0";
+    origin.location = registration.home = world->base.root;
+    origin.installed_at = "2026-11-02T10:00:00Z";
+    registration.id = QUILL_ID;
+    registration.provenance = &origin;
+    argument.registration = &registration;
+    argument.environment = variables;
+    argument.portable = world->base.portable;
+    argument.state = world->base.state;
+    argument.cache = world->base.cache;
+    if (hosts->register_host(hosts->context, &argument, &answer, &refusal) != SPISOR_OK) {
+        fprintf(stderr, "%s: %s\n", QUILL_ID, refusal.detail == NULL ? "not registered" : refusal.detail);
+        check_failures++;
+    }
+    hosts->release_register_answer(hosts->context, &answer);
+    hosts->release_refusal(hosts->context, &refusal);
+    spisor_memory_release(variables);
+    cJSON_Delete(environment);
+}
+
+/**
+ * A native host whose front door is FRONT_DOOR_PLUGIN in c and that says of itself nothing but `members` beside it,
+ * installed with SECOND_PLUGIN in fixture-two enabled where it requires that, and no host.json with a standard anywhere.
+ */
+static void install_native_language_world(host_world *world, const char *label, const char *members) {
+    char says[256];
+    char listens[128];
+    start_world_at(world, "language-layers", label);
+    install_base *base = &world->base;
+    list_native_spisor_host(base, "1.0.0");
+    char *runtime_folder = runtime_joined(STAGED_BUNDLES_PATH, "runtime");
+    list_runtime_staged_in(base, runtime_folder);
+    spisor_memory_release(runtime_folder);
+    snprintf(says, sizeof says, "\"frontDoor\": \"" FRONT_DOOR_PLUGIN "\"%s", members);
+    list_native_host(base, QUILL_ID, "1.0.0", QUILL_LABEL, says);
+    snprintf(listens, sizeof listens, ", \"access\": [{\"kind\": \"port\", \"target\": %d, \"mode\": \"listen\"}]",
+             NATIVE_DOOR_PORT);
+    list_c_plugin(world, FRONT_DOOR_PLUGIN, FRONT_DOOR_LANGUAGE, "greeter", "[]", listens);
+    list_greeting_plugin(world, SECOND_PLUGIN, SECOND_LANGUAGE, 0);
+    list_staged_c_host(base);
+    list_c_host_program_as(world, SECOND_LANGUAGE);
+    list_hinted_library(base);
+    write_catalog(base);
+    const char *chosen[] = {"--host", QUILL_ID, NULL};
+    CHECK(world_install(world, chosen, NULL) == 0);
+    register_native_host(world);
+}
+
+/** Starts layer held by this process, as a session starts each, and has it release the hold; what it published at. */
+static char *address_once_ready(const host_world *world, const runtime_hosts_layer *layer) {
+    const runtime_processes_definition *processes = runtime_processes_definition_of();
+    runtime_processes_hold_argument hold = SPISOR_INIT(runtime_processes_hold_argument);
+    runtime_processes_hold_answer held = SPISOR_INIT(runtime_processes_hold_answer);
+    cJSON *unready = NULL;
+    runtime_processes_holder_argument release = SPISOR_INIT(runtime_processes_holder_argument);
+    runtime_processes_release_answer released = SPISOR_INIT(runtime_processes_release_answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    hold.state = release.state = world->base.state;
+    hold.host_id = release.host_id = layer->host_id;
+    hold.holder = release.holder = (int64_t)current_process_id();
+    hold.executable = layer->executable;
+    hold.arguments = layer->arguments;
+    hold.argument_count = layer->argument_count;
+    hold.environment = layer->environment;
+    hold.environment_count = layer->environment_count;
+    CHECK(processes->hold(processes->context, &hold, &held, &refusal) == SPISOR_OK && held.started);
+    cJSON *ready = runtime_processes_await_ready(hold.state, layer->host_id, (double)held.pid, START_TIMEOUT, &unready);
+    if (ready == NULL) {
+        const char *why = runtime_json_text(unready, "message");
+        fprintf(stderr, "%s: %s\n", layer->host_id, why == NULL ? "not ready" : why);
+        check_failures++;
+    }
+    const char *published = runtime_json_text(cJSON_GetObjectItemCaseSensitive(ready, "frontDoor"), "address");
+    char *address = copy_text(published == NULL ? "none" : published);
+    cJSON_Delete(unready);
+    cJSON_Delete(ready);
+    CHECK(processes->release(processes->context, &release, &released, &refusal) == SPISOR_OK);
+    CHECK(gone_within((long)held.pid, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive((long)held.pid);
+    processes->release_release_answer(processes->context, &released);
+    processes->release_hold_answer(processes->context, &held);
+    processes->release_refusal(processes->context, &refusal);
+    return address;
+}
+
+/** The layers of the native host, in the order to start them, are those of `identities`, and the first holds the door. */
+static void expect_native_layers(host_world *world, const char *const *identities, size_t count) {
+    const runtime_hosts_definition *hosts = runtime_hosts_definition_of();
+    runtime_hosts_layer_start_argument argument = SPISOR_INIT(runtime_hosts_layer_start_argument);
+    runtime_hosts_layer_start_answer answer = SPISOR_INIT(runtime_hosts_layer_start_answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    cJSON *environment = world_environment(world);
+    runtime_variable *variables = variables_of(environment, &argument.environment_count);
+    argument.environment = variables;
+    argument.loader_id = QUILL_ID;
+    argument.mode = RUNTIME_HOSTS_LAYER_SERVE;
+    if (hosts->layer_start(hosts->context, &argument, &answer, &refusal) != SPISOR_OK) {
+        fprintf(stderr, "%s: %s\n", QUILL_ID, refusal.detail == NULL ? "no layers" : refusal.detail);
+        check_failures++;
+    }
+    CHECK(answer.layer_count == count);
+    for (size_t index = 0; index < answer.layer_count && index < count; index++) {
+        check_text(answer.layers[index].host_id, identities[index], "the layer's identity");
+        char *address = address_once_ready(world, &answer.layers[index]);
+        check_text(address, index == 0 ? NATIVE_DOOR_ADDRESS : "none", identities[index]);
+        spisor_memory_release(address);
+    }
+    hosts->release_layer_start_answer(hosts->context, &answer);
+    hosts->release_refusal(hosts->context, &refusal);
+    spisor_memory_release(variables);
+    cJSON_Delete(environment);
+}
+
+/** Its registration says all its layers read, so a host that is a program of its own needs no standard to run them. */
+static void a_native_host_without_a_standard_runs_its_plugins_with_the_front_door_it_names(void) {
+    static const char *const ALONE[] = {QUILL_ID};
+    static const char *const BESIDE[] = {QUILL_ID, NATIVE_SECOND_IDENTITY};
+    host_world world;
+    install_native_language_world(&world, "native-door", "");
+    expect_native_layers(&world, ALONE, 1);
+    finish_world(&world);
+    install_native_language_world(&world, "native-door-beside", ", \"requires\": [\"" SECOND_PLUGIN "\"]");
+    expect_native_layers(&world, BESIDE, 2);
+    finish_world(&world);
+}
+
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
+    a_native_host_without_a_standard_runs_its_plugins_with_the_front_door_it_names();
     starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session();
     a_plugin_installed_beside_an_open_window_runs_its_actions_at_once();
     expect_user_path_unchanged(&guard);

@@ -6,6 +6,7 @@
 #define HTTP_ROUTE_BODY_LENGTH (-1LL)
 #define HTTP_ROUTE_UNTIL_CLOSE (-2LL)
 #define HTTP_ROUTE_LIMITED_COUNT 128
+#define HTTP_FIXTURE_SILENT_CONNECTIONS 512
 
 /**
  * How the fixture answers a GET of path. declared_length is the Content-Length it sends:
@@ -39,6 +40,12 @@ http_fixture *http_fixture_start(const http_route *routes, size_t count);
  */
 http_fixture *http_fixture_start_holding_body(const http_route *routes, size_t count);
 
+/**
+ * http_fixture_start's server, but leaving each connection open after the head and going on to the next, up to
+ * HTTP_FIXTURE_SILENT_CONNECTIONS of them until it is stopped, as many answers that are silent at once are.
+ */
+http_fixture *http_fixture_start_silent(const http_route *routes, size_t count);
+
 /** http_fixture_start's server, but holding each route's whole answer, its head too, as the body is held above. */
 http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t count);
 
@@ -47,6 +54,9 @@ http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t c
  * sent a CONNECT for an https url and for which authority.
  */
 http_fixture *http_fixture_start_proxy(void);
+
+/** http_fixture_start_proxy's proxy, but answering 407, as one that wants a user and a password. */
+http_fixture *http_fixture_start_proxy_wanting_a_sign_in(void);
 
 /**
  * A loopback proxy that records each request head and carries every request to the loopback server on `port`, whatever

@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include "allocation.h"
+#include "nameless_file.h"
 #include "wide_path.h"
 #include "windows_job.h"
 #include "windows_process.h"
@@ -17,10 +18,11 @@
 #define PIPE_BYTES 65536
 #define STREAMS 3
 
-/** One stream that is kept: the end read here and the text it goes to. */
+/** One stream that is kept: the end read here, the text it goes to, and how much of it was taken. */
 typedef struct kept_stream {
     HANDLE read_end;
     spisor_quiet_text *text;
+    uint64_t taken;
 } kept_stream;
 
 /** What a run hands its child and holds until it ended. */
@@ -42,6 +44,7 @@ typedef struct windows_run {
     int is_stopped;
     ULONGLONG ending_until;
     int may_still_run;
+    int has_no_file;
     int is_out_of_memory;
 } windows_run;
 
@@ -56,13 +59,29 @@ static int is_open(HANDLE handle) {
     return handle != NULL && handle != INVALID_HANDLE_VALUE;
 }
 
-/** Opens a pipe the child writes *write_end of, for text; 1 also for no text. */
-static int open_kept(kept_stream *kept, spisor_quiet_text *text, HANDLE *write_end) {
+/** Whether what is kept goes through files, which take what is written once nobody reads it, and not through pipes. */
+static int is_in_files(const windows_run *run) {
+    return run->asked->is_left != NULL;
+}
+
+static int open_kept_file(windows_run *run, kept_stream *kept, HANDLE *write_end) {
+    unsigned long error = ERROR_SUCCESS;
+    int is_opened = spisor_open_nameless_file(write_end, &kept->read_end, &error);
+    run->has_no_file = !is_opened && spisor_is_nameless_file_refused_by_folder(error);
+    SetLastError(error);
+    return is_opened;
+}
+
+/** Opens a pipe or a file the child writes *write_end of, for text; 1 also for no text. */
+static int open_kept(windows_run *run, kept_stream *kept, spisor_quiet_text *text, HANDLE *write_end) {
     SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
     if (text == NULL) {
         return 1;
     }
     kept->text = text;
+    if (is_in_files(run)) {
+        return open_kept_file(run, kept, write_end);
+    }
     if (!CreatePipe(&kept->read_end, write_end, &inherited, PIPE_BYTES)) {
         kept->read_end = NULL;
         *write_end = NULL;
@@ -112,8 +131,8 @@ static int list_streams(windows_run *run) {
 static int open_streams(windows_run *run) {
     const spisor_quiet_run *asked = run->asked;
     run->null = spisor_windows_null_device();
-    if (!is_open(run->null) || !open_kept(&run->kept[0], asked->output, &run->output) ||
-        !open_kept(&run->kept[1], asked->errors, &run->errors) ||
+    if (!is_open(run->null) || !open_kept(run, &run->kept[0], asked->output, &run->output) ||
+        !open_kept(run, &run->kept[1], asked->errors, &run->errors) ||
         !open_file(run, asked->input_path, GENERIC_READ, OPEN_EXISTING, &run->input) ||
         !open_file(run, asked->output_path, GENERIC_WRITE, CREATE_ALWAYS, &run->output)) {
         return 0;
@@ -241,32 +260,59 @@ static int join_job(windows_run *run, PROCESS_INFORMATION *information) {
     return is_running;
 }
 
-/** Takes whatever the pipe holds now, how much of it in *taken; closes it once its write end is closed everywhere. */
-static void drain(kept_stream *kept, size_t *taken) {
-    DWORD available = 0;
+/** How much of the stream is there to be taken; 0 once the write end of its pipe is closed everywhere. */
+static int find_available(const windows_run *run, const kept_stream *kept, uint64_t *available) {
+    DWORD in_pipe = 0;
+    if (is_in_files(run)) {
+        uint64_t written = spisor_nameless_file_bytes(kept->read_end);
+        *available = written > kept->taken ? written - kept->taken : 0;
+        return 1;
+    }
+    int is_open_still = PeekNamedPipe(kept->read_end, NULL, 0, NULL, &in_pipe, NULL) != 0;
+    *available = in_pipe;
+    return is_open_still;
+}
+
+/** Takes whatever the stream holds now, how much of it in *taken; closes it once nothing more can come. */
+static void drain(const windows_run *run, kept_stream *kept, size_t *taken) {
+    uint64_t available = 0;
     char buffer[4096];
     if (kept->read_end == NULL) {
         return;
     }
-    if (!PeekNamedPipe(kept->read_end, NULL, 0, NULL, &available, NULL)) {
+    if (!find_available(run, kept, &available)) {
         close_handle(&kept->read_end);
         return;
     }
     while (available > 0) {
         DWORD read = 0;
-        if (!ReadFile(kept->read_end, buffer, available < sizeof buffer ? available : sizeof buffer, &read, NULL) ||
+        if (!ReadFile(kept->read_end, buffer, available < sizeof buffer ? (DWORD)available : (DWORD)sizeof buffer, &read, NULL) ||
             read == 0) {
             close_handle(&kept->read_end);
             return;
         }
         spisor_quiet_text_take(kept->text, buffer, read);
+        kept->taken += read;
         available -= read;
         *taken += read;
     }
 }
 
+static int is_too_much(const kept_stream *kept) {
+    return kept->text != NULL && kept->taken > kept->text->most_bytes + SPISOR_QUIET_MOST_UNKEPT_BYTES;
+}
+
+/** Whether a file of the run holds more than anybody reads. */
+static int wrote_too_much(const windows_run *run) {
+    return is_in_files(run) && (is_too_much(&run->kept[0]) || is_too_much(&run->kept[1]));
+}
+
 static int is_given_up(const spisor_quiet_run *asked) {
     return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
+}
+
+static int is_left(const spisor_quiet_run *asked) {
+    return asked->is_left != NULL && asked->is_left(asked->left_by);
 }
 
 /** Whether the child is waited for no longer: a stopped one for as long as it may take to end, any other until deadline. */
@@ -274,7 +320,7 @@ static int is_time_up(windows_run *run, ULONGLONG now, ULONGLONG deadline) {
     if (run->stop != NULL && spisor_process_stop_has_stopped(run->stop)) {
         return now >= ending_until(run);
     }
-    return now >= deadline || is_given_up(run->asked);
+    return now >= deadline || is_given_up(run->asked) || is_left(run->asked) || wrote_too_much(run);
 }
 
 /**
@@ -290,12 +336,12 @@ static int await_end(windows_run *run, HANDLE process) {
     int has_ended = 0;
     for (;;) {
         size_t taken = 0;
-        drain(&run->kept[0], &taken);
-        drain(&run->kept[1], &taken);
+        drain(run, &run->kept[0], &taken);
+        drain(run, &run->kept[1], &taken);
         ULONGLONG now = GetTickCount64();
         if (has_ended) {
             int is_silent = run->kept[0].read_end == NULL && run->kept[1].read_end == NULL;
-            if (is_silent || now - ended_at >= OUTPUT_GRACE_MILLISECONDS || now >= deadline) {
+            if (is_silent || is_in_files(run) || now - ended_at >= OUTPUT_GRACE_MILLISECONDS || now >= deadline) {
                 return 1;
             }
             Sleep(taken > 0 ? 0 : POLL_MILLISECONDS);
@@ -315,7 +361,13 @@ static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
     DWORD code = 0;
     if (!await_end(run, process)) {
         take_job_back(run);
-        end.outcome = run->is_stopped ? SPISOR_QUIET_STOPPED : SPISOR_QUIET_TIMED_OUT;
+        if (!run->is_stopped && is_left(run->asked)) {
+            end.outcome = SPISOR_QUIET_LEFT;
+            return end;
+        }
+        end.outcome = run->is_stopped       ? SPISOR_QUIET_STOPPED
+                      : wrote_too_much(run) ? SPISOR_QUIET_WROTE_TOO_MUCH
+                                            : SPISOR_QUIET_TIMED_OUT;
         end.exit_code = run->is_stopped ? spisor_process_stop_exit_code() : 0;
         end.may_still_run = run->job.handle == NULL && !end_process(run, process);
         return end;
@@ -329,9 +381,10 @@ static spisor_quiet_end end_of(windows_run *run, HANDLE process) {
     return end;
 }
 
-/** Ends what the child left in its job, or lets it go when the child ended by itself and the run leaves the rest. */
+/** Ends what runs in the job, or lets it go when the child was left, or ended by itself and the run leaves the rest. */
 static void end_rest(windows_run *run, spisor_quiet_end *end) {
-    if (run->job.handle != NULL && end->outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest) {
+    int goes_on = end->outcome == SPISOR_QUIET_LEFT || (end->outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest);
+    if (run->job.handle != NULL && goes_on) {
         spisor_windows_job_let_go(&run->job);
     } else if (run->job.handle != NULL && !spisor_windows_job_end(&run->job, ending_until(run))) {
         end->may_still_run = 1;
@@ -364,6 +417,7 @@ spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
         end = run_prepared(&run);
     } else {
         end.error = GetLastError();
+        end.outcome = run.has_no_file ? SPISOR_QUIET_NO_FILE : SPISOR_QUIET_NOT_STARTED;
     }
     int is_out_of_memory = run.is_out_of_memory;
     release(&run);
@@ -378,9 +432,11 @@ spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
 void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_REASON_BYTES]) {
     const char *said = end->outcome == SPISOR_QUIET_TIMED_OUT ? "it did not exit in time and was stopped"
                        : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
+                       : end->outcome == SPISOR_QUIET_LEFT    ? SPISOR_QUIET_GOES_ON
+                       : end->outcome == SPISOR_QUIET_WROTE_TOO_MUCH ? SPISOR_QUIET_TOO_MUCH
                                                               : "Windows did not say how it ended";
     const char *behind = end->may_still_run ? SPISOR_QUIET_MAY_STILL_RUN : "";
-    if (end->outcome == SPISOR_QUIET_NOT_STARTED) {
+    if (end->outcome == SPISOR_QUIET_NOT_STARTED || end->outcome == SPISOR_QUIET_NO_FILE) {
         snprintf(reason, SPISOR_QUIET_REASON_BYTES, "Windows error %lu%s", end->error, behind);
     } else {
         snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s%s", said, behind);

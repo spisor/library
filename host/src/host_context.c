@@ -20,6 +20,7 @@
 #include "install_finish.h"
 #include "registry.h"
 #include "spisor/path.h"
+#include "text_copy.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -52,7 +53,7 @@ double host_process_id(void) {
  * and the command may be the very install that mends it.
  */
 static void finish_install(const host_context *context) {
-    cJSON *argument = host_places_argument(context);
+    cJSON *argument = runtime_places_argument(context);
     cJSON *refusal = NULL;
     cJSON *hosts = NULL;
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(argument, "places");
@@ -69,66 +70,40 @@ static void finish_install(const host_context *context) {
 }
 
 int host_open_context(host_context *context, cJSON **refusal) {
-    runtime_places_answer empty = SPISOR_INIT(runtime_places_answer);
+    const runtime_places_definition *places = runtime_places_definition_of();
+    runtime_places_answer resolved = SPISOR_INIT(runtime_places_answer);
     memset(context, 0, sizeof *context);
-    context->places = empty;
     *refusal = NULL;
     context->environment = spisor_process_environment();
-    if (context->environment == NULL || !runtime_resolve_places_answer(context->environment, &context->places, refusal)) {
+    if (context->environment != NULL && runtime_resolve_places_answer(context->environment, &resolved, refusal)) {
+        context->portable = spisor_copy_text(resolved.portable);
+        context->state = spisor_copy_text(resolved.state);
+        context->cache = spisor_copy_text(resolved.cache);
+    }
+    places->release_answer(places->context, &resolved);
+    if (context->portable == NULL || context->state == NULL || context->cache == NULL) {
         return 0;
     }
-    context->portable = context->places.portable;
-    context->state = context->places.state;
-    context->cache = context->places.cache;
     finish_install(context);
     return 1;
 }
 
 void host_close_context(host_context *context) {
-    const runtime_places_definition *places = runtime_places_definition_of();
-    places->release_answer(places->context, &context->places);
+    spisor_memory_release((char *)context->cache);
+    spisor_memory_release((char *)context->state);
+    spisor_memory_release((char *)context->portable);
     cJSON_Delete(context->environment);
     memset(context, 0, sizeof *context);
 }
 
-cJSON *host_places_argument(const host_context *context) {
-    cJSON *argument = cJSON_CreateObject();
-    cJSON *places = argument == NULL ? NULL : cJSON_AddObjectToObject(argument, "places");
-    if (places == NULL || cJSON_AddStringToObject(places, "portable", context->portable) == NULL ||
-        cJSON_AddStringToObject(places, "state", context->state) == NULL ||
-        cJSON_AddStringToObject(places, "cache", context->cache) == NULL) {
-        cJSON_Delete(argument);
-        return NULL;
-    }
-    return argument;
-}
-
-/** Host id's registration as its record, NULL with *refusal set when there is none or it cannot be read. */
-static cJSON *recorded_registration(const host_context *context, const char *id, cJSON **refusal) {
-    const runtime_registry_definition *registry = runtime_registry_definition_of();
-    runtime_registry_host_argument argument = SPISOR_INIT(runtime_registry_host_argument);
-    runtime_registry_registration_answer answer = SPISOR_INIT(runtime_registry_registration_answer);
-    spisor_refusal declined = SPISOR_INIT(spisor_refusal);
-    argument.state = context->state;
-    argument.id = id;
-    spisor_status status = registry->get(registry->context, &argument, &answer, &declined);
-    cJSON *registration = status == SPISOR_OK ? host_registration_json(answer.registration) : NULL;
-    *refusal = status == SPISOR_OK || status == SPISOR_NONE ? NULL : host_refusal_json(&declined);
-    registry->release_answer(registry->context, &answer);
-    registry->release_refusal(registry->context, &declined);
-    if (status == SPISOR_NONE) {
-        runtime_registration_usable(NULL, id, context->state, refusal);
-    }
-    return registration;
-}
-
 cJSON *host_registration(const host_context *context, const char *id, cJSON **refusal) {
-    cJSON *registration = recorded_registration(context, id, refusal);
-    if (registration != NULL && !runtime_registration_usable(registration, id, context->state, refusal)) {
-        cJSON_Delete(registration);
-        registration = NULL;
+    cJSON *registration = NULL;
+    if (runtime_registry_get(context->state, id, &registration, refusal) &&
+        runtime_registration_usable(registration, id, context->state, refusal)) {
+        return registration;
     }
-    return registration;
+    cJSON_Delete(registration);
+    return NULL;
 }
 
 cJSON *host_settings_of(const host_context *context, const char *home, cJSON **refusal) {

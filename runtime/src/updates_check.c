@@ -157,11 +157,10 @@ static int add_unstartable_targets(cJSON *targets, const char *cache, const cJSO
     return added;
 }
 
-/** What the host at version, NULL for one not known, would fetch of the plugins its settings enable. */
-static cJSON *plugin_fetches(const runtime_updates_check_request *request, const char *version, const cJSON *catalog,
-                             cJSON **refusal) {
-    cJSON *settings = runtime_settings_of_loader(settings_of(request), request->target.cache, request->target.host_id,
-                                                 version);
+/** What the host would fetch of the plugins its settings enable. */
+static cJSON *plugin_fetches(const runtime_updates_check_request *request, const cJSON *catalog, cJSON **refusal) {
+    cJSON *settings = runtime_settings_of_registered(settings_of(request), request->target.state,
+                                                     request->target.host_id, request->target.cache);
     cJSON *resolved = settings == NULL ? NULL
                                        : runtime_updates_resolve_in(catalog, settings, request->defaults,
                                                                     request->target.cache, refusal);
@@ -178,7 +177,7 @@ static int is_check_stopped(void *stop) {
 static int plan_targets(const runtime_updates_check_request *request, check_plan *plan, cJSON **refusal) {
     runtime_host_references recorded = runtime_read_host_references(request->target.state, request->target.host_id, refusal);
     cJSON *fetch = recorded.run == NULL ? NULL
-                                        : plugin_fetches(request, runtime_map_version(recorded.run, request->target.host_id),
+                                        : plugin_fetches(request,
                                                          plan->catalog, refusal);
     runtime_work_end end = {is_check_stopped, request->stop};
     plan->targets = cJSON_CreateArray();

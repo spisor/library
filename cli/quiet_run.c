@@ -7,7 +7,9 @@
 #include "cli/npm_shim.h"
 #include "cli/refusal.h"
 #include "followed_entry.h"
+#include "nameless_file.h"
 #include "quiet_process.h"
+#include "spisor/mutex.h"
 #include "utf8_text.h"
 
 #if defined(_WIN32)
@@ -18,15 +20,22 @@
 #endif
 
 #define TIMEOUT_FIX "ask again, or run it in a terminal of its own to see what it waits for"
+#define TOO_MUCH_FIX "run it in a terminal of its own to see what it writes"
+#define FOLDER_FIX "make sure that folder is there, has room and is yours to write to, or name another with "
 #define LONGEST_CHARACTER 4
 
 struct cli_quiet_stop {
     spisor_process_stop stop;
+    spisor_mutex lock;
+    int is_left;
 };
 
 cli_quiet_stop *cli_open_quiet_stop(void) {
+    static const spisor_mutex UNHELD = SPISOR_MUTEX_INIT;
     cli_quiet_stop *stop = spisor_memory_allocate(sizeof *stop);
     if (stop != NULL) {
+        stop->lock = UNHELD;
+        stop->is_left = 0;
         spisor_process_stop_prepare(&stop->stop);
     }
     return stop;
@@ -34,6 +43,20 @@ cli_quiet_stop *cli_open_quiet_stop(void) {
 
 void cli_request_quiet_stop(cli_quiet_stop *stop) {
     spisor_process_stop_request(&stop->stop);
+}
+
+void cli_leave_quiet_run(cli_quiet_stop *stop) {
+    spisor_mutex_lock(&stop->lock);
+    stop->is_left = 1;
+    spisor_mutex_unlock(&stop->lock);
+}
+
+static int is_left(void *context) {
+    cli_quiet_stop *stop = context;
+    spisor_mutex_lock(&stop->lock);
+    int is_left = stop->is_left;
+    spisor_mutex_unlock(&stop->lock);
+    return is_left;
 }
 
 void cli_free_quiet_stop(cli_quiet_stop *stop) {
@@ -91,6 +114,23 @@ static cJSON *unstarted_refusal(const cli_quiet_run *run, const spisor_quiet_end
     return cli_start_refusal(run->executable, reason);
 }
 
+static cJSON *folder_refusal(const cli_quiet_run *run, const spisor_quiet_end *end) {
+    char reason[SPISOR_QUIET_REASON_BYTES];
+    char *folder = spisor_nameless_file_folder();
+    spisor_quiet_reason(end, reason);
+    const char *parts[] = {run->executable, " was not started: the temporary folder takes no file for what it says, ",
+                           folder, ": ", reason};
+    cJSON *refusal = folder == NULL ? NULL : cli_refusal(parts, 5, FOLDER_FIX SPISOR_NAMELESS_FILE_VARIABLE);
+    spisor_memory_release(folder);
+    return refusal;
+}
+
+/** Whether the program had started and did not end by itself, so what it was to do may be done in part. */
+static int was_cut_short(const spisor_quiet_end *end) {
+    return end->outcome != SPISOR_QUIET_ENDED && end->outcome != SPISOR_QUIET_NOT_STARTED &&
+           end->outcome != SPISOR_QUIET_NO_FILE && end->outcome != SPISOR_QUIET_OUT_OF_MEMORY;
+}
+
 /** Why the run gave no answer; NULL when memory ran out. */
 static cJSON *refusal_of(const cli_quiet_run *run, const spisor_quiet_end *end) {
     char reason[SPISOR_QUIET_REASON_BYTES];
@@ -98,9 +138,15 @@ static cJSON *refusal_of(const cli_quiet_run *run, const spisor_quiet_end *end) 
     switch (end->outcome) {
         case SPISOR_QUIET_NOT_STARTED:
             return unstarted_refusal(run, end);
+        case SPISOR_QUIET_NO_FILE:
+            return folder_refusal(run, end);
+        case SPISOR_QUIET_WROTE_TOO_MUCH:
+            spisor_quiet_reason(end, reason);
+            return cli_refusal(parts, 3, TOO_MUCH_FIX);
         case SPISOR_QUIET_TIMED_OUT:
             return timeout_refusal(run, end);
         case SPISOR_QUIET_STOPPED:
+        case SPISOR_QUIET_LEFT:
         case SPISOR_QUIET_LOST:
             spisor_quiet_reason(end, reason);
             return cli_refusal(parts, 3, "ask again");
@@ -118,6 +164,7 @@ static int run_and_answer(const cli_quiet_run *run, spisor_quiet_run *quiet, cli
     int answered = end.outcome == SPISOR_QUIET_ENDED && fill_answer(answer, &end, &output, &errors);
     if (!answered && end.outcome != SPISOR_QUIET_ENDED) {
         *refusal = refusal_of(run, &end);
+        answer->is_cut_short = was_cut_short(&end);
     }
     spisor_memory_release(output.bytes);
     spisor_memory_release(errors.bytes);
@@ -131,6 +178,8 @@ static int run_program(const cli_quiet_run *run, const char *executable, const c
                               .environment = run->environment,
                               .directory = run->directory,
                               .most_milliseconds = run->timeout_milliseconds,
+                              .is_left = run->stop == NULL || !run->may_be_left ? NULL : is_left,
+                              .left_by = run->stop,
                               .stop = run->stop == NULL ? NULL : &run->stop->stop,
                               .is_grouped = 1,
                               .leaves_rest = 1};

@@ -913,7 +913,9 @@ static void prepare_processes(void) {
              "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"run\":{\"a\":\"0.9.0\"}}\n", GONE_PID,
              STAMPED_AT);
     write_in(base.state, "bundles/runs/" BACKGROUND_HOST "/gone.json", text);
-    snprintf(text, sizeof text, "{\"pid\":%d,\"environment\":{\"PORT\":\"1\"}}\n", (int)fixture_process_id());
+    snprintf(text, sizeof text,
+             "{\"pid\":%d,\"frontDoor\":{\"address\":\"http://127.0.0.1:1\",\"authorization\":\"Acme 1\"}}\n",
+             (int)fixture_process_id());
     write_in(base.state, "processes/" BACKGROUND_HOST ".ready.json", text);
     snapshot_left_out = "/state/processes";
 }
@@ -1015,15 +1017,12 @@ static spisor_status run_prune(void) {
 }
 
 static spisor_status run_ready(void) {
-    static const runtime_variable environment[1] = {{"PORT", "2"}};
     const runtime_processes_definition *processes = processes_service();
     runtime_processes_ready_argument argument = SPISOR_INIT(runtime_processes_ready_argument);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     argument.state = base.state;
     argument.host_id = BACKGROUND_HOST;
     argument.pid = (int64_t)fixture_process_id();
-    argument.environment = environment;
-    argument.environment_count = 1;
     last_status = processes->ready(processes->context, &argument, &refusal);
     keep_refusal(&refusal);
     return last_status;
@@ -1032,19 +1031,12 @@ static spisor_status run_ready(void) {
 static spisor_status run_await_ready(void) {
     const runtime_processes_definition *processes = processes_service();
     runtime_processes_await_argument argument = SPISOR_INIT(runtime_processes_await_argument);
-    runtime_processes_await_answer answer;
-    start_empty(&answer, sizeof answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     argument.state = base.state;
     argument.host_id = BACKGROUND_HOST;
     argument.pid = (int64_t)fixture_process_id();
     argument.timeout_milliseconds = 200;
-    last_status = processes->await_ready(processes->context, &argument, &answer, &refusal);
-    if (last_status == SPISOR_OK && answer.environment_count != 1) {
-        last_status = WRONG_RUN;
-    }
-    last_status = empty_unless_answered(last_status, &answer, sizeof answer);
-    processes->release_await_answer(processes->context, &answer);
+    last_status = processes->await_ready(processes->context, &argument, &refusal);
     keep_refusal(&refusal);
     return last_status;
 }
@@ -1596,7 +1588,7 @@ static spisor_status run_layer_start(void) {
 #define LOADER_STANDARD_JSON                                                                                   \
     "{\"application\": {\"id\": \"sample\", \"label\": \"Sample\", \"binary\": \"sample\", \"home\": "        \
     "{\"envOverride\": \"SAMPLE_HOME\", \"candidates\": [\"~/.sample\"]}, \"packages\": {\"npm\": \"sample\"}}, " \
-    "\"pathCommands\": {\"requested\": [\"sample\"], \"minimum\": 0}, \"background\": [\"spisor-host\"], "     \
+    "\"pathCommands\": {\"requested\": [\"sample\"], \"minimum\": 0}, \"background\": [], "                    \
     "\"plugins\": [\"proxy\"]}"
 
 static const runtime_loader_definition *loader_service(void) {

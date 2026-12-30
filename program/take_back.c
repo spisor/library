@@ -14,7 +14,7 @@
 #include "spisor/allocation.h"
 #include "text_builder.h"
 
-#define SERVICE_REVISION 1
+#define REGISTRY_REVISION 1
 
 int program_is_registered(const spisor_program *program, const char *version) {
     cJSON *registration = NULL;
@@ -64,7 +64,7 @@ static int reverse_changes(spisor_program *program, spisor_text *said, cJSON **r
 
 static int forget(spisor_program *program, cJSON **refusal) {
     const runtime_registry_definition *registry =
-        spisor_program_service(program, "registry", SERVICE_REVISION, refusal);
+        spisor_program_service(program, "registry", REGISTRY_REVISION, refusal);
     if (registry == NULL) {
         return 0;
     }

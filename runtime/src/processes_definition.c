@@ -27,7 +27,6 @@
 #define PRUNE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_prune_answer, storage)
 #define READY_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_ready_argument, fix)
 #define AWAIT_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_await_argument, timeout_milliseconds)
-#define AWAIT_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_await_answer, storage)
 #define RECORD_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_record_argument, record)
 #define RECORD_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_record_answer, storage)
 #define LIVE_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_live_argument, now)
@@ -268,31 +267,21 @@ static spisor_status check_ready(const runtime_processes_ready_argument *argumen
         status = runtime_refuse_member(refusal, "pid", HEADER);
     }
     if (status == SPISOR_OK && (argument->refused != NULL || argument->fix != NULL) &&
-        (!runtime_is_text(argument->refused) || !runtime_is_text(argument->fix) || argument->environment != NULL)) {
-        status = runtime_refuse_member(
-            refusal, argument->environment != NULL ? "environment beside refused" : "refused and fix", HEADER);
-    }
-    if (status == SPISOR_OK && !runtime_is_environment(argument->environment, argument->environment_count)) {
-        status = runtime_refuse_environment(refusal);
+        (!runtime_is_text(argument->refused) || !runtime_is_text(argument->fix))) {
+        status = runtime_refuse_member(refusal, "refused and fix", HEADER);
     }
     return status;
 }
 
 static spisor_status serve_ready(const runtime_processes_ready_argument *argument, spisor_refusal *refusal) {
     cJSON *operation_refusal = NULL;
-    cJSON *environment = NULL;
-    runtime_processes_publication publication = {
-        argument->state, argument->host_id, (double)argument->pid, NULL, argument->refused, argument->fix, 0, NULL,
-        NULL, 0, 0};
-    int published;
-    if (argument->refused == NULL &&
-        runtime_environment_json(argument->environment, argument->environment_count, &environment) != SPISOR_OK) {
-        return SPISOR_OUT_OF_MEMORY;
-    }
-    publication.environment = environment;
-    published = runtime_processes_ready(&publication, &operation_refusal);
-    cJSON_Delete(environment);
-    return published ? SPISOR_OK : runtime_refuse_json(refusal, operation_refusal);
+    runtime_processes_publication publication = {.state = argument->state,
+                                                 .host_id = argument->host_id,
+                                                 .pid = (double)argument->pid,
+                                                 .refused = argument->refused,
+                                                 .fix = argument->fix};
+    return runtime_processes_ready(&publication, &operation_refusal) ? SPISOR_OK
+                                                                     : runtime_refuse_json(refusal, operation_refusal);
 }
 
 static spisor_status ready(void *context, const runtime_processes_ready_argument *argument,
@@ -306,36 +295,14 @@ static spisor_status ready(void *context, const runtime_processes_ready_argument
     return status != SPISOR_OK ? status : serve_ready(argument, refusal);
 }
 
-static spisor_status fill_await(const cJSON *answered, void *filled) {
-    runtime_processes_await_answer *answer = filled;
-    const cJSON *environment = cJSON_GetObjectItemCaseSensitive(answered, "environment");
-    const cJSON *member;
-    runtime_variable *variables;
-    spisor_status status = runtime_start_storage(&answer->storage);
-    if (status != SPISOR_OK || !runtime_storage_take_array(&answer->storage, (size_t)cJSON_GetArraySize(environment),
-                                                           sizeof *variables, (void **)&variables)) {
-        return SPISOR_OUT_OF_MEMORY;
-    }
-    answer->environment = variables;
-    cJSON_ArrayForEach(member, environment) {
-        runtime_variable *each = &variables[answer->environment_count++];
-        if (!runtime_storage_copy(&answer->storage, member->string, &each->name) ||
-            !runtime_storage_copy(&answer->storage, cJSON_GetStringValue(member), &each->value)) {
-            return SPISOR_OUT_OF_MEMORY;
-        }
-    }
-    return SPISOR_OK;
-}
-
 static spisor_status await_ready(void *context, const runtime_processes_await_argument *argument,
-                                 runtime_processes_await_answer *answer, spisor_refusal *refusal) {
+                                 spisor_refusal *refusal) {
     process_target target;
     spisor_status status;
     cJSON *operation_refusal = NULL;
     cJSON *answered;
     (void)context;
-    if (argument == NULL || !spisor_has_shape(argument->size, AWAIT_SHAPE) ||
-        !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, AWAIT_ANSWER_SHAPE, answer->environment_count)) {
+    if (argument == NULL || !spisor_has_shape(argument->size, AWAIT_SHAPE)) {
         return spisor_refuse_shape(refusal, "processes' await_ready");
     }
     target = (process_target){argument->state, argument->host_id};
@@ -348,7 +315,11 @@ static spisor_status await_ready(void *context, const runtime_processes_await_ar
     }
     answered = runtime_processes_await_ready(argument->state, argument->host_id, (double)argument->pid,
                                              (double)argument->timeout_milliseconds, &operation_refusal);
-    return runtime_serve_answered(answered, operation_refusal, fill_await, answer, AWAIT_ANSWER_SHAPE, refusal);
+    if (answered == NULL) {
+        return runtime_refuse_json(refusal, operation_refusal);
+    }
+    cJSON_Delete(answered);
+    return SPISOR_OK;
 }
 
 static spisor_status fill_record(const cJSON *answered, void *filled) {
@@ -666,11 +637,6 @@ static void release_prune_answer(void *context, runtime_processes_prune_answer *
     runtime_release_stored_answer(answer, PRUNE_ANSWER_SHAPE);
 }
 
-static void release_await_answer(void *context, runtime_processes_await_answer *answer) {
-    (void)context;
-    runtime_release_stored_answer(answer, AWAIT_ANSWER_SHAPE);
-}
-
 static void release_record_answer(void *context, runtime_processes_record_answer *answer) {
     (void)context;
     runtime_release_stored_answer(answer, RECORD_ANSWER_SHAPE);
@@ -695,7 +661,6 @@ static const runtime_processes_definition definition = {
     release_hold_answer,
     release_release_answer,
     release_prune_answer,
-    release_await_answer,
     release_record_answer,
     release_live_answer,
     spisor_release_refusal,

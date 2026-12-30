@@ -2,11 +2,12 @@
 
 #include "cli/output.h"
 #include "cli/words.h"
+#include "command_caller.h"
 #include "refusal_json.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_output.h"
-#include "launch_note.h"
+#include "told_note.h"
 #include "loader_start.h"
 #include "spisor/allocation.h"
 
@@ -26,7 +27,7 @@ static int answer(const char *loader_id, const char *event, cJSON **refusal) {
     host_context context;
     loader_start loader;
     memset(&loader, 0, sizeof loader);
-    int answered = host_open_context(&context, refusal) && host_start_loader(&context, loader_id, &loader, refusal);
+    int answered = host_open_context(&context, refusal) && host_start_loader(&context, &host_command_caller, loader_id, &loader, refusal);
     host_finish_loader(&loader);
     host_close_context(&context);
     return answered;

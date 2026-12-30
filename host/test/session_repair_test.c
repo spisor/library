@@ -7,9 +7,11 @@
  */
 
 #include "session/session_world.h"
+#include "alive_stamp.h"
 #include "cache_folders.h"
 #include "cache_marker.h"
 #include "directory_listing.h"
+#include "layer_look.h"
 #include "process_alive.h"
 #include "sha256_file.h"
 #include "record_head.h"
@@ -2576,7 +2578,7 @@ static void give_program_back(const host_world *world, int index, taken_program 
 static void expect_unstartable_named(const window *opened, const char *plugin) {
     CHECK(awaits_told(opened, plugin, REPAIR_MILLISECONDS));
     CHECK(awaits_told(opened, "did not start: ", REPAIR_MILLISECONDS));
-    CHECK(awaits_told(opened, "spisor-host-test" EXECUTABLE_ENDING " update", REPAIR_MILLISECONDS));
+    CHECK(awaits_told(opened, "spisor-host" EXECUTABLE_ENDING " update", REPAIR_MILLISECONDS));
 }
 
 /** A first launch, one of a new session, and one once the program is back. */
@@ -2851,33 +2853,54 @@ static void every_shape_opens(int turn) {
     }
 }
 
+/**
+ * Says how the times of a red case stood: one whose provider is back only after the long request was answered joins at
+ * once, and no window is told of it.
+ */
+static void show_times(const host_world *world, double killed, double failed, double asked, double answered) {
+    runtime_layer_look look;
+    runtime_look_at_layer(world->base.state, PROVIDER_IDENTITY, &look);
+    fprintf(stderr,
+            "after the provider was ended: its request failed after %.0f ms, the provider was back after %.0f ms, and the "
+            "long request, asked %.0f ms before, was answered after %.0f ms\n",
+            failed - killed, runtime_number_or_nan(look.record, "publishedAt") - killed, killed - asked, answered - killed);
+    runtime_end_look(&look);
+}
+
 /** Its consumer has another provider: calls to it fail at once, the others' go on, and it is back once they are done. */
 static void a_layer_nobody_has_to_have_comes_back_in_a_pause(void) {
     host_world world;
     window windows[2];
     char text[64];
     long process = 0;
+    int failures = check_failures;
     install_session_world_requiring(&world, "optional", EVERY_PLUGIN);
     open_reachable(&world, &windows[0], "one");
     CHECK(is_doubled("21 other\n", &process));
     long front = layer_pid(&world, LOADER_ID);
     long exporter = layer_pid(&world, PROVIDER_IDENTITY);
+    double asked = runtime_now_milliseconds();
     socket_handle own = asks("8000 own\n");
     socket_handle other = asks("9000 other\n");
     runtime_pause_milliseconds(500);
     double since = runtime_now_milliseconds();
     kill_pid(exporter);
     CHECK(hears(other, text, sizeof text));
-    CHECK(strncmp(text, "failed ", 7) == 0 && runtime_now_milliseconds() - since < FAILURE_MILLISECONDS);
+    double failed = runtime_now_milliseconds();
+    CHECK(strncmp(text, "failed ", 7) == 0 && failed - since < FAILURE_MILLISECONDS);
     CHECK(is_doubled("21\n", &process) && process == front);
     CHECK(!is_doubled("21 other\n", &process));
     CHECK(awaits_told(&windows[0], "joins at the next pause", REPAIR_MILLISECONDS));
     expect_told(&windows[0], "goes on for now without " PROVIDER, 1, "the window names what ended");
     CHECK(layer_pid(&world, LOADER_ID) == front);
     CHECK(hears(own, text, sizeof text) && strncmp(text, "16000 ", 6) == 0);
+    double answered = runtime_now_milliseconds();
     CHECK(awaits_told(&windows[0], "has " PROVIDER " now", REPAIR_MILLISECONDS));
     CHECK(is_doubled("21 other\n", &process));
     CHECK(starts_of(&world, PROVIDER) == 2);
+    if (check_failures != failures) {
+        show_times(&world, since, failed, asked, answered);
+    }
     open_reachable(&world, &windows[1], "two");
     expect_told(&windows[1], PROVIDER, 0, "a window opened later misses nothing");
     close_window(&world, &windows[1]);
@@ -2958,7 +2981,7 @@ static void write_again(const char *path, const char *text) {
 
 /**
  * Half written settings, as somebody saves them with a mistake, start no layer. That is no end of it: the window says
- * once which file it is, and the layer serves soon after the file is whole.
+ * once which file it is, and the layer serves soon after the file is whole, which the window says too.
  */
 static void a_layer_waits_until_the_settings_can_be_read(const char *label, const char *identity, int is_of_loader) {
     host_world world;
@@ -2986,6 +3009,7 @@ static void a_layer_waits_until_the_settings_can_be_read(const char *label, cons
         spisor_memory_release(ready);
         spisor_memory_release(told);
     }
+    CHECK(awaits_told(&only, "the settings are read again", REPAIR_MILLISECONDS));
     spisor_memory_release(whole);
     spisor_memory_release(path);
     close_window(&world, &only);

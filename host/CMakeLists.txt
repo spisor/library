@@ -4,49 +4,30 @@ if(NOT WIN32)
 endif()
 
 set(host_sources src/absent_applications.c src/application_choices.c src/application_run.c src/catalog_inputs.c src/catalog_writer.c src/fetch_waits.c
-    src/command_action.c src/command_background.c src/command_catalog_build.c src/command_hook.c src/command_install.c src/command_launch.c src/command_marketplace.c src/command_open.c
+    src/command_action.c src/command_caller.c src/command_catalog_build.c src/command_hook.c src/command_install.c src/command_launch.c src/command_marketplace.c src/command_open.c
     src/command_remove.c src/command_session.c src/command_status.c src/command_ui.c src/command_update.c src/host_context.c
-    src/host_definition.c src/host_holds.c src/offered_hosts.c
-    src/host_notes.c src/host_output.c src/host_service.c src/host_start.c src/install_by_name.c src/install_warning_report.c src/interface_run.c src/known_sizes.c src/launch_environment.c src/launch_note.c src/launch_session.c src/marketplace_copies.c src/loader_layers.c src/loader_start.c src/open_requests.c src/opening_stop.c src/own_login.c src/own_run.c ${PROJECT_SOURCE_DIR}/program/action.c ${PROJECT_SOURCE_DIR}/program/layer_json.c
-    ${PROJECT_SOURCE_DIR}/program/secret_answers.c src/session_awaited.c src/session_compaction.c src/session_ending.c src/session_forming.c src/session_hanging.c src/session_joining.c src/session_look.c src/session_ready.c src/session_repair.c src/session_tiers.c src/session_variables.c src/session_vendor.c src/taken_commands.c)
-if(WIN32)
-    set(host_platform_sources src/open_requests_windows.c)
-else()
-    set(host_platform_sources src/open_requests_posix.c)
-endif()
+    src/host_definition.c src/offered_hosts.c
+    src/host_notes.c src/host_output.c src/host_service.c src/host_start.c src/install_by_name.c src/install_warning_report.c src/interface_run.c src/known_sizes.c src/launch_environment.c src/marketplace_copies.c src/loader_start.c src/own_login.c src/own_run.c ${PROJECT_SOURCE_DIR}/program/action.c ${PROJECT_SOURCE_DIR}/program/layer_json.c
+    ${PROJECT_SOURCE_DIR}/program/secret_answers.c src/session_awaited.c src/session_compaction.c src/session_ready.c src/session_tiers.c src/session_variables.c src/session_vendor.c src/taken_commands.c src/told_note.c)
 
-add_library(host_objects OBJECT ${host_sources} ${host_platform_sources})
+add_library(host_objects OBJECT ${host_sources})
 target_include_directories(host_objects PUBLIC src ${PROJECT_SOURCE_DIR}/runtime/src PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(host_objects PUBLIC runtime_objects spisor_cli)
 spisor_strict_warnings(host_objects)
-
-
-add_library(host_ready_timeout OBJECT src/ready_timeout.c)
-target_include_directories(host_ready_timeout PRIVATE src)
-spisor_strict_warnings(host_ready_timeout)
-
-add_library(host_ready_timeout_test_hook OBJECT src/ready_timeout.c)
-target_include_directories(host_ready_timeout_test_hook PRIVATE src)
-target_compile_definitions(host_ready_timeout_test_hook PRIVATE HOST_READY_TIMEOUT_TEST_HOOK)
-spisor_strict_warnings(host_ready_timeout_test_hook)
-set_target_properties(host_ready_timeout_test_hook PROPERTIES SPISOR_TEST_ONLY TRUE)
 
 set(host_runtime_shared_objects $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>
     $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_identity>
     $<TARGET_OBJECTS:runtime_install_by_id> $<TARGET_OBJECTS:runtime_marketplace_build> $<TARGET_OBJECTS:runtime_marketplace_reading>
     $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh>
     $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_updates> $<TARGET_OBJECTS:runtime_processes>
+    $<TARGET_OBJECTS:runtime_layers>
     $<TARGET_OBJECTS:runtime_hosts> $<TARGET_OBJECTS:runtime_hosts_definition>
     $<TARGET_OBJECTS:runtime_processes_definition>)
 set(host_runtime_objects ${host_runtime_shared_objects} $<TARGET_OBJECTS:runtime_path_entry>
-    $<TARGET_OBJECTS:runtime_install> $<TARGET_OBJECTS:host_ready_timeout>)
+    $<TARGET_OBJECTS:runtime_install> $<TARGET_OBJECTS:runtime_ready_timeout>)
 
 # Called from a consumer's folder too, by spisor_add_host_proof, so it names the library's folders and libraries
 # without the caller's scope.
-if(WIN32)
-    set_property(GLOBAL APPEND PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES Iphlpapi)
-endif()
-
 function(host_executable target output_name)
     cmake_parse_arguments(PARSE_ARGV 2 HOST "TEST_HOOKS" "" "")
     add_executable(${target} ${HOST_UNPARSED_ARGUMENTS})

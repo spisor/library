@@ -16,6 +16,7 @@
 #include "registry.h"
 #include "registry_call.h"
 #include "pause.h"
+#include "text_builder.h"
 
 #if defined(_WIN32)
 #include "command_line_windows.h"
@@ -35,11 +36,10 @@
 
 #define LOADER_ID "fixture-loader"
 #define APPLICATION_ID "fixture-app"
-#define BACKGROUND_ID "background-fixture"
 #define SESSION_PLUGIN "viewer"
 #define INTERVAL_MILLISECONDS 300
 #define INTERVAL_TEXT "300"
-/** What a background host may take beyond its holder checks to see it is unheld and exit. */
+/** What a layer may take beyond its holder checks to see it is unheld and exit. */
 #define STOP_ALLOWANCE 4000
 #define START_TIMEOUT 30000
 
@@ -302,6 +302,8 @@ static inline void copy_file(const char *source, const char *path) {
 typedef struct host_world {
     install_base base;
     char *bin;
+    /** The PATH of what the world starts, NULL for its bin alone. */
+    char *path;
     char *signals;
     char *streams;
     char *starts;
@@ -310,6 +312,8 @@ typedef struct host_world {
     int runs;
     const char *layer_delay;
     const char *fixture_ready;
+    /** The `proxy` of the listed loader's application as JSON, NULL for none. */
+    const char *proxy;
     const char *launch_note;
     const char *ready_timeout;
     /** What the waits between two tries of a layer, and between its turns with the hurried runtime, are divided by. */
@@ -330,6 +334,7 @@ typedef struct host_world {
 static inline void start_world_at(host_world *world, const char *suite, const char *label) {
     start_install_base(&world->base, suite, label);
     world->bin = runtime_joined(world->base.root, "bin");
+    world->path = NULL;
     world->signals = runtime_joined(world->base.root, "signals");
     world->streams = runtime_joined(world->base.root, "streams");
     world->starts = runtime_joined(world->base.root, "starts.txt");
@@ -338,6 +343,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->runs = 0;
     world->layer_delay = NULL;
     world->fixture_ready = NULL;
+    world->proxy = NULL;
     world->launch_note = NULL;
     world->ready_timeout = NULL;
     world->hurry = NULL;
@@ -355,6 +361,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
 }
 
 static inline void finish_world(host_world *world) {
+    spisor_memory_release(world->path);
     spisor_memory_release(world->bin);
     spisor_memory_release(world->signals);
     spisor_memory_release(world->streams);
@@ -449,8 +456,12 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     return environment;
 }
 
+static inline const char *path_of_world(const host_world *world) {
+    return world->path != NULL ? world->path : world->bin;
+}
+
 static inline cJSON *world_environment(const host_world *world) {
-    return world_environment_with_path(world, world->bin);
+    return world_environment_with_path(world, path_of_world(world));
 }
 
 /** No install of this test reaches the places or the PATH of whoever runs it. */
@@ -477,7 +488,7 @@ static inline void world_start_in(host_world *world, program *run, const char *e
     prepare_program(run, world->streams, label);
     run->state = world->base.state;
     cJSON *list = strings_of(arguments);
-    cJSON *environment = world_environment_with_path(world, path == NULL ? world->bin : path);
+    cJSON *environment = world_environment_with_path(world, path == NULL ? path_of_world(world) : path);
     program_start(run, executable, list, environment, directory, detached);
     cJSON_Delete(environment);
     cJSON_Delete(list);
@@ -497,7 +508,7 @@ static inline int world_run_reading(host_world *world, program *run, const char 
     run->state = world->base.state;
     snprintf(run->in_path, sizeof run->in_path, "%s", input);
     cJSON *list = strings_of(arguments);
-    cJSON *environment = world_environment_with_path(world, world->bin);
+    cJSON *environment = world_environment_with_path(world, path_of_world(world));
     program_start(run, SPISOR_HOST_PATH, list, environment, world->base.root, 1);
     cJSON_Delete(environment);
     cJSON_Delete(list);
@@ -553,17 +564,6 @@ static inline void list_native_spisor_host(install_base *base, const char *versi
     list_spisor_host_carrying(base, version, SPISOR_BOOT_PATH);
 }
 
-/** A native background host whose layer is the fixture, its host.json naming it as the entry. */
-static inline void list_native_background(install_base *base, const char *id, int with_entry) {
-    cJSON *item = catalog_item(base, id, "host", "native", "1.0.0");
-    cJSON *entry = add_version(item, "1.0.0");
-    cJSON *files = cJSON_AddObjectToObject(entry, "files");
-    const char *manifest = with_entry ? "{\"entry\": \"background-host" EXECUTABLE_ENDING "\"}" : "{}";
-    cJSON_AddItemToObject(files, "host.json", served_reference(base, id, "1.0.0", "host.json", manifest));
-    cJSON_AddItemToObject(files, "background-host" EXECUTABLE_ENDING,
-                          served_copy(base, id, "1.0.0", "background-host" EXECUTABLE_ENDING, LAYER_FIXTURE_PATH));
-}
-
 #if defined(_WIN32)
 #define RUNTIME_FIXTURE_BINARY "runtime.dll"
 #elif defined(__APPLE__)
@@ -590,7 +590,7 @@ static inline void list_hinted_library(install_base *base) {
 
 /**
  * The launch ecosystem: spisor-host, the runtime, the fixture loader for application, served by the fake
- * application's binary, naming commands and the background host.
+ * application's binary, naming commands.
  */
 static inline void list_launch_catalog_requiring(host_world *world, const char *application, const char *commands_json,
                                                   int javascript_plugin, const char *plugins_json) {
@@ -598,12 +598,12 @@ static inline void list_launch_catalog_requiring(host_world *world, const char *
     list_native_spisor_host(base, "1.0.0");
     list_runtime_library(base);
     int declares_entry = strcmp(application, APPLICATION_ID) != 0;
-    list_loader_requiring(base, LOADER_ID, "1.0.0",
-                          (declares_entry ? application_with_hook_entry : application_json)(application, APPLICATION_ID,
-                                                                                            "{\"fake\": \"fixture-pkg\"}"),
-                          commands_json, 0,
-                          "[\"" BACKGROUND_ID "\"]", plugins_json);
-    list_native_background(base, BACKGROUND_ID, 1);
+    cJSON *listed = (declares_entry ? application_with_hook_entry : application_json)(application, APPLICATION_ID,
+                                                                                      "{\"fake\": \"fixture-pkg\"}");
+    if (world->proxy != NULL) {
+        cJSON_AddItemToObject(listed, "proxy", parsed(world->proxy));
+    }
+    list_loader_requiring(base, LOADER_ID, "1.0.0", listed, commands_json, 0, "[]", plugins_json);
     if (javascript_plugin) {
         list_plugin(base, SESSION_PLUGIN, "1.0.0", "typescript");
         list_hinted_library(base);
@@ -799,16 +799,22 @@ static inline void use_second_loader(host_world *world) {
 #define PATH_SEPARATOR ":"
 #endif
 
-static inline void install_launch_world(host_world *world, const char *suite, const char *label, int javascript) {
+/** The launch ecosystem installed with SESSION_PLUGIN, whose layer a launch holds. */
+static inline void install_launch_world_of(host_world *world, const char *suite, const char *label, const char *proxy) {
     start_world_at(world, suite, label);
+    world->proxy = proxy;
     install_fake_application(world);
-    list_launch_catalog(world, "[]", javascript);
+    list_launch_catalog(world, "[]", 1);
     char *node = install_fake_node(world);
-    char path[4096];
-    snprintf(path, sizeof path, "%s" PATH_SEPARATOR "%s", world->bin, node);
+    const char *folders[3] = {world->bin, PATH_SEPARATOR, node};
+    world->path = spisor_joined_text(folders, 3);
     const char *plugin[] = {"--plugin", SESSION_PLUGIN, NULL};
-    CHECK(world_install(world, javascript ? plugin : NULL, javascript ? path : world->bin) == 0);
+    CHECK(world_install(world, plugin, NULL) == 0);
     spisor_memory_release(node);
+}
+
+static inline void install_launch_world(host_world *world, const char *suite, const char *label) {
+    install_launch_world_of(world, suite, label, NULL);
 }
 
 /** The launch ecosystem whose loader requires SESSION_PLUGIN, installed with no plugin asked for beside it. */

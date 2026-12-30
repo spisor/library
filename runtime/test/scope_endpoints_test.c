@@ -116,6 +116,13 @@ static runtime_http_request request_of(const char *url) {
     return request;
 }
 
+/** Releases what an open answered: its headers, then its body. */
+static void release_answer(const runtime_http *http, runtime_http_response *response) {
+    runtime_http_body *body = response->body;
+    http->release_response(http->context, response);
+    http->release_body(http->context, body);
+}
+
 /** Opens `request` and releases it at once: its status, and its refusal's detail and fix in `told`. */
 static spisor_status try_request(const opened_plugin *plugin, const runtime_http_request *request, char *told) {
     runtime_http_response response = SPISOR_INIT(runtime_http_response);
@@ -123,7 +130,7 @@ static spisor_status try_request(const opened_plugin *plugin, const runtime_http
     spisor_status status = plugin->http->open(plugin->http->context, request, &response, &refusal);
     snprintf(told, TEXT_SIZE, "%s / %s", refusal.detail == NULL ? "" : refusal.detail,
              refusal.fix == NULL ? "" : refusal.fix);
-    plugin->http->release_response(plugin->http->context, &response);
+    release_answer(plugin->http, &response);
     plugin->http->release_refusal(plugin->http->context, &refusal);
     return status;
 }
@@ -608,9 +615,9 @@ static void a_response_already_open_outlives_its_endpoint(void) {
     runtime_http_request request = request_of(url);
     CHECK(plugin.http->open(plugin.http->context, &request, &response, NULL) == SPISOR_OK);
     list_endpoints("outliving", "[]");
-    CHECK(plugin.http->read(plugin.http->context, &response, &chunk, NULL) == SPISOR_OK && chunk.length > 0);
+    CHECK(plugin.http->read(plugin.http->context, response.body, &chunk, NULL) == SPISOR_OK && chunk.length > 0);
     plugin.http->release_chunk(plugin.http->context, &chunk);
-    plugin.http->release_response(plugin.http->context, &response);
+    release_answer(plugin.http, &response);
     expect_refused(&plugin, url, "names that origin");
     close_plugin(&plugin);
     expect_asked(server, "the endpoint removed later", 1);

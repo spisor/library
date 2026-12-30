@@ -362,13 +362,20 @@ static runtime_http_request request_of(const char *url) {
     return request;
 }
 
+/** Releases what an open answered: its headers, then its body. */
+static void release_answer(const runtime_http *http, runtime_http_response *response) {
+    runtime_http_body *body = response->body;
+    http->release_response(http->context, response);
+    http->release_body(http->context, body);
+}
+
 /** Opens `request` and releases what it answered, answering its status and copying its refusal's detail. */
 static spisor_status open_and_release(const runtime_http *http, const runtime_http_request *request, char *detail) {
     runtime_http_response response = SPISOR_INIT(runtime_http_response);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     spisor_status status = http->open(http->context, request, &response, &refusal);
     copy_into(detail, refusal.detail);
-    http->release_response(http->context, &response);
+    release_answer(http, &response);
     http->release_refusal(http->context, &refusal);
     return status;
 }
@@ -714,6 +721,8 @@ static void a_request_leaves_through_the_proxy_the_route_chose(void) {
         request.route_key = ROUTE_KEY;
         CHECK(open_and_release(world.http, &request, detail) == SPISOR_REFUSED);
         CHECK(!holds(detail, "route of") && !holds(detail, "access"));
+        CHECK(holds(detail, "the proxy named by the plugin that routes requests refused to carry the request there"));
+        CHECK(!holds(detail, "127.0.0.1"));
         CHECK(asked(&route) == 1 && strcmp(route.plugin, "proxyasker") == 0);
         check_text(route.origin, TUNNEL_ORIGIN, "the destination's origin the route was asked with");
         check_text(route.route_key, ROUTE_KEY, "the route key the route was asked with");
@@ -750,10 +759,10 @@ static void a_route_choosing_no_proxy_sends_directly_and_hears_each_outcome_once
         CHECK(route.heard == 1 && route.outcomes[0].kind == RUNTIME_ROUTE_SUCCEEDED && !route.outcomes[0].had_proxy);
         CHECK(route.outcomes[0].latency < (uint64_t)WAIT_MILLISECONDS);
         check_text(route.outcomes[0].origin, world.server_origin, "the origin the route heard of");
-        CHECK(world.http->limited(world.http->context, &response, NULL) == SPISOR_OK);
+        CHECK(world.http->limited(world.http->context, response.body, NULL) == SPISOR_OK);
         CHECK(route.heard == 2 && route.outcomes[1].kind == RUNTIME_ROUTE_LIMITED &&
               strcmp(route.outcomes[1].plugin, "directasker") == 0);
-        world.http->release_response(world.http->context, &response);
+        release_answer(world.http, &response);
         CHECK(route.heard == 2);
         CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         end_route(&route);
@@ -804,9 +813,9 @@ static void expect_a_tunnel_through_an_undeclared_proxy_refused(route_world *wor
 }
 
 /**
- * A route that refuses, fails, answers a choice that cannot be sent, or chooses a proxy its plugin's access does not
- * name refuses the request, naming the route plugin and the origin alone; nothing is sent, so the request never goes
- * directly, and the route hears nothing.
+ * A route that refuses, fails, cannot say what came of its choosing, answers a choice that cannot be sent, or chooses a
+ * proxy its plugin's access does not name refuses the request, naming the route plugin and the origin alone; nothing is
+ * sent, so the request never goes directly, and the route hears nothing.
  */
 static void a_route_that_refuses_or_chooses_wrongly_refuses_the_request(void) {
     route_world world;
@@ -818,13 +827,16 @@ static void a_route_that_refuses_or_chooses_wrongly_refuses_the_request(void) {
     if (open_world(&world, "refuser", "refusedasker")) {
         test_route route;
         char reason[TEXT_SIZE];
-        snprintf(reason, sizeof reason, "refused to choose a way for refusedasker's request to %s",
+        snprintf(reason, sizeof reason, "chose no way for refusedasker's request to %s",
                  world.server_origin);
         start_route(&route, SPISOR_REFUSED, NULL);
         expect_refused_naming_the_route(&world, &route, reason, NULL);
         end_route(&route);
         start_route(&route, SPISOR_OUT_OF_MEMORY, NULL);
-        expect_refused_naming_the_route(&world, &route, "refused to choose", NULL);
+        expect_refused_naming_the_route(&world, &route, "chose no way", NULL);
+        end_route(&route);
+        start_route(&route, SPISOR_OUTCOME_UNKNOWN, NULL);
+        expect_refused_naming_the_route(&world, &route, "chose no way", "refused to choose");
         end_route(&route);
         start_route(&route, SPISOR_OK, NULL);
         route.proxy_user = "lonely";
@@ -1035,11 +1047,11 @@ static void limited_on_a_response_no_route_chose_a_way_for_tells_no_one(void) {
         runtime_http_request request = request_of(world.server_url);
         spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
         CHECK(world.http->open(world.http->context, &request, &response, NULL) == SPISOR_OK);
-        CHECK(world.http->limited(world.http->context, &response, &refusal) == SPISOR_NONE);
+        CHECK(world.http->limited(world.http->context, response.body, &refusal) == SPISOR_NONE);
         CHECK(refusal.detail == NULL);
         world.http->release_refusal(world.http->context, &refusal);
-        CHECK(world.http->limited(world.http->context, &closed, NULL) == SPISOR_MALFORMED);
-        world.http->release_response(world.http->context, &response);
+        CHECK(world.http->limited(world.http->context, closed.body, NULL) == SPISOR_MALFORMED);
+        release_answer(world.http, &response);
     }
     close_world(&world, NULL, NULL);
 }

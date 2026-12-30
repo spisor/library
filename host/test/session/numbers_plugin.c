@@ -91,19 +91,34 @@ typedef struct served_connection {
     socket_handle client;
     runtime_thread thread;
     int started;
-    volatile int finished;
+    int finished;
 } served_connection;
 
 struct front_door {
     weivel_c_context *context;
     socket_handle listener;
     runtime_thread thread;
-    volatile int stopping;
+    int stopping;
     int listening;
     served_connection connections[MOST_CONNECTIONS];
 };
 
 static front_door door;
+static spisor_mutex flags = SPISOR_MUTEX_INIT;
+
+/** Raises a flag another thread asks for. */
+static void raise_flag(int *flag) {
+    spisor_mutex_lock(&flags);
+    *flag = 1;
+    spisor_mutex_unlock(&flags);
+}
+
+static int is_raised(const int *flag) {
+    spisor_mutex_lock(&flags);
+    int raised = *flag;
+    spisor_mutex_unlock(&flags);
+    return raised;
+}
 
 static spisor_status double_number(void *context, uint32_t number, uint32_t *doubled, uint32_t *process) {
     (void)context;
@@ -251,7 +266,7 @@ static void serve_one(void *argument) {
     }
     close_socket(served->client);
     count_answering(-1);
-    served->finished = 1;
+    raise_flag(&served->finished);
 }
 
 static void finish_connection(served_connection *served) {
@@ -265,7 +280,7 @@ static void finish_connection(served_connection *served) {
 static void take_connection(front_door *self, socket_handle client) {
     for (size_t index = 0; index < MOST_CONNECTIONS; index++) {
         served_connection *served = &self->connections[index];
-        if (served->started && served->finished) {
+        if (served->started && is_raised(&served->finished)) {
             finish_connection(served);
         }
         if (!served->started) {
@@ -283,7 +298,7 @@ static void take_connection(front_door *self, socket_handle client) {
 
 static void serve(void *argument) {
     front_door *self = argument;
-    while (!self->stopping) {
+    while (!is_raised(&self->stopping)) {
         if (is_waiting(self->listener)) {
             socket_handle client = accept(self->listener, NULL, NULL);
             if (client != NO_SOCKET) {
@@ -318,11 +333,24 @@ static socket_handle listen_at(unsigned short port) {
     return listener;
 }
 
+/** Asks for the secret of the session, as a front door that lets in only who has it does; refused for any other. */
+static void ask_for_entry(weivel_c_context *context) {
+    void *service = NULL;
+    runtime_session_entry entry = WEIVEL_INIT(runtime_session_entry);
+    if (weivel_c_context_get_service(context, RUNTIME_SESSION_SERVICE, &service, NULL) == WEIVEL_C_STATUS_OK) {
+        const runtime_session *session = service;
+        if (session->entry(session->context, &entry, NULL) == SPISOR_OK) {
+            session->release_entry(session->context, &entry);
+        }
+    }
+}
+
 static int opens_front_door(weivel_c_context *context) {
 #if defined(_WIN32)
     WSADATA data;
     WSAStartup(MAKEWORD(2, 2), &data);
 #endif
+    ask_for_entry(context);
     door.context = context;
     door.stopping = 0;
     door.listener = listen_at((unsigned short)number_in("port"));
@@ -516,7 +544,7 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
     (void)completion;
     (void)reason;
     if (door.listening && door.context == context) {
-        door.stopping = 1;
+        raise_flag(&door.stopping);
         runtime_thread_join(&door.thread);
         close_socket(door.listener);
         for (size_t index = 0; index < MOST_CONNECTIONS; index++) {

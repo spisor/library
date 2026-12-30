@@ -251,7 +251,7 @@ const char *spisor_program_cache(const spisor_program *program) {
 
 static int run_action(spisor_program *program, const program_action *action) {
     cJSON *refusal = NULL;
-    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts", HOSTS_REVISION, &refusal);
+    const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts.2", HOSTS_REVISION, &refusal);
     if (hosts == NULL) {
         return cli_refuse(refusal);
     }
@@ -271,6 +271,14 @@ int spisor_program_action(spisor_program *program, int count, char **arguments) 
 
 void spisor_program_say(spisor_program *program, const char *text, const char *fix) {
     program_say_entry(&program->said, text, fix);
+}
+
+void spisor_program_say_passing(spisor_program *program, const char *text, const char *fix) {
+    program_say_passing_entry(&program->said, text, fix);
+}
+
+const char *spisor_program_version(const spisor_program *program) {
+    return program->place.version;
 }
 
 void spisor_program_say_again(spisor_program *program) {

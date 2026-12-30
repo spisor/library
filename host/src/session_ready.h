@@ -14,6 +14,16 @@
 cJSON *host_overlay_environment(const cJSON *base, const cJSON *published);
 
 /**
+ * The variables of `standard`'s `application.proxy` that name the front door to its application, as the host of
+ * registration published it in front_door, {address?, authorization?, authorizationSetting?}: its `baseUrlVariable` set to the address and its
+ * placeholder's `variable` to what follows the `authorizationPrefix` in the authorization, which the application writes
+ * itself; none for a standard without a proxy or a front door without an address. NULL with *refusal set when the
+ * authorization is no such prefix with a token after it, or with it NULL when memory runs out.
+ */
+cJSON *host_front_door_variables(const cJSON *front_door, const cJSON *registration, const cJSON *standard,
+                                 cJSON **refusal);
+
+/**
  * The environment the application of `standard` starts with: base with published, then models, set over it as
  * host_overlay_environment sets each, but for the variable of the standard's `application.proxy.placeholder` when the
  * application has a login of its own in base, as host_has_own_login decides from the proxy's `ownLogin`; NULL when

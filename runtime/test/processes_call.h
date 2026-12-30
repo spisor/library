@@ -166,8 +166,6 @@ static inline spisor_status processes_ready_call(const runtime_processes_definit
     argument.state = read->state;
     argument.host_id = read->host_id;
     argument.pid = (int64_t)processes_number(request, "pid");
-    argument.environment = cJSON_HasObjectItem(request, "environment") ? read->environment : NULL;
-    argument.environment_count = read->environment_count;
     argument.refused = runtime_json_text(request, "refused");
     argument.fix = runtime_json_text(request, "fix");
     status = processes->ready(processes->context, &argument, refusal);
@@ -181,22 +179,15 @@ static inline spisor_status processes_await_call(const runtime_processes_definit
                                                  const processes_request *read, cJSON **tree,
                                                  spisor_refusal *refusal) {
     runtime_processes_await_argument argument = SPISOR_INIT(runtime_processes_await_argument);
-    runtime_processes_await_answer answer = SPISOR_INIT(runtime_processes_await_answer);
     spisor_status status;
     argument.state = read->state;
     argument.host_id = read->host_id;
     argument.pid = (int64_t)processes_number(request, "pid");
     argument.timeout_milliseconds = (int64_t)processes_number(request, "timeoutMilliseconds");
-    status = processes->await_ready(processes->context, &argument, &answer, refusal);
+    status = processes->await_ready(processes->context, &argument, refusal);
     if (status == SPISOR_OK) {
-        cJSON *environment;
         *tree = cJSON_CreateObject();
-        environment = cJSON_AddObjectToObject(*tree, "environment");
-        for (size_t index = 0; index < answer.environment_count; index++) {
-            processes_add_text(environment, answer.environment[index].name, answer.environment[index].value);
-        }
     }
-    processes->release_await_answer(processes->context, &answer);
     return status;
 }
 

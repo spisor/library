@@ -10,6 +10,7 @@
 #include "fake_forge.h"
 #include "hooks.h"
 #include "http_fixture.h"
+#include "proxy_environment.h"
 #include "runtime/fetch.h"
 
 #if defined(_WIN32)
@@ -675,20 +676,8 @@ static void run_against_the_forge(void) {
     a_version_one_home_offers_is_printed_as_a_note();
 }
 
-#if !defined(_WIN32)
-static void clear_proxy_environment(void) {
-    const char *names[] = {"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy",
-                           "ALL_PROXY",  "no_proxy",   "NO_PROXY"};
-    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
-        unsetenv(names[index]);
-    }
-}
-#endif
-
 int main(void) {
-#if !defined(_WIN32)
     clear_proxy_environment();
-#endif
     download_allow_plain_http(1);
     write_release();
     fake_forge_install();

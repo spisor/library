@@ -3,16 +3,10 @@
 
 #include "cJSON.h"
 #include "host_service.h"
-#include "runtime/places.h"
+#include "launch_place.h"
 
 /** What every command reads first: this process's environment and the places the runtime resolves from it. */
-typedef struct host_context {
-    cJSON *environment;
-    runtime_places_answer places;
-    const char *portable;
-    const char *state;
-    const char *cache;
-} host_context;
+typedef runtime_launch_place host_context;
 
 /**
  * Reads the environment and resolves the places; 1, or 0 with *refusal set (NULL when memory ran out).
@@ -23,9 +17,6 @@ typedef struct host_context {
 int host_open_context(host_context *context, cJSON **refusal);
 
 void host_close_context(host_context *context);
-
-/** A new argument {places: {portable, state, cache}} for context; NULL when memory runs out. */
-cJSON *host_places_argument(const host_context *context);
 
 /**
  * The registration of host id once runtime_registration_usable accepts it, or NULL with *refusal set naming

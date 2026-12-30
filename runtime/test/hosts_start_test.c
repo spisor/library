@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "host_facts.h"
 #include "hosts_call.h"
 #include "spisor/allocation.h"
 #include "updates_fixture.h"
@@ -103,11 +104,15 @@ static void register_test_host(const char *version) {
     write_tree(state, "hosts/" TEST_HOST ".json", registration);
 }
 
-/** The loader's standard at its registered version, requiring `plugin` first, so it holds the front door. */
+static void register_facts(const char *facts) {
+    register_facts_in(state, TEST_HOST, facts);
+}
+
+/** The registered loader's front door is `plugin`. */
 static void require_front_door(const char *plugin) {
-    char standard[256];
-    snprintf(standard, sizeof standard, "{\"plugins\":[\"%s\"]}", plugin);
-    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", standard);
+    char facts[256];
+    snprintf(facts, sizeof facts, "{\"frontDoor\":\"%s\"}", plugin);
+    register_facts(facts);
 }
 
 static void write_settings(const char *home, const char *extra_json) {
@@ -650,13 +655,11 @@ static void install_front_door(const char *id) {
     write_in(cache, rest, manifest);
 }
 
-/** Two front doors and plugin a, all enabled for every loader, the loader requiring what `required` names. */
-static void lay_out_two_front_doors(const char *label, const char *required) {
-    char standard[256];
+/** Two front doors and plugin a, all enabled for every loader, the registered one saying `facts` of itself. */
+static void lay_out_two_front_doors(const char *label, const char *facts) {
     start_world(label);
     register_test_host("1.0.0");
-    snprintf(standard, sizeof standard, "{\"plugins\":%s}", required);
-    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", standard);
+    register_facts(facts);
     install_front_door("mine");
     install_front_door("theirs");
     write_catalog();
@@ -673,7 +676,7 @@ static void expect_plugins(int session, const char *expected, const char *label)
 }
 
 static void a_front_door_the_loader_does_not_require_is_in_no_session_of_it(void) {
-    lay_out_two_front_doors("start-other-door", "[\"mine\"]");
+    lay_out_two_front_doors("start-other-door", "{\"frontDoor\":\"mine\"}");
     expect_plugins(1, "{\"a\":\"1.0.0\",\"mine\":\"1.0.0\"}", "a session start beside another loader's front door");
     expect_references(TEST_HOST,
                       "{\"run\":{\"test-host\":\"1.0.0\",\"typescript-host\":\"2.0.0\",\"runtime\":\"0.1.0\","
@@ -694,13 +697,13 @@ static void a_front_door_the_loader_does_not_require_is_in_no_session_of_it(void
 }
 
 static void a_front_door_two_loaders_require_runs_in_both(void) {
-    lay_out_two_front_doors("start-both-doors", "[\"mine\",\"theirs\"]");
+    lay_out_two_front_doors("start-both-doors", "{\"frontDoor\":\"mine\",\"requires\":[\"theirs\"]}");
     expect_plugins(1, "{\"a\":\"1.0.0\",\"mine\":\"1.0.0\",\"theirs\":\"1.0.0\"}", "a loader requiring both");
     finish_base();
 }
 
 static void a_front_door_no_loader_requires_runs_nowhere(void) {
-    lay_out_two_front_doors("start-no-door", "[]");
+    lay_out_two_front_doors("start-no-door", "{\"requires\":[]}");
     expect_plugins(1, "{\"a\":\"1.0.0\"}", "a loader requiring none");
     finish_base();
 }
@@ -731,7 +734,7 @@ static void a_start_no_language_can_hold_the_front_door_of_is_refused(void) {
     write_settings(application_home, "{\"plugins\":{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}}");
     catalog_answer started = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
     expect_refused_with(started, "so no one language holds its front door",
-                        "require the plugin that holds the front door in the loader's standard, or enable plugins of "
+                        "name the plugin that holds the front door in the loader's host.json, or enable plugins of "
                         "one language only, then install the loader again",
                         "two languages and no required plugin");
     cJSON_Delete(started.tree);
@@ -870,14 +873,14 @@ static void a_damaged_registration_never_reads_settings_of_the_current_folder(vo
 static void required_plugins_are_not_looked_for_in_settings_of_the_current_folder(void) {
     static const char *const homes[] = {"", "application"};
     lay_out_required_world("required-relative-home", "{}");
-    cJSON *standard = cJSON_Parse("{\"plugins\":[\"scripted\"]}");
+    cJSON *registration = cJSON_Parse("{\"frontDoor\":\"scripted\"}");
     for (int index = 0; index < 2; index++) {
         cJSON *refusal = NULL;
-        CHECK(!runtime_check_required_plugins(cache, portable, TEST_HOST, homes[index], standard, &refusal));
+        CHECK(!runtime_check_required_plugins(cache, portable, TEST_HOST, homes[index], registration, &refusal));
         check_text(text_at(refusal, "message"), RUNTIME_UNUSABLE_HOME_MESSAGE, "a loader whose home is no full path");
         cJSON_Delete(refusal);
     }
-    cJSON_Delete(standard);
+    cJSON_Delete(registration);
     finish_base();
 }
 
@@ -1665,13 +1668,19 @@ static void a_front_door_with_a_long_state_folder_starts(void) {
     CHECK(strlen(longer) < sizeof state);
     memcpy(state, longer, strlen(longer) < sizeof state ? strlen(longer) + 1 : 0);
     register_test_host("1.0.0");
+    require_front_door("consumer");
     catalog_answer front = start_front_door();
     expect_success(front, "a session start whose state folder is past the limit");
     const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
     CHECK(endpoint != NULL && strlen(endpoint) <= MACOS_LONGEST && strncmp(endpoint, state, strlen(state)) != 0);
+    if (endpoint == NULL) {
+        cJSON_Delete(front.tree);
+        finish_base();
+        return;
+    }
     write_file(endpoint, "a socket the session's killed exporter left");
     char left[256];
-    snprintf(left, sizeof left, "%s", endpoint == NULL ? "" : endpoint);
+    snprintf(left, sizeof left, "%s", endpoint);
     runtime_hosts_start_undo(value_at(front.tree, "plan"));
     cJSON_Delete(front.tree);
     cJSON_Delete(one_session_s_crossing());
@@ -2010,15 +2019,14 @@ static void an_in_process_start_goes_on_without_a_layer_that_is_away(void) {
     finish_base();
 }
 
-/** The loader's standard, whose front door, the layer of the plugin `required`, runs inside its application. */
-#define INSIDE_STANDARD(required) \
-    "{\"plugins\":[\"" required "\"],\"application\":{\"entry\":{\"runsInProcess\":true}}}"
+/** What a loader says of itself whose front door, the layer of the plugin `front_door`, runs inside its application. */
+#define SERVES_INSIDE(front_door) "{\"frontDoor\":\"" front_door "\",\"servesInside\":true}"
 
 /** `provided`'s capability is provided inside the application alone, or, with a second provider, beside it too. */
 static void lay_out_provider_inside(const char *label, int provided_beside) {
     start_world(label);
     register_test_host("1.0.0");
-    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", INSIDE_STANDARD("inner-provider"));
+    register_facts(SERVES_INSIDE("inner-provider"));
     install_layered_plugin("inner-provider", TYPESCRIPT,
                            "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[]}", NULL);
     install_layered_plugin("outer-consumer", FIXTURE,
@@ -2068,7 +2076,7 @@ static void a_layer_that_needs_a_plugin_inside_the_application_is_left_out_namin
 static void a_provider_that_needs_a_plugin_inside_the_application_is_waited_for_by_none(void) {
     cJSON *refusal = NULL;
     lay_out_crossing_world("start-crossing-inside-provider", PROVIDER_CONTRACT);
-    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", INSIDE_STANDARD("consumer"));
+    register_facts(SERVES_INSIDE("consumer"));
     install_layered_plugin("inner", TYPESCRIPT, "{\"provides\":[\"inner.capability\"],\"consumes\":[]}", NULL);
     install_layered_plugin("compiled-provider", FIXTURE,
                            "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[\"inner.capability\"]}", NULL);

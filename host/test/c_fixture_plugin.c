@@ -168,7 +168,7 @@ static char *read_body(const runtime_http *http, const runtime_http_response *re
     while (body != NULL && status == SPISOR_OK) {
         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
         spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-        status = http->read(http->context, response, &chunk, &refusal);
+        status = http->read(http->context, response->body, &chunk, &refusal);
         char *grown = status == SPISOR_OK ? realloc(body, length + chunk.length + 1) : body;
         if (grown == NULL || (status != SPISOR_OK && status != SPISOR_NONE)) {
             *refused = grown == NULL ? NULL : refused_text(&refusal);
@@ -201,9 +201,16 @@ static const char *status_name(spisor_status status) {
     }
 }
 
+/** Releases what an open answered: its headers, then its body. */
+static void release_answer(const runtime_http *http, runtime_http_response *response) {
+    runtime_http_body *body = response->body;
+    http->release_response(http->context, response);
+    http->release_body(http->context, body);
+}
+
 /** Reports the response limited and appends the line naming what `limited` answered; NULL out of memory. */
 static char *report_limited(const runtime_http *http, const runtime_http_response *response, char *body) {
-    const char *name = status_name(http->limited(http->context, response, NULL));
+    const char *name = status_name(http->limited(http->context, response->body, NULL));
     size_t capacity = strlen(body) + strlen(name) + 16;
     char *reported = realloc(body, capacity);
     if (reported == NULL) {
@@ -240,7 +247,7 @@ static char *fetched(const runtime_http *http, const fetching *asked) {
     } else {
         refused = refused_text(&refusal);
     }
-    http->release_response(http->context, &response);
+    release_answer(http, &response);
     http->release_refusal(http->context, &refusal);
     return refused != NULL ? refused : body;
 }

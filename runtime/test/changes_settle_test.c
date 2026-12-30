@@ -960,6 +960,36 @@ static int turn_into_a_link(const char *folder, const char *elsewhere) {
     return 0;
 }
 
+static void add_settings_folder(cJSON *entry, const scratch *place) {
+    add_folder(entry, place->home, "settings");
+    add_file(entry, place->home, "settings/hook.txt", "hook of 1");
+}
+
+/** A folder the host made that the user moved, a link in its place: what goes into it goes through, and both stay. */
+static void a_folder_that_became_a_link_is_settled_and_left(void) {
+    scratch place;
+    start_scratch(&place, "folder-link");
+    char folder[2048];
+    char elsewhere[2048];
+    path_below(place.home, "settings", folder);
+    path_below(place.home, "elsewhere", elsewhere);
+    cJSON *entry = cJSON_CreateArray();
+    add_settings_folder(entry, &place);
+    settle_whole(&place, entry);
+    CHECK(rename(folder, elsewhere) == 0);
+    link_folder(elsewhere, folder);
+    entry = cJSON_CreateArray();
+    add_settings_folder(entry, &place);
+    settle_whole(&place, entry);
+    CHECK(file_is(elsewhere, "hook.txt", "hook of 1") && is_link(folder));
+    changes_result reversed = changes_reverse_call(place.state, HOST);
+    CHECK(reversed.status == SPISOR_OK);
+    cJSON_Delete(reversed.tree);
+    CHECK(!is_there(elsewhere, "hook.txt") && is_there(place.home, "elsewhere"));
+    CHECK(remove_folder_link(folder));
+    finish_scratch(&place);
+}
+
 static void nothing_behind_a_link_is_taken_from_a_root_outside_the_state_place(void) {
     static const char *const linked[] = {"application/entry", "application/entry/commands"};
     static const char *const kept[] = {"commands/show.md", "show.md"};
@@ -1279,6 +1309,7 @@ int main(void) {
     only_the_root_is_swept();
     a_root_written_in_another_form_is_the_same_root();
     without_a_root_nothing_is_taken_back();
+    a_folder_that_became_a_link_is_settled_and_left();
     nothing_behind_a_link_is_taken_from_a_root_outside_the_state_place();
     a_malformed_call_changes_nothing();
     a_host_nobody_registered_is_refused();

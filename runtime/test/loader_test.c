@@ -14,11 +14,11 @@
 #include "service_scratch.h"
 
 static const char *VALID_STANDARD =
-    "{\"application\": {\"id\": \"claude-code\", \"label\": \"Claude Code\", \"binary\": \"claude\","
-    " \"home\": {\"envOverride\": \"CLAUDE_CONFIG_DIR\", \"candidates\": [\"~/.claude\"]},"
-    " \"packages\": {\"npm\": \"@anthropic-ai/claude-code\", \"winget\": {\"name\": \"Anthropic.ClaudeCode\","
+    "{\"application\": {\"id\": \"quill\", \"label\": \"Quill\", \"binary\": \"quill\","
+    " \"home\": {\"envOverride\": \"QUILL_CONFIG_DIR\", \"candidates\": [\"~/.quill\"]},"
+    " \"packages\": {\"npm\": \"@quill-makers/quill\", \"winget\": {\"name\": \"QuillMakers.Quill\","
     " \"source\": \"winget\"}}},"
-    " \"pathCommands\": {\"requested\": [\"claude\"], \"minimum\": 0}, \"background\": [\"spisor-host\"],"
+    " \"pathCommands\": {\"requested\": [\"quill\"], \"minimum\": 0}, \"background\": [],"
     " \"plugins\": [\"proxy\"]}";
 
 static cJSON *valid_standard(void) {
@@ -84,7 +84,7 @@ static void refuses_an_application_with_no_binary_naming_the_member(void) {
 
 static void refuses_a_candidate_neither_home_rooted_nor_absolute_naming_its_index(void) {
     cJSON *standard = valid_standard();
-    cJSON_ReplaceItemInObject(home_of(standard), "candidates", parsed("[\"~/.claude\", \"relative/dir\"]"));
+    cJSON_ReplaceItemInObject(home_of(standard), "candidates", parsed("[\"~/.quill\", \"relative/dir\"]"));
     cJSON *issues = issues_of(standard);
     CHECK(cJSON_GetArraySize(issues) >= 1);
     const cJSON *first = cJSON_GetArrayItem(issues, 0);
@@ -97,13 +97,13 @@ static void refuses_a_candidate_neither_home_rooted_nor_absolute_naming_its_inde
 
 static void accepts_an_absolute_candidate(void) {
     cJSON *standard = valid_standard();
-    cJSON_ReplaceItemInObject(home_of(standard), "candidates", parsed("[\"C:/Users/someone/.claude\", \"/opt/claude\"]"));
+    cJSON_ReplaceItemInObject(home_of(standard), "candidates", parsed("[\"C:/Users/someone/.quill\", \"/opt/quill\"]"));
     check_paths(standard, "", "absolute candidates");
 }
 
 static void accepts_an_xdg_subdir_that_is_one_portable_name(void) {
     cJSON *standard = valid_standard();
-    cJSON_AddStringToObject(home_of(standard), "xdgSubdir", "opencode");
+    cJSON_AddStringToObject(home_of(standard), "xdgSubdir", "plum");
     check_paths(standard, "", "a portable xdgSubdir");
 }
 
@@ -123,11 +123,14 @@ static void refuses_a_package_neither_a_name_nor_an_object_with_one_naming_its_m
     check_paths(standard, "/application/packages/brew,/application/packages/scoop", "bad packages");
 }
 
-static void refuses_a_minimum_outside_zero_and_one_and_a_background_that_is_no_list(void) {
+static void refuses_a_minimum_outside_zero_and_one_and_a_background_that_is_no_empty_list(void) {
     cJSON *standard = valid_standard();
-    cJSON_ReplaceItemInObject(standard, "pathCommands", parsed("{\"requested\": [\"claude\"], \"minimum\": 2}"));
+    cJSON_ReplaceItemInObject(standard, "pathCommands", parsed("{\"requested\": [\"quill\"], \"minimum\": 2}"));
     cJSON_ReplaceItemInObject(standard, "background", cJSON_CreateString("spisor-host"));
     check_paths(standard, "/pathCommands/minimum,/background", "minimum and background");
+    standard = valid_standard();
+    cJSON_ReplaceItemInObject(standard, "background", parsed("[\"kept-host\"]"));
+    check_paths(standard, "/background", "a host kept running");
 }
 
 static void refuses_a_value_that_is_not_an_object(void) {
@@ -143,14 +146,14 @@ static void refuses_a_value_that_is_not_an_object(void) {
 
 static void accepts_a_package_object_with_options_and_with_extra_members(void) {
     cJSON *standard = valid_standard();
-    cJSON_AddItemToObject(packages_of(standard), "brew", parsed("{\"name\": \"claude\", \"options\": {\"tap\": \"x\"}}"));
-    cJSON_AddItemToObject(packages_of(standard), "scoop", parsed("{\"name\": \"claude\", \"bucket\": \"extras\"}"));
+    cJSON_AddItemToObject(packages_of(standard), "brew", parsed("{\"name\": \"quill\", \"options\": {\"tap\": \"x\"}}"));
+    cJSON_AddItemToObject(packages_of(standard), "scoop", parsed("{\"name\": \"quill\", \"bucket\": \"extras\"}"));
     check_paths(standard, "", "package objects");
 }
 
 static void refuses_package_options_that_are_not_an_object_naming_the_method(void) {
     cJSON *standard = valid_standard();
-    cJSON_AddItemToObject(packages_of(standard), "brew", parsed("{\"name\": \"claude\", \"options\": \"x\"}"));
+    cJSON_AddItemToObject(packages_of(standard), "brew", parsed("{\"name\": \"quill\", \"options\": \"x\"}"));
     check_paths(standard, "/application/packages/brew", "options that are no object");
 }
 
@@ -171,7 +174,7 @@ static void refuses_each_binary_that_is_no_portable_name(void) {
 }
 
 static void refuses_each_requested_list_that_is_no_list_of_unique_portable_names(void) {
-    const char *lists[] = {"[\"../x\"]", "[\"a/b\"]", "[\"claude\", \"claude\"]", "[\"\"]"};
+    const char *lists[] = {"[\"../x\"]", "[\"a/b\"]", "[\"quill\", \"quill\"]", "[\"\"]"};
     for (size_t index = 0; index < sizeof lists / sizeof lists[0]; index++) {
         cJSON *standard = valid_standard();
         cJSON_ReplaceItemInObject(member_at(standard, "pathCommands", NULL), "requested", parsed(lists[index]));
@@ -227,12 +230,12 @@ static cJSON *user_environment(const home_scratch *place) {
     return environment;
 }
 
-static const char *CLAUDE_HOME =
-    "{\"envOverride\": \"HUB_CLAUDE_DIR\", \"nativeEnv\": \"CLAUDE_CONFIG_DIR\", \"candidates\": [\"~/.claude\", "
-    "\"~/.config/claude\"]}";
-static const char *OPENCODE_HOME =
-    "{\"envOverride\": \"HUB_OPENCODE_DIR\", \"nativeEnv\": \"OPENCODE_CONFIG_DIR\", \"xdgSubdir\": \"opencode\","
-    " \"candidates\": [\"~/.config/opencode\", \"~/.opencode\"]}";
+static const char *QUILL_HOME =
+    "{\"envOverride\": \"QUILL_OTHER_DIR\", \"nativeEnv\": \"QUILL_CONFIG_DIR\", \"candidates\": [\"~/.quill\", "
+    "\"~/.config/quill\"]}";
+static const char *PLUM_HOME =
+    "{\"envOverride\": \"PLUM_OTHER_DIR\", \"nativeEnv\": \"PLUM_CONFIG_DIR\", \"xdgSubdir\": \"plum\","
+    " \"candidates\": [\"~/.config/plum\", \"~/.plum\"]}";
 
 static catalog_answer home_answer(const char *home, cJSON *environment) {
     cJSON *request = cJSON_CreateObject();
@@ -272,9 +275,9 @@ static void takes_the_override_variable_first(void) {
     fresh_home(&place, "override");
     char *override = joined_path(place.base, "override");
     char *native = joined_path(place.base, "native");
-    cJSON *environment = with_variable(with_variable(user_environment(&place), "HUB_CLAUDE_DIR", override),
-                                       "CLAUDE_CONFIG_DIR", native);
-    check_home(CLAUDE_HOME, environment, override, "override");
+    cJSON *environment = with_variable(with_variable(user_environment(&place), "QUILL_OTHER_DIR", override),
+                                       "QUILL_CONFIG_DIR", native);
+    check_home(QUILL_HOME, environment, override, "override");
     spisor_memory_release(override);
     spisor_memory_release(native);
     spisor_memory_release(place.user);
@@ -284,7 +287,7 @@ static void takes_the_native_variable_when_there_is_no_override(void) {
     home_scratch place;
     fresh_home(&place, "native");
     char *native = joined_path(place.base, "native");
-    check_home(CLAUDE_HOME, with_variable(user_environment(&place), "CLAUDE_CONFIG_DIR", native), native, "native");
+    check_home(QUILL_HOME, with_variable(user_environment(&place), "QUILL_CONFIG_DIR", native), native, "native");
     spisor_memory_release(native);
     spisor_memory_release(place.user);
 }
@@ -294,8 +297,8 @@ static void treats_an_empty_variable_as_unset(void) {
     fresh_home(&place, "empty");
     char *native = joined_path(place.base, "native");
     cJSON *environment =
-        with_variable(with_variable(user_environment(&place), "HUB_CLAUDE_DIR", ""), "CLAUDE_CONFIG_DIR", native);
-    check_home(CLAUDE_HOME, environment, native, "native");
+        with_variable(with_variable(user_environment(&place), "QUILL_OTHER_DIR", ""), "QUILL_CONFIG_DIR", native);
+    check_home(QUILL_HOME, environment, native, "native");
     spisor_memory_release(native);
     spisor_memory_release(place.user);
 }
@@ -303,9 +306,9 @@ static void treats_an_empty_variable_as_unset(void) {
 static void takes_the_first_candidate_that_exists_with_the_user_home_expanded(void) {
     home_scratch place;
     fresh_home(&place, "candidate");
-    char *config = joined_path(place.user, ".config/claude");
+    char *config = joined_path(place.user, ".config/quill");
     CHECK(spisor_make_directories(config) == SPISOR_OK);
-    check_home(CLAUDE_HOME, user_environment(&place), config, "candidate");
+    check_home(QUILL_HOME, user_environment(&place), config, "candidate");
     spisor_memory_release(config);
     spisor_memory_release(place.user);
 }
@@ -313,19 +316,19 @@ static void takes_the_first_candidate_that_exists_with_the_user_home_expanded(vo
 static void falls_back_to_the_first_candidate_when_none_exists_yet(void) {
     home_scratch place;
     fresh_home(&place, "default");
-    char *claude = joined_path(place.user, ".claude");
-    check_home(CLAUDE_HOME, user_environment(&place), claude, "default");
-    spisor_memory_release(claude);
+    char *quill = joined_path(place.user, ".quill");
+    check_home(QUILL_HOME, user_environment(&place), quill, "default");
+    spisor_memory_release(quill);
     spisor_memory_release(place.user);
 }
 
 static void does_not_take_a_candidate_that_is_a_file(void) {
     home_scratch place;
     fresh_home(&place, "file");
-    spisor_memory_release(touch_file(place.user, ".claude", "", 0644));
-    char *config = joined_path(place.user, ".config/claude");
+    spisor_memory_release(touch_file(place.user, ".quill", "", 0644));
+    char *config = joined_path(place.user, ".config/quill");
     CHECK(spisor_make_directories(config) == SPISOR_OK);
-    check_home(CLAUDE_HOME, user_environment(&place), config, "candidate");
+    check_home(QUILL_HOME, user_environment(&place), config, "candidate");
     spisor_memory_release(config);
     spisor_memory_release(place.user);
 }
@@ -333,9 +336,9 @@ static void does_not_take_a_candidate_that_is_a_file(void) {
 static void refuses_a_relative_override_naming_the_variable_and_its_value(void) {
     home_scratch place;
     fresh_home(&place, "relative");
-    check_home_refused(CLAUDE_HOME, with_variable(user_environment(&place), "HUB_CLAUDE_DIR", "relative/dir"),
-                       "HUB_CLAUDE_DIR", "the variable");
-    check_home_refused(CLAUDE_HOME, with_variable(user_environment(&place), "HUB_CLAUDE_DIR", "relative/dir"),
+    check_home_refused(QUILL_HOME, with_variable(user_environment(&place), "QUILL_OTHER_DIR", "relative/dir"),
+                       "QUILL_OTHER_DIR", "the variable");
+    check_home_refused(QUILL_HOME, with_variable(user_environment(&place), "QUILL_OTHER_DIR", "relative/dir"),
                        "relative/dir", "its value");
     spisor_memory_release(place.user);
 }
@@ -344,12 +347,12 @@ static void takes_the_xdg_subdirectory_after_the_native_variable_and_before_the_
     home_scratch place;
     fresh_home(&place, "xdg");
     char *xdg = joined_path(place.base, "xdg");
-    char *opencode = joined_path(place.user, ".opencode");
-    CHECK(spisor_make_directories(opencode) == SPISOR_OK);
-    char *expected = joined_path(xdg, "opencode");
-    check_home(OPENCODE_HOME, with_variable(user_environment(&place), "XDG_CONFIG_HOME", xdg), expected, "xdg");
+    char *plum = joined_path(place.user, ".plum");
+    CHECK(spisor_make_directories(plum) == SPISOR_OK);
+    char *expected = joined_path(xdg, "plum");
+    check_home(PLUM_HOME, with_variable(user_environment(&place), "XDG_CONFIG_HOME", xdg), expected, "xdg");
     spisor_memory_release(expected);
-    spisor_memory_release(opencode);
+    spisor_memory_release(plum);
     spisor_memory_release(xdg);
     spisor_memory_release(place.user);
 }
@@ -360,8 +363,8 @@ static void lets_the_native_variable_win_over_xdg_config_home(void) {
     char *xdg = joined_path(place.base, "xdg");
     char *native = joined_path(place.base, "native");
     cJSON *environment =
-        with_variable(with_variable(user_environment(&place), "XDG_CONFIG_HOME", xdg), "OPENCODE_CONFIG_DIR", native);
-    check_home(OPENCODE_HOME, environment, native, "native");
+        with_variable(with_variable(user_environment(&place), "XDG_CONFIG_HOME", xdg), "PLUM_CONFIG_DIR", native);
+    check_home(PLUM_HOME, environment, native, "native");
     spisor_memory_release(xdg);
     spisor_memory_release(native);
     spisor_memory_release(place.user);
@@ -370,10 +373,10 @@ static void lets_the_native_variable_win_over_xdg_config_home(void) {
 static void ignores_a_relative_or_empty_xdg_config_home(void) {
     home_scratch place;
     fresh_home(&place, "xdgrelative");
-    char *expected = joined_path(place.user, ".config/opencode");
-    check_home(OPENCODE_HOME, with_variable(user_environment(&place), "XDG_CONFIG_HOME", "relative"), expected,
+    char *expected = joined_path(place.user, ".config/plum");
+    check_home(PLUM_HOME, with_variable(user_environment(&place), "XDG_CONFIG_HOME", "relative"), expected,
                "default");
-    check_home(OPENCODE_HOME, with_variable(user_environment(&place), "XDG_CONFIG_HOME", ""), expected, "default");
+    check_home(PLUM_HOME, with_variable(user_environment(&place), "XDG_CONFIG_HOME", ""), expected, "default");
     spisor_memory_release(expected);
     spisor_memory_release(place.user);
 }
@@ -382,8 +385,8 @@ static void ignores_xdg_config_home_for_a_home_with_no_xdg_subdir(void) {
     home_scratch place;
     fresh_home(&place, "noxdg");
     char *xdg = joined_path(place.base, "xdg");
-    char *expected = joined_path(place.user, ".claude");
-    check_home(CLAUDE_HOME, with_variable(user_environment(&place), "XDG_CONFIG_HOME", xdg), expected, "default");
+    char *expected = joined_path(place.user, ".quill");
+    check_home(QUILL_HOME, with_variable(user_environment(&place), "XDG_CONFIG_HOME", xdg), expected, "default");
     spisor_memory_release(expected);
     spisor_memory_release(xdg);
     spisor_memory_release(place.user);
@@ -392,13 +395,13 @@ static void ignores_xdg_config_home_for_a_home_with_no_xdg_subdir(void) {
 static void refuses_a_relative_native_variable(void) {
     home_scratch place;
     fresh_home(&place, "relativenative");
-    check_home_refused(CLAUDE_HOME, with_variable(user_environment(&place), "CLAUDE_CONFIG_DIR", "x"),
-                       "CLAUDE_CONFIG_DIR", "a relative native variable");
+    check_home_refused(QUILL_HOME, with_variable(user_environment(&place), "QUILL_CONFIG_DIR", "x"),
+                       "QUILL_CONFIG_DIR", "a relative native variable");
     spisor_memory_release(place.user);
 }
 
 static void refuses_a_home_candidate_with_no_user_home_to_expand_against(void) {
-    check_home_refused(CLAUDE_HOME, cJSON_CreateObject(), "HOME", "no user home");
+    check_home_refused(QUILL_HOME, cJSON_CreateObject(), "HOME", "no user home");
 }
 
 static void refuses_a_home_that_is_no_standard_home(void) {
@@ -416,7 +419,7 @@ static catalog_answer installed_answer(const char *cache, const char *id, const 
 }
 
 static void write_manifest(const char *cache, const char *text) {
-    char *bundle = joined_path(cache, "bundles/claude-loader/1.0.0");
+    char *bundle = joined_path(cache, "bundles/quill-loader/1.0.0");
     CHECK(spisor_make_directories(bundle) == SPISOR_OK);
     spisor_memory_release(touch_file(bundle, "host.json", text, 0644));
     spisor_memory_release(bundle);
@@ -426,30 +429,30 @@ static void reads_the_standard_an_installed_bundle_carries(void) {
     char cache[1024];
     scratch_in(cache, sizeof cache, "loader", "installed");
     write_manifest(cache, VALID_STANDARD);
-    catalog_answer answer = installed_answer(cache, "claude-loader", "1.0.0");
+    catalog_answer answer = installed_answer(cache, "quill-loader", "1.0.0");
     CHECK(answer.status == SPISOR_OK);
     const cJSON *standard = cJSON_GetObjectItemCaseSensitive(answer.tree, "standard");
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
                    cJSON_GetObjectItemCaseSensitive(standard, "application"), "binary")),
-               "claude", "the installed standard's binary");
+               "quill", "the installed standard's binary");
     cJSON_Delete(answer.tree);
 }
 
 static void refuses_an_installed_bundle_that_carries_no_standard(void) {
     char cache[1024];
     scratch_in(cache, sizeof cache, "loader", "uninstalled");
-    catalog_answer answer = installed_answer(cache, "claude-loader", "1.0.0");
+    catalog_answer answer = installed_answer(cache, "quill-loader", "1.0.0");
     const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "message"));
     CHECK(answer.status == SPISOR_REFUSED && message != NULL && strstr(message, "host.json") != NULL &&
           strstr(message, "could not be read") != NULL);
     cJSON_Delete(answer.tree);
     write_manifest(cache, "{\"application\": {}}");
-    answer = installed_answer(cache, "claude-loader", "1.0.0");
+    answer = installed_answer(cache, "quill-loader", "1.0.0");
     message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "message"));
     CHECK(answer.status == SPISOR_REFUSED && message != NULL &&
           strstr(message, "is not a loader standard: /application/id") != NULL);
     cJSON_Delete(answer.tree);
-    answer = installed_answer(cache, "../claude-loader", "1.0.0");
+    answer = installed_answer(cache, "../quill-loader", "1.0.0");
     CHECK(answer.status == SPISOR_MALFORMED);
     cJSON_Delete(answer.tree);
 }
@@ -821,7 +824,7 @@ int main(void) {
     accepts_an_xdg_subdir_that_is_one_portable_name();
     refuses_each_xdg_subdir_that_is_no_portable_name();
     refuses_a_package_neither_a_name_nor_an_object_with_one_naming_its_method();
-    refuses_a_minimum_outside_zero_and_one_and_a_background_that_is_no_list();
+    refuses_a_minimum_outside_zero_and_one_and_a_background_that_is_no_empty_list();
     refuses_a_value_that_is_not_an_object();
     accepts_a_package_object_with_options_and_with_extra_members();
     refuses_package_options_that_are_not_an_object_naming_the_method();

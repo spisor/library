@@ -20,6 +20,7 @@ typedef SOCKET fixture_socket;
 #define SEND_FLAGS 0
 #else
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
@@ -41,19 +42,21 @@ typedef int fixture_socket;
 #define HOLD_STEP_MILLISECONDS 10
 #define HOLD_LIMIT_MILLISECONDS 10000
 #define LOG_LIMIT 65536
+#define NO_BODY "Content-Length: 0\r\nConnection: close\r\n\r\n"
 
 /** What a route's answer holds back until the fixture is stopped. */
 typedef enum fixture_hold {
     HOLD_NOTHING,
     HOLD_HEAD,
-    HOLD_BODY
+    HOLD_BODY,
+    HOLD_BODY_AND_SERVE_ON
 } fixture_hold;
 
 struct http_fixture {
     const http_route *routes;
     size_t route_count;
     unsigned served[HTTP_ROUTE_LIMITED_COUNT];
-    int is_proxy;
+    const char *proxy_refusal;
     unsigned short carried_port;
     fixture_hold hold;
     fixture_socket listener;
@@ -62,6 +65,8 @@ struct http_fixture {
     int stopping;
     char log[LOG_LIMIT];
     size_t log_length;
+    fixture_socket silent[HTTP_FIXTURE_SILENT_CONNECTIONS];
+    size_t silent_count;
 #if defined(_WIN32)
     HANDLE thread;
 #else
@@ -195,8 +200,12 @@ static void answer_route(http_fixture *fixture, fixture_socket connection, const
         hold_until_stopped(fixture);
         return;
     }
-    int length = snprintf(status_line, sizeof status_line, "HTTP/1.1 %d Fixture\r\nConnection: close\r\n%s",
-                          route->status, route->extra_headers == NULL ? "" : route->extra_headers);
+    const char *extra = route->extra_headers == NULL ? "" : route->extra_headers;
+    int length = snprintf(status_line, sizeof status_line, "HTTP/1.1 %d Fixture\r\nConnection: close\r\n",
+                          route->status);
+    send_all(connection, status_line, (size_t)length);
+    send_all(connection, extra, strlen(extra));
+    length = 0;
     if (route->etag != NULL) {
         length += snprintf(status_line + length, sizeof status_line - (size_t)length, "ETag: %s\r\n", route->etag);
     }
@@ -214,6 +223,9 @@ static void answer_route(http_fixture *fixture, fixture_socket connection, const
     send_all(connection, status_line, strlen(status_line));
     if (fixture->hold == HOLD_BODY) {
         hold_until_stopped(fixture);
+        return;
+    }
+    if (fixture->hold == HOLD_BODY_AND_SERVE_ON) {
         return;
     }
     send_all(connection, route->body == NULL ? "" : route->body, route->body_length);
@@ -304,13 +316,12 @@ static void serve_connection(http_fixture *fixture, fixture_socket connection) {
         return;
     }
     record(fixture, head, length);
-    if (fixture->is_proxy && fixture->carried_port != 0) {
+    if (fixture->carried_port != 0) {
         carry(fixture, connection, head);
         return;
     }
-    if (fixture->is_proxy) {
-        const char *answer = "HTTP/1.1 502 Fixture Refuses\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        send_all(connection, answer, strlen(answer));
+    if (fixture->proxy_refusal != NULL) {
+        send_all(connection, fixture->proxy_refusal, strlen(fixture->proxy_refusal));
         return;
     }
     const http_route *route = route_for(fixture, head);
@@ -319,6 +330,42 @@ static void serve_connection(http_fixture *fixture, fixture_socket connection) {
     } else {
         answer_route(fixture, connection, route, head);
     }
+}
+
+static void close_connection(fixture_socket connection) {
+#if defined(_WIN32)
+    shutdown(connection, SD_SEND);
+#else
+    shutdown(connection, SHUT_WR);
+#endif
+    close_socket(connection);
+}
+
+#if !defined(_WIN32)
+/**
+ * The connection under a number of FD_SETSIZE or more, or as it was where this process may not have so many. A server
+ * is another process: here it leaves the lower numbers, the only ones macOS's libcurl can wait on, to the client.
+ */
+static fixture_socket out_of_the_clients_way(fixture_socket connection) {
+    int moved = fcntl(connection, F_DUPFD_CLOEXEC, FD_SETSIZE);
+    if (moved < 0) {
+        return connection;
+    }
+    close_socket(connection);
+    return moved;
+}
+#else
+static fixture_socket out_of_the_clients_way(fixture_socket connection) {
+    return connection;
+}
+#endif
+
+static int keep_silent(http_fixture *fixture, fixture_socket connection) {
+    if (fixture->hold != HOLD_BODY_AND_SERVE_ON || fixture->silent_count == HTTP_FIXTURE_SILENT_CONNECTIONS) {
+        return 0;
+    }
+    fixture->silent[fixture->silent_count++] = out_of_the_clients_way(connection);
+    return 1;
 }
 
 static void serve(http_fixture *fixture) {
@@ -330,12 +377,12 @@ static void serve(http_fixture *fixture) {
         if (!is_stopping(fixture)) {
             serve_connection(fixture, connection);
         }
-#if defined(_WIN32)
-        shutdown(connection, SD_SEND);
-#else
-        shutdown(connection, SHUT_WR);
-#endif
-        close_socket(connection);
+        if (!keep_silent(fixture, connection)) {
+            close_connection(connection);
+        }
+    }
+    for (size_t index = 0; index < fixture->silent_count; index++) {
+        close_connection(fixture->silent[index]);
     }
 }
 
@@ -373,8 +420,8 @@ static int open_listener(http_fixture *fixture) {
 }
 
 /** @implNote A client that gave up closes its end mid-answer, and macOS has no MSG_NOSIGNAL to stop that write raising SIGPIPE. */
-static http_fixture *start(const http_route *routes, size_t count, int is_proxy, fixture_hold hold,
-                           unsigned short carried_port) {
+static http_fixture *start(const http_route *routes, size_t count, const char *proxy_refusal,
+                           fixture_hold hold, unsigned short carried_port) {
 #if defined(_WIN32)
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
@@ -391,7 +438,7 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy,
     fixture->stopping_lock = unlocked;
     fixture->routes = routes;
     fixture->route_count = count;
-    fixture->is_proxy = is_proxy;
+    fixture->proxy_refusal = proxy_refusal;
     fixture->carried_port = carried_port;
     fixture->hold = hold;
     if (!open_listener(fixture)) {
@@ -413,23 +460,32 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy,
 }
 
 http_fixture *http_fixture_start(const http_route *routes, size_t count) {
-    return start(routes, count, 0, HOLD_NOTHING, 0);
+    return start(routes, count, NULL, HOLD_NOTHING, 0);
 }
 
 http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t count) {
-    return start(routes, count, 0, HOLD_HEAD, 0);
+    return start(routes, count, NULL, HOLD_HEAD, 0);
 }
 
 http_fixture *http_fixture_start_holding_body(const http_route *routes, size_t count) {
-    return start(routes, count, 0, HOLD_BODY, 0);
+    return start(routes, count, NULL, HOLD_BODY, 0);
+}
+
+http_fixture *http_fixture_start_silent(const http_route *routes, size_t count) {
+    return start(routes, count, NULL, HOLD_BODY_AND_SERVE_ON, 0);
 }
 
 http_fixture *http_fixture_start_proxy(void) {
-    return start(NULL, 0, 1, HOLD_NOTHING, 0);
+    return start(NULL, 0, "HTTP/1.1 502 Fixture Refuses\r\n" NO_BODY, HOLD_NOTHING, 0);
+}
+
+http_fixture *http_fixture_start_proxy_wanting_a_sign_in(void) {
+    return start(NULL, 0, "HTTP/1.1 407 Fixture Asks\r\nProxy-Authenticate: Basic realm=\"fixture\"\r\n" NO_BODY,
+                 HOLD_NOTHING, 0);
 }
 
 http_fixture *http_fixture_start_carrying_proxy(unsigned short port) {
-    return start(NULL, 0, 1, HOLD_NOTHING, port);
+    return start(NULL, 0, NULL, HOLD_NOTHING, port);
 }
 
 unsigned short http_fixture_port(const http_fixture *fixture) {

@@ -14,6 +14,7 @@
 #include "runtime/identity.h"
 #include "runtime/install.h"
 #include "runtime/item_version.h"
+#include "runtime/layers.h"
 #include "runtime/lists.h"
 #include "runtime/log.h"
 #include "runtime/marketplace.h"
@@ -321,6 +322,8 @@ static void print_http_layouts(void) {
     FIELD(runtime_http_request, proxy_password);
     FIELD(runtime_http_request, cancel);
     FIELD(runtime_http_request, route_key);
+    FIELD(runtime_http_request, redirects_answered);
+    FIELD(runtime_http_request, empty_body_sent);
     SIZE(runtime_http_request);
     FIELD(runtime_http_header, name);
     FIELD(runtime_http_header, value);
@@ -329,6 +332,9 @@ static void print_http_layouts(void) {
     FIELD(runtime_http_response, status);
     FIELD(runtime_http_response, headers);
     FIELD(runtime_http_response, header_count);
+    FIELD(runtime_http_response, all_headers);
+    FIELD(runtime_http_response, all_header_count);
+    FIELD(runtime_http_response, body);
     FIELD(runtime_http_response, storage);
     SIZE(runtime_http_response);
     FIELD(runtime_http_chunk, size);
@@ -343,6 +349,7 @@ static void print_http_layouts(void) {
     FIELD(runtime_http, open_cancel);
     FIELD(runtime_http, cancel);
     FIELD(runtime_http, release_response);
+    FIELD(runtime_http, release_body);
     FIELD(runtime_http, release_chunk);
     FIELD(runtime_http, release_cancel);
     FIELD(runtime_http, release_refusal);
@@ -1554,6 +1561,84 @@ static void print_boot_layouts(void) {
     SIZE(runtime_boot_definition);
 }
 
+static void print_layers_layouts(void) {
+    FIELD(runtime_layers_caller, size);
+    FIELD(runtime_layers_caller, context);
+    FIELD(runtime_layers_caller, say);
+    FIELD(runtime_layers_caller, asks_to_stop);
+    SIZE(runtime_layers_caller);
+    FIELD(runtime_layers_open_argument, size);
+    FIELD(runtime_layers_open_argument, loader);
+    FIELD(runtime_layers_open_argument, version);
+    FIELD(runtime_layers_open_argument, portable);
+    FIELD(runtime_layers_open_argument, state);
+    FIELD(runtime_layers_open_argument, cache);
+    FIELD(runtime_layers_open_argument, environment);
+    FIELD(runtime_layers_open_argument, environment_count);
+    FIELD(runtime_layers_open_argument, is_kept);
+    SIZE(runtime_layers_open_argument);
+    FIELD(runtime_layers_front_door, is_missing);
+    FIELD(runtime_layers_front_door, why_missing);
+    FIELD(runtime_layers_front_door, address);
+    FIELD(runtime_layers_front_door, asked_address);
+    FIELD(runtime_layers_front_door, authorization);
+    FIELD(runtime_layers_front_door, config);
+    FIELD(runtime_layers_front_door, access);
+    SIZE(runtime_layers_front_door);
+    FIELD(runtime_layers_open_answer, size);
+    FIELD(runtime_layers_open_answer, is_stopped);
+    FIELD(runtime_layers_open_answer, session);
+    FIELD(runtime_layers_open_answer, front_door);
+    FIELD(runtime_layers_open_answer, storage);
+    SIZE(runtime_layers_open_answer);
+    FIELD(runtime_layers_plugin, id);
+    FIELD(runtime_layers_plugin, standing);
+    FIELD(runtime_layers_plugin, is_known);
+    FIELD(runtime_layers_plugin, offers);
+    FIELD(runtime_layers_plugin, offer_count);
+    SIZE(runtime_layers_plugin);
+    FIELD(runtime_layers_layer, language);
+    FIELD(runtime_layers_layer, run);
+    SIZE(runtime_layers_layer);
+    FIELD(runtime_layers_look_answer, size);
+    FIELD(runtime_layers_look_answer, layers);
+    FIELD(runtime_layers_look_answer, layer_count);
+    FIELD(runtime_layers_look_answer, plugins);
+    FIELD(runtime_layers_look_answer, plugin_count);
+    FIELD(runtime_layers_look_answer, storage);
+    SIZE(runtime_layers_look_answer);
+    FIELD(runtime_layers_environment_answer, size);
+    FIELD(runtime_layers_environment_answer, variables);
+    FIELD(runtime_layers_environment_answer, variable_count);
+    FIELD(runtime_layers_environment_answer, kept);
+    FIELD(runtime_layers_environment_answer, kept_count);
+    FIELD(runtime_layers_environment_answer, storage);
+    SIZE(runtime_layers_environment_answer);
+    FIELD(runtime_layers_note_argument, size);
+    FIELD(runtime_layers_note_argument, loader);
+    FIELD(runtime_layers_note_argument, given);
+    FIELD(runtime_layers_note_argument, given_count);
+    FIELD(runtime_layers_note_argument, users);
+    FIELD(runtime_layers_note_argument, users_count);
+    FIELD(runtime_layers_note_argument, secrets);
+    FIELD(runtime_layers_note_argument, secret_count);
+    SIZE(runtime_layers_note_argument);
+    FIELD(runtime_layers_definition, size);
+    FIELD(runtime_layers_definition, context);
+    FIELD(runtime_layers_definition, open);
+    FIELD(runtime_layers_definition, hold_for);
+    FIELD(runtime_layers_definition, look);
+    FIELD(runtime_layers_definition, close);
+    FIELD(runtime_layers_definition, users_environment);
+    FIELD(runtime_layers_definition, add_note);
+    FIELD(runtime_layers_definition, release_session);
+    FIELD(runtime_layers_definition, release_open_answer);
+    FIELD(runtime_layers_definition, release_look_answer);
+    FIELD(runtime_layers_definition, release_environment_answer);
+    FIELD(runtime_layers_definition, release_refusal);
+    SIZE(runtime_layers_definition);
+}
+
 static void print_loader_layouts(void) {
     FIELD(runtime_loader_check_argument, size);
     FIELD(runtime_loader_check_argument, standard);
@@ -1656,7 +1741,6 @@ static void print_hosts_layouts(void) {
     FIELD(runtime_hosts_start_answer, version);
     FIELD(runtime_hosts_start_answer, home);
     FIELD(runtime_hosts_start_answer, requires_command);
-    FIELD(runtime_hosts_start_answer, application);
     FIELD(runtime_hosts_start_answer, settings);
     FIELD(runtime_hosts_start_answer, plan);
     FIELD(runtime_hosts_start_answer, reused_recorded_run);
@@ -1748,8 +1832,6 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_ready_argument, state);
     FIELD(runtime_processes_ready_argument, host_id);
     FIELD(runtime_processes_ready_argument, pid);
-    FIELD(runtime_processes_ready_argument, environment);
-    FIELD(runtime_processes_ready_argument, environment_count);
     FIELD(runtime_processes_ready_argument, refused);
     FIELD(runtime_processes_ready_argument, fix);
     SIZE(runtime_processes_ready_argument);
@@ -1759,11 +1841,6 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_await_argument, pid);
     FIELD(runtime_processes_await_argument, timeout_milliseconds);
     SIZE(runtime_processes_await_argument);
-    FIELD(runtime_processes_await_answer, size);
-    FIELD(runtime_processes_await_answer, environment);
-    FIELD(runtime_processes_await_answer, environment_count);
-    FIELD(runtime_processes_await_answer, storage);
-    SIZE(runtime_processes_await_answer);
     FIELD(runtime_processes_record_argument, size);
     FIELD(runtime_processes_record_argument, state);
     FIELD(runtime_processes_record_argument, host_id);
@@ -1830,7 +1907,6 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_definition, release_hold_answer);
     FIELD(runtime_processes_definition, release_release_answer);
     FIELD(runtime_processes_definition, release_prune_answer);
-    FIELD(runtime_processes_definition, release_await_answer);
     FIELD(runtime_processes_definition, release_record_answer);
     FIELD(runtime_processes_definition, release_live_answer);
     FIELD(runtime_processes_definition, release_refusal);
@@ -2088,6 +2164,7 @@ int main(void) {
     print_boot_layouts();
     print_processes_layouts();
     print_hosts_layouts();
+    print_layers_layouts();
     print_loader_layouts();
     print_ui_layouts();
     print_pages_layouts();

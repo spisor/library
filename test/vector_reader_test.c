@@ -19,7 +19,7 @@ static void a_text_is_borrowed_with_its_length(const cJSON *vector) {
 static void every_status_is_read_by_its_name(const cJSON *vector) {
     const cJSON *statuses = spisor_vector_member(vector, "statuses");
     spisor_status status = SPISOR_OK;
-    for (int number = 0; number <= SPISOR_OUT_OF_MEMORY; number++) {
+    for (int number = 0; number <= SPISOR_OUTCOME_UNKNOWN; number++) {
         char key[2] = {(char)('0' + number), '\0'};
         CHECK(spisor_vector_status(statuses, key, &status) && (int)status == number);
     }

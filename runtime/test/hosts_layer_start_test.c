@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "host_facts.h"
 #include "hosts_call.h"
 #include "spisor/allocation.h"
 #include "updates_fixture.h"
@@ -118,11 +119,11 @@ static void install_language_host(const char *language, const char *runtime, int
     spisor_memory_release(directory);
 }
 
-/** The loader's standard at its registered version, requiring the plugins `required_json` lists. */
-static void require_plugins(const char *required_json) {
-    char standard[512];
-    snprintf(standard, sizeof standard, "{\"plugins\":%s}", required_json);
-    write_in(cache, "bundles/" LOADER "/1.0.0/host.json", standard);
+/** The registered loader's front door is `plugin`. */
+static void require_front_door(const char *plugin) {
+    char facts[256];
+    snprintf(facts, sizeof facts, "{\"frontDoor\":\"%s\"}", plugin);
+    register_facts_in(state, LOADER, facts);
 }
 
 /**
@@ -326,7 +327,7 @@ static void a_loader_spanning_two_languages_answers_both_the_front_door_first(vo
     start_world("layer-two", "{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}");
     install_plugin_in("scripted", TYPESCRIPT, NULL);
     install_plugin_in("compiled", FIXTURE_ONE, NULL);
-    require_plugins("[\"scripted\"]");
+    require_front_door("scripted");
     layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
     expect_layers(&answer,
                   layers_of(expected_layer(TYPESCRIPT, LOADER, "[]"),
@@ -344,7 +345,7 @@ static void two_languages_on_one_runtime_answer_two_layers_each_from_its_own_ite
     start_world("layer-one-runtime", "{\"first\":{\"enabled\":true},\"second\":{\"enabled\":true}}");
     install_plugin_in("first", FIXTURE_ONE, NULL);
     install_plugin_in("second", FIXTURE_TWO, NULL);
-    require_plugins("[\"first\"]");
+    require_front_door("first");
     layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
     expect_layers(&answer,
                   layers_of(expected_layer(FIXTURE_ONE, LOADER, "[]"),
@@ -358,7 +359,7 @@ static void the_first_required_plugin_puts_the_front_door_in_its_layer(void) {
     start_world("layer-fixture-door", "{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}");
     install_plugin_in("scripted", TYPESCRIPT, NULL);
     install_plugin_in("compiled", FIXTURE_ONE, NULL);
-    require_plugins("[\"compiled\"]");
+    require_front_door("compiled");
     layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
     expect_layers(&answer,
                   layers_of(expected_layer(FIXTURE_ONE, LOADER, "[]"),
@@ -374,7 +375,7 @@ static void a_loader_requiring_no_plugin_over_two_languages_is_refused_naming_bo
     install_plugin_in("compiled", FIXTURE_ONE, NULL);
     layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
     expect_refused(&answer, "so no one language holds its front door",
-                   "require the plugin that holds the front door in the loader's standard, or enable plugins of one "
+                   "name the plugin that holds the front door in the loader's host.json, or enable plugins of one "
                    "language only, then install the loader again",
                    "no language holds the front door");
     const char *message = text_at(answer.refusal, "message");
@@ -416,10 +417,9 @@ static void an_in_process_start_ends_its_layer_with_its_word(void) {
     finish_world();
 }
 
-/** The loader's standard, whose entry runs its front door, scripted's layer, inside its application. */
+/** The registered loader runs its front door, scripted's layer, inside its application. */
 static void require_scripted_inside_the_application(void) {
-    write_in(cache, "bundles/" LOADER "/1.0.0/host.json",
-             "{\"plugins\":[\"scripted\"],\"application\":{\"entry\":{\"runsInProcess\":true}}}");
+    register_facts_in(state, LOADER, "{\"frontDoor\":\"scripted\",\"servesInside\":true}");
 }
 
 /** expected_layer of the front door's anchor, which the host program of hosted runs. */
@@ -485,7 +485,7 @@ static void an_in_process_start_of_two_languages_answers_the_front_doors_layer_a
     start_world("layer-in-process-two", "{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}");
     install_plugin_in("scripted", TYPESCRIPT, NULL);
     install_plugin_in("compiled", FIXTURE_ONE, NULL);
-    require_plugins("[\"scripted\"]");
+    require_front_door("scripted");
     layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_IN_PROCESS, NULL, NULL, NULL);
     expect_layers(&answer, layers_of(expected_layer(TYPESCRIPT, LOADER, "[\"in-process\"]"), NULL),
                   "the front door's layer alone");
@@ -508,7 +508,7 @@ static void an_in_process_start_whose_front_doors_host_has_no_in_process_entry_i
 static void a_first_required_plugin_listed_in_no_language_is_refused_naming_it(void) {
     start_world("layer-unlisted-door", "{\"scripted\":{\"enabled\":true}}");
     install_plugin_in("scripted", TYPESCRIPT, NULL);
-    require_plugins("[\"brewed\"]");
+    require_front_door("brewed");
     layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
     expect_refused(&answer, "brewed, the first plugin the loader requires, is listed in no catalog source as a plugin",
                    "add a catalog source listing brewed, then install the loader again", "the unlisted front door");
@@ -520,7 +520,7 @@ static void an_action_of_a_fixture_plugin_answers_its_layer_alone(void) {
     start_world("layer-action", "{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}");
     install_plugin_in("scripted", TYPESCRIPT, NULL);
     install_plugin_in("compiled", FIXTURE_ONE, GREET_ACTION);
-    require_plugins("[\"scripted\"]");
+    require_front_door("scripted");
     layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_ACTION, "compiled", "greet", "{}");
     expect_layers(&answer,
                   layers_of(expected_layer(FIXTURE_ONE, LOADER "." FIXTURE_ONE,
@@ -604,7 +604,7 @@ static void a_loader_naming_no_catalog_reads_languages_from_spisor_hosts(void) {
     start_world("layer-ecosystem-catalog", "{}");
     install_plugin_in("scripted", TYPESCRIPT, NULL);
     install_plugin_in("compiled", FIXTURE_ONE, NULL);
-    require_plugins("[\"scripted\"]");
+    require_front_door("scripted");
     write_in(application_home, "config/settings.json",
              "{\"plugins\":{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}}");
     snprintf(ecosystem_home, sizeof ecosystem_home, "%s/spisor-host", scratch);
@@ -636,7 +636,7 @@ static void a_layer_with_no_hinted_version_is_refused_with_the_reinstall_fix(voi
     start_world("layer-unhinted", "{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}");
     install_plugin_in("scripted", TYPESCRIPT, NULL);
     install_plugin_in("compiled", FIXTURE_ONE, NULL);
-    require_plugins("[\"scripted\"]");
+    require_front_door("scripted");
     write_hint(FIXTURE_ONE "-host", "{\"libraries\":{}}");
     layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
     expect_refused(&answer, "no " FIXTURE_ONE "-host version is recorded", REINSTALL_FIX, "the unhinted layer");

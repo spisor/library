@@ -83,6 +83,18 @@ jobs:
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_l"'
+  # Without a random layout of memory, which the sanitizer cannot map on every kernel, without taking a file both
+  # threads read for something that orders them, and with its longest history: a race it forgot the other half of is
+  # not reported. The test of the keeper is left out: its two threads that wait end with the process, joined by nobody,
+  # which would be reported as a leak.
+  sanitized_threads:
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      toolchains: cmake
+      runners: '["ubuntu-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE_THREADS=ON'
+      cmake_build: '--build build --config Debug'
+      cmake_test: 'TSAN_OPTIONS=io_sync=0:history_size=7 setarch -R ctest --test-dir build --output-on-failure -C Debug -R "^host_(layers|session_caller)_test$"'
   release:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
@@ -156,9 +168,9 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
 
   neutral:
-    uses: intisy/workflows/.github/workflows/neutral-core.yml@d4e135add617b2ac1639244da4cd92734b94ad25
+    uses: intisy/workflows/.github/workflows/neutral.yml@67018dd07fab2897d56031acca3af3a66ff90171
     with:
-      commit: d4e135add617b2ac1639244da4cd92734b94ad25
+      commit: 67018dd07fab2897d56031acca3af3a66ff90171
 
   numbers:
     uses: intisy/workflows/.github/workflows/released-numbers.yml@adcfce49ecca43a8039a7d87fb26f846e1704752
@@ -167,11 +179,12 @@ jobs:
 
   promote:
     needs: [test, test_memory, test_memory_host, test_memory_more, sanitized, sanitized_memory, sanitized_memory_more,
-            sanitized_launches, release, release_memory, release_memory_host, release_memory_more, release_arm, parity,
-            neutral, numbers]
+            sanitized_launches, sanitized_threads, release, release_memory, release_memory_host, release_memory_more,
+            release_arm, parity, neutral, numbers]
     uses: intisy/workflows/.github/workflows/promote.yml@main
     with:
       neutral: true
+      neutral_check: neutral
     permissions:
       contents: write
       statuses: write
@@ -183,6 +196,7 @@ jobs:
     uses: intisy/workflows/.github/workflows/readme.yml@main
     with:
       neutral: true
+      neutral_check: neutral
     permissions:
       contents: write
       statuses: write

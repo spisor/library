@@ -45,13 +45,12 @@ cJSON *runtime_install_catalog_provenance(const char *cache, const char *id, con
     return provenance;
 }
 
-static cJSON *own_identity(const char *state, const char *id, const char *version, const cJSON *start) {
+static cJSON *own_identity(const char *state, const char *id, const char *version) {
     char *home = runtime_install_own_home(state, id);
     cJSON *identity = home == NULL ? NULL : cJSON_CreateObject();
     if (identity == NULL || cJSON_AddStringToObject(identity, "id", id) == NULL ||
         cJSON_AddStringToObject(identity, "version", version) == NULL || cJSON_AddStringToObject(identity, "home", home) == NULL ||
-        cJSON_AddFalseToObject(identity, "requiresCommand") == NULL || cJSON_AddArrayToObject(identity, "commands") == NULL ||
-        !runtime_install_copy_into(identity, "start", start)) {
+        cJSON_AddFalseToObject(identity, "requiresCommand") == NULL || cJSON_AddArrayToObject(identity, "commands") == NULL) {
         cJSON_Delete(identity);
         identity = NULL;
     }
@@ -59,10 +58,10 @@ static cJSON *own_identity(const char *state, const char *id, const char *versio
     return identity;
 }
 
-int runtime_install_register_own_host(const cJSON *places, const char *id, const char *version, const cJSON *start,
-                                      int is_lock_held, cJSON **refusal) {
+int runtime_install_register_own_host(const cJSON *places, const char *id, const char *version, int is_lock_held,
+                                      cJSON **refusal) {
     cJSON *provenance = runtime_install_catalog_provenance(runtime_json_text(places, "cache"), id, version, refusal);
-    cJSON *identity = provenance == NULL ? NULL : own_identity(runtime_json_text(places, "state"), id, version, start);
+    cJSON *identity = provenance == NULL ? NULL : own_identity(runtime_json_text(places, "state"), id, version);
     cJSON *environment = identity == NULL ? NULL : cJSON_CreateObject();
     runtime_hosts_registration_request request = {.state = runtime_json_text(places, "state"),
                                                   .identity = identity,

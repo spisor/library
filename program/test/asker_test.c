@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "asker.h"
 
 #include <stdio.h>
@@ -7,15 +11,31 @@
 #include "allocation.h"
 #include "check.h"
 #include "file_times.h"
+#include "pause.h"
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
 #include "spisor/mutex.h"
+
+#if defined(_WIN32)
+#define open_run(command) _popen(command, "rb")
+#define close_run(run) _pclose(run)
+#else
+#define open_run(command) popen(command, "r")
+#define close_run(run) pclose(run)
+#endif
 
 /** @file One question of a page: that its answer is never mixed up with an earlier one, and that it can be left. */
 
 #define PATIENT_MILLISECONDS 60000
 #define STARTED SCRATCH_PATH "/started"
 #define SAY(output, errors, code) "[\"say\", \"" output "\", \"" errors "\", \"" code "\"]"
+#define OUTLIVED SCRATCH_PATH "/outlived"
+#define OUTLIVE "[\"outlive\", \"" SCRATCH_PATH "\"]"
+/** Far below what a command that outlives takes. */
+#define AT_ONCE_MILLISECONDS 3000
+#define SAID_ON SCRATCH_PATH "/said-on"
+#define SAID_ON_BESIDE SCRATCH_PATH "/said-on-beside"
+#define SAY_ON "[\"say-on\", \"" SCRATCH_PATH "\"]"
 #define STAY "[\"stay\", \"" SCRATCH_PATH "\"]"
 #define SAY_LATE "[\"say-late\", \"" SCRATCH_PATH "\", \"3\"]"
 
@@ -50,10 +70,12 @@ static cJSON *read_said(const spisor_program_asked_place *place, const cli_quiet
 }
 
 static const char *const NO_WORDS[] = {NULL};
-static const spisor_program_question QUESTION = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 0};
-static const spisor_program_question CHANGE = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 1};
-static const spisor_program_question SHORT_QUESTION = {NO_WORDS, 1500, read_said, 0};
-static const spisor_program_question SHORT_CHANGE = {NO_WORDS, 1500, read_said, 1};
+static const spisor_program_question QUESTION = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 0, 0};
+static const spisor_program_question CHANGE = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 1, 0};
+static const spisor_program_question LASTING_QUESTION = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 0, 1};
+static const spisor_program_question LASTING_CHANGE = {NO_WORDS, PATIENT_MILLISECONDS, read_said, 1, 1};
+static const spisor_program_question SHORT_QUESTION = {NO_WORDS, 1500, read_said, 0, 0};
+static const spisor_program_question SHORT_CHANGE = {NO_WORDS, 1500, read_said, 1, 0};
 
 static int ask(spisor_program_asker *asker, const char *words) {
     cJSON *more = cJSON_Parse(words);
@@ -89,11 +111,12 @@ static void expect_failed(const spisor_program_answer *answer, const char *said,
     CHECK(fix == NULL || (told != NULL && strcmp(told, fix) == 0));
 }
 
-static void wait_until_started(void) {
+static void wait_for_mark(const char *path) {
     double end = runtime_now_milliseconds() + PATIENT_MILLISECONDS;
-    while (spisor_probe_file(STARTED) != SPISOR_FILE_PRESENT && runtime_now_milliseconds() < end) {
+    while (spisor_probe_file(path) != SPISOR_FILE_PRESENT && runtime_now_milliseconds() < end) {
+        runtime_pause_milliseconds(1);
     }
-    CHECK(spisor_probe_file(STARTED) == SPISOR_FILE_PRESENT);
+    CHECK(spisor_probe_file(path) == SPISOR_FILE_PRESENT);
 }
 
 /** An asker of question that is running words, which mark that they started. */
@@ -102,7 +125,7 @@ static spisor_program_asker *open_running(const spisor_program_asked_place *plac
     remove(STARTED);
     spisor_program_asker *asker = spisor_program_open_asker(place, question);
     CHECK(ask(asker, words));
-    wait_until_started();
+    wait_for_mark(STARTED);
     return asker;
 }
 
@@ -123,7 +146,7 @@ static void an_answer_comes_with_its_time_and_is_told(void) {
 
 static void the_words_of_the_question_come_first(void) {
     static const char *const WORDS[] = {"say", "pear", NULL};
-    const spisor_program_question question = {WORDS, PATIENT_MILLISECONDS, read_said, 0};
+    const spisor_program_question question = {WORDS, PATIENT_MILLISECONDS, read_said, 0, 0};
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
     spisor_program_asker *asker = spisor_program_open_asker(&place, &question);
     CHECK(ask(asker, "[\"\", \"0\"]"));
@@ -178,6 +201,7 @@ static void a_change_ends_beside_a_page_that_is_left(void) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, &bell, ring};
     spisor_program_asker *asker = open_running(&place, &CHANGE, SAY_LATE);
     spisor_program_leave_asker(asker);
+    CHECK(!ask(asker, SAY("plum", "", "0")));
     CHECK(!spisor_program_wait_for_asker(asker, 0));
     spisor_program_answer answer = settled(asker);
     expect_said(&answer, "aaa", "a change beside a page that is left");
@@ -190,15 +214,129 @@ static void a_change_ends_beside_a_page_that_is_left(void) {
     CHECK(times_rung(&bell) == 2);
 }
 
-static void a_change_cut_short_says_to_look_again(void) {
+/** Leaves by leave a question whose command goes on, which takes no time, and waits for the command to come to its end. */
+static void goes_on_without_the_asker(void (*leave)(spisor_program_asker *asker)) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    remove(OUTLIVED);
+    spisor_program_asker *asker = open_running(&place, &LASTING_QUESTION, OUTLIVE);
+    double left_at = runtime_now_milliseconds();
+    leave(asker);
+    CHECK(runtime_now_milliseconds() - left_at < AT_ONCE_MILLISECONDS);
+    CHECK(spisor_probe_file(OUTLIVED) != SPISOR_FILE_PRESENT);
+    wait_for_mark(OUTLIVED);
+}
+
+static void ask_another_and_close(spisor_program_asker *asker) {
+    spisor_program_leave_asker(asker);
+    CHECK(ask(asker, SAY("plum", "", "0")));
+    spisor_program_answer answer = settled(asker);
+    expect_said(&answer, "plum", "asked anew while the one before goes on");
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+}
+
+static void a_command_that_goes_on_outlives_its_question(void) {
+    goes_on_without_the_asker(ask_another_and_close);
+    goes_on_without_the_asker(spisor_program_close_asker);
+}
+
+static void what_goes_on_can_still_say_something(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    remove(SAID_ON);
+    remove(SAID_ON_BESIDE);
+    spisor_program_asker *asker = open_running(&place, &LASTING_QUESTION, SAY_ON);
+    spisor_program_leave_asker(asker);
+    CHECK(spisor_probe_file(SAID_ON) != SPISOR_FILE_PRESENT);
+    wait_for_mark(SAID_ON);
+    wait_for_mark(SAID_ON_BESIDE);
+    spisor_program_close_asker(asker);
+}
+
+static void one_that_may_go_on_is_answered_as_any_other(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    spisor_program_asker *asker = spisor_program_open_asker(&place, &LASTING_QUESTION);
+    CHECK(ask(asker, SAY("plum", "", "0")));
+    spisor_program_answer answer = settled(asker);
+    expect_said(&answer, "plum", "one that may go on");
+    spisor_program_free_answer(&answer);
+    CHECK(ask(asker, SAY("", "no plums left", "1")));
+    answer = settled(asker);
+    expect_failed(&answer, "no plums left", "ask graft");
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+}
+
+#define LEAVE_ONE "leave-one"
+
+/** What this test does when it is started with LEAVE_ONE: it ends while a question of its own goes on. */
+static int leave_one(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    spisor_program_close_asker(open_running(&place, &LASTING_QUESTION, OUTLIVE));
+    return check_failures;
+}
+
+/** @implNote The pipe ends only once no process holds the output of the one that left, as a terminal waits for it too. */
+static void what_goes_on_holds_nothing_of_the_program_that_left_it(const char *this_program) {
+    char command[1024];
+    CHECK((size_t)snprintf(command, sizeof command, "\"%s\" " LEAVE_ONE, this_program) < sizeof command);
+    remove(OUTLIVED);
+    FILE *output = open_run(command);
+    while (output != NULL && fgetc(output) != EOF) {
+    }
+    CHECK(output != NULL && close_run(output) == 0);
+    CHECK(spisor_probe_file(OUTLIVED) != SPISOR_FILE_PRESENT);
+    wait_for_mark(OUTLIVED);
+}
+
+static void a_change_ended_for_what_it_wrote_says_to_look_again(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    spisor_program_asker *asker = spisor_program_open_asker(&place, &LASTING_CHANGE);
+    CHECK(ask(asker, "[\"flood-on\", \"160000000\"]"));
+    spisor_program_answer answer = settled(asker);
+    expect_failed(&answer, "wrote more than anybody reads", SPISOR_PROGRAM_LOOK_AGAIN);
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+}
+
+static void a_change_that_goes_on_says_to_look_again(void) {
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
+    remove(OUTLIVED);
+    spisor_program_asker *asker = open_running(&place, &LASTING_CHANGE, OUTLIVE);
+    spisor_program_stop_asker(asker);
+    spisor_program_answer answer = look(asker);
+    expect_failed(&answer, "goes on by itself", SPISOR_PROGRAM_LOOK_AGAIN);
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+    wait_for_mark(OUTLIVED);
+}
+
+static void what_was_answered_stays_after_a_stop(const spisor_program_question *question) {
+    bell bell = {SPISOR_MUTEX_INIT, 0};
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, &bell, ring};
+    spisor_program_asker *asker = spisor_program_open_asker(&place, question);
+    CHECK(ask(asker, SAY("plum", "", "0")));
+    spisor_program_answer answer = settled(asker);
+    spisor_program_free_answer(&answer);
+    spisor_program_stop_asker(asker);
+    answer = look(asker);
+    expect_said(&answer, "plum", "stopped after its end");
+    spisor_program_free_answer(&answer);
+    spisor_program_close_asker(asker);
+    CHECK(times_rung(&bell) == 1);
+}
+
+static void a_change_cut_short_says_to_look_again(void) {
+    bell bell = {SPISOR_MUTEX_INIT, 0};
+    const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, &bell, ring};
     spisor_program_asker *asker = open_running(&place, &CHANGE, STAY);
     spisor_program_stop_asker(asker);
     CHECK(spisor_program_wait_for_asker(asker, 0));
     spisor_program_answer answer = look(asker);
     expect_failed(&answer, "stopped", SPISOR_PROGRAM_LOOK_AGAIN);
     spisor_program_free_answer(&answer);
+    CHECK(times_rung(&bell) == 1);
     spisor_program_close_asker(asker);
+    CHECK(times_rung(&bell) == 1);
 }
 
 static void what_takes_too_long_has_failed(void) {
@@ -229,7 +367,7 @@ static void a_program_that_is_not_there_has_failed(void) {
 }
 
 /** Fails each allocation in turn: the question is answered, or has failed or was never opened, and nothing is left. */
-static void answers_or_fails_without_memory(allocation_failure_mode mode) {
+static void answers_or_fails_without_memory(const spisor_program_question *question, allocation_failure_mode mode) {
     const spisor_program_asked_place place = {GRAFT_PATH, NULL, NULL, NULL, NULL};
     cJSON *words = cJSON_Parse(SAY("plum", "", "0"));
     int has_failed = 1;
@@ -238,7 +376,7 @@ static void answers_or_fails_without_memory(allocation_failure_mode mode) {
         memset(&answer, 0, sizeof answer);
         int64_t blocks = spisor_memory_live_blocks();
         fail_allocation(mode, attempt);
-        spisor_program_asker *asker = spisor_program_open_asker(&place, &QUESTION);
+        spisor_program_asker *asker = spisor_program_open_asker(&place, question);
         if (asker != NULL) {
             spisor_program_ask(asker, words);
             spisor_program_wait_for_asker(asker, PATIENT_MILLISECONDS);
@@ -255,19 +393,32 @@ static void answers_or_fails_without_memory(allocation_failure_mode mode) {
     cJSON_Delete(words);
 }
 
-int main(void) {
+int main(int count, char **arguments) {
     spisor_json_use_library_allocator();
+    if (count == 2 && strcmp(arguments[1], LEAVE_ONE) == 0) {
+        return leave_one();
+    }
     int64_t blocks = spisor_memory_live_blocks();
     an_answer_comes_with_its_time_and_is_told();
     the_words_of_the_question_come_first();
     a_failure_keeps_the_last_answer_as_an_earlier_one();
     a_question_that_is_left_was_never_asked();
     a_change_ends_beside_a_page_that_is_left();
+    a_command_that_goes_on_outlives_its_question();
+    what_goes_on_holds_nothing_of_the_program_that_left_it(arguments[0]);
+    what_goes_on_can_still_say_something();
+    one_that_may_go_on_is_answered_as_any_other();
+    a_change_ended_for_what_it_wrote_says_to_look_again();
+    a_change_that_goes_on_says_to_look_again();
+    what_was_answered_stays_after_a_stop(&QUESTION);
+    what_was_answered_stays_after_a_stop(&CHANGE);
     a_change_cut_short_says_to_look_again();
     what_takes_too_long_has_failed();
     a_program_that_is_not_there_has_failed();
-    answers_or_fails_without_memory(FAIL_ONE_ALLOCATION);
-    answers_or_fails_without_memory(FAIL_EVERY_LATER_ALLOCATION);
+    answers_or_fails_without_memory(&QUESTION, FAIL_ONE_ALLOCATION);
+    answers_or_fails_without_memory(&QUESTION, FAIL_EVERY_LATER_ALLOCATION);
+    answers_or_fails_without_memory(&LASTING_QUESTION, FAIL_ONE_ALLOCATION);
+    answers_or_fails_without_memory(&LASTING_QUESTION, FAIL_EVERY_LATER_ALLOCATION);
     CHECK(spisor_memory_live_blocks() == blocks);
     return check_summary("asker_test");
 }

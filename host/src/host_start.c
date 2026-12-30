@@ -31,7 +31,7 @@ cJSON *host_start_of(const host_context *context, const char *id, const char *co
                                            host_text(recorded, "entry"), arguments};
     cJSON *start = arguments == NULL ? NULL : runtime_entry_start(&request, refusal);
     if (registration != NULL && !cJSON_IsObject(recorded)) {
-        const char *parts[3] = {"the background host ", id, " records no start, so it cannot be started"};
+        const char *parts[3] = {"the host ", id, " records no start, so it cannot be started"};
         *refusal = cli_refusal(parts, 3, HOST_REINSTALL_FIX);
     }
     cJSON_Delete(arguments);
@@ -73,15 +73,5 @@ cJSON *host_layer_starts(const host_context *context, const char *loader_id, uin
     hosts->release_layer_start_answer(hosts->context, &answer);
     hosts->release_refusal(hosts->context, &declined);
     spisor_memory_release(environment);
-    return layers;
-}
-
-cJSON *host_session_layers(const host_context *context, const char *loader_id, cJSON **refusal) {
-    runtime_hosts_layer_start_request request = {.environment = context->environment, .loader_id = loader_id,
-                                                 .mode = RUNTIME_HOSTS_LAYER_SERVE, .names_unstartable = 1};
-    *refusal = NULL;
-    cJSON *answer = runtime_hosts_layer_start(&request, refusal);
-    cJSON *layers = cJSON_DetachItemFromObjectCaseSensitive(answer, "layers");
-    cJSON_Delete(answer);
     return layers;
 }

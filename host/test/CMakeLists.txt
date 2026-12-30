@@ -103,7 +103,7 @@ spisor_strict_warnings(keeping_application)
 if(NOT WIN32)
     target_link_libraries(keeping_program PUBLIC Threads::Threads)
 endif()
-foreach(name session_life_test session_repair_test session_keeper_test session_newer_test)
+foreach(name session_life_test session_repair_test session_keeper_test session_newer_test layers_test)
     host_test(${name})
     target_compile_definitions(${name} PRIVATE NUMBERS_PLUGIN_PATH="$<TARGET_FILE:session_numbers_plugin>"
         NUMBERS_LIBRARY_PATH="$<TARGET_FILE:session_numbers>"
@@ -116,6 +116,7 @@ foreach(name session_life_test session_repair_test session_keeper_test session_n
     endif()
 endforeach()
 
+target_sources(layers_test PRIVATE $<TARGET_OBJECTS:runtime_layers_definition>)
 target_compile_definitions(session_keeper_test PRIVATE
     KEEPING_APPLICATION_PATH="$<TARGET_FILE:keeping_application>")
 add_dependencies(session_keeper_test keeping_application)
@@ -169,6 +170,26 @@ foreach(part joining unstartable optional needed)
         set_tests_properties(out_of_memory_launch_session_${part}_${mode}_test PROPERTIES TIMEOUT 3000)
     endforeach()
 endforeach()
+add_executable(out_of_memory_layers_test out_of_memory_layers_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_runtime_objects} $<TARGET_OBJECTS:runtime_layers_definition>)
+target_link_libraries(out_of_memory_layers_test PRIVATE spisor_cli runtime_objects runtime_testing_objects
+    spisor_allocator_counting ${launch_session_libraries})
+runtime_link_naula(out_of_memory_layers_test)
+target_include_directories(out_of_memory_layers_test PRIVATE ${PROJECT_SOURCE_DIR}/test
+    ${PROJECT_SOURCE_DIR}/runtime/test ${PROJECT_SOURCE_DIR}/host/src ${PROJECT_SOURCE_DIR}/runtime/src
+    ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(out_of_memory_layers_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+spisor_strict_warnings(out_of_memory_layers_test)
+add_test(NAME out_of_memory_layers_test COMMAND out_of_memory_layers_test)
+set_tests_properties(out_of_memory_layers_test PROPERTIES TIMEOUT 1200)
+host_executable(session_caller_test session_caller_test session_caller_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_test_runtime_objects})
+target_link_libraries(session_caller_test PRIVATE runtime_testing_objects)
+target_include_directories(session_caller_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
+target_compile_definitions(session_caller_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME host_session_caller_test COMMAND session_caller_test)
+set_tests_properties(host_session_caller_test PROPERTIES TIMEOUT 300)
+
 if(WIN32)
     add_executable(out_of_memory_npm_shim_test out_of_memory_npm_shim_test.c $<TARGET_OBJECTS:host_objects>
         ${host_runtime_objects})
@@ -327,12 +348,15 @@ host_executable(variables_json_test variables_json_test variables_json_test.c $<
 target_include_directories(variables_json_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 add_test(NAME host_variables_json_test COMMAND variables_json_test)
 
-# The files that time a launch, built with clocks the test sets; the objects they are linked with read the real ones.
+# The file that times the layers of a launch, built with clocks the test sets; the objects it is linked with read the real
+# ones, and what it asks of the rest of a session stands in the test.
+set(sleeping_machine_objects ${host_test_runtime_objects})
+list(REMOVE_ITEM sleeping_machine_objects $<TARGET_OBJECTS:runtime_layers>)
 host_executable(sleeping_machine_test sleeping_machine_test sleeping_machine_test.c
-    ${PROJECT_SOURCE_DIR}/host/src/own_run.c ${PROJECT_SOURCE_DIR}/host/src/session_hanging.c ${host_test_runtime_objects})
+    ${PROJECT_SOURCE_DIR}/runtime/src/session_hanging.c ${sleeping_machine_objects})
 target_include_directories(sleeping_machine_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 target_compile_definitions(sleeping_machine_test PRIVATE runtime_now_milliseconds=set_wall_milliseconds
-    runtime_clock_milliseconds=set_awake_milliseconds SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}/sleeping-machine")
+    runtime_clock_milliseconds=set_awake_milliseconds)
 add_test(NAME host_sleeping_machine_test COMMAND sleeping_machine_test)
 
 host_executable(application_environment_test application_environment_test application_environment_test.c

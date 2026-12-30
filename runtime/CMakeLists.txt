@@ -1,5 +1,6 @@
 set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c src/remembered_settings.c src/log.c src/places.c src/user_home.c
-    src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/change_kinds.c src/path_comparison.c src/same_place.c
+    src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/registered_host.c
+    src/change_kinds.c src/path_comparison.c src/same_place.c
     src/changes.c src/changes_refusal.c src/entry_places.c src/abandoned_writes.c src/kept_beside.c src/process_alive.c
     src/hosts_lock.c src/hosts_lock_wait.c src/lock_wait.c src/lock_file_removal.c src/process_name.c src/install.c
     src/json_span.c src/json_with_comments.c src/json_style.c src/json_edit.c src/json_reread.c src/json_key_change.c
@@ -235,6 +236,28 @@ target_include_directories(runtime_processes PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_processes PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_processes)
 
+set(runtime_layers_sources src/launch_note.c src/launch_place.c src/launch_session.c src/starting_layers.c src/start_versions.c
+    src/layers_look.c src/layers_session.c src/open_requests.c src/said_queue.c src/session_caller.c src/session_ending.c src/session_forming.c src/session_hanging.c
+    src/session_joining.c src/session_look.c src/session_repair.c)
+if(WIN32)
+    list(APPEND runtime_layers_sources src/open_requests_windows.c)
+    set(runtime_layers_libraries Iphlpapi)
+else()
+    list(APPEND runtime_layers_sources src/open_requests_posix.c)
+endif()
+add_library(runtime_layers OBJECT ${runtime_layers_sources})
+add_library(runtime_layers_definition OBJECT src/layers_definition.c)
+add_library(runtime_ready_timeout OBJECT src/ready_timeout.c)
+add_library(runtime_ready_timeout_test_hook OBJECT src/ready_timeout.c)
+target_compile_definitions(runtime_ready_timeout_test_hook PRIVATE RUNTIME_READY_TIMEOUT_TEST_HOOK)
+set_target_properties(runtime_ready_timeout_test_hook PROPERTIES SPISOR_TEST_ONLY TRUE)
+foreach(target runtime_layers runtime_layers_definition runtime_ready_timeout runtime_ready_timeout_test_hook)
+    target_link_libraries(${target} PUBLIC runtime_objects)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    spisor_strict_warnings(${target})
+endforeach()
+
 set(runtime_hosts_sources src/application_home.c src/application_provenance.c
     src/hosts_register.c src/hosts_remove.c src/lists.c src/loader_installed.c
     src/overtaken_commands.c
@@ -300,7 +323,7 @@ set_target_properties(runtime_install_test_hooks PROPERTIES SPISOR_TEST_ONLY TRU
 set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c src/open_scopes.c src/own_contracts.c
     src/scope_config.c src/scope_secrets.c src/scope_paths.c src/scope_log.c src/log_queue.c src/log_writer.c
     src/standard_scope.c src/scope_http.c src/scope_routes.c src/scope_session.c src/session_teller.c src/http_access.c
-    src/access_setting.c src/http_transfer.c)
+    src/access_setting.c src/http_transfer.c src/http_fault.c)
 function(runtime_standard_objects target)
     add_library(${target} OBJECT ${runtime_standard_sources})
     target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
@@ -320,9 +343,10 @@ list(SORT runtime_described_headers)
 list(FILTER runtime_described_headers EXCLUDE REGEX "/pages[.]h$")
 set(spisor_contract_roles STATUS spisor_status REFUSAL spisor_refusal VALUE spisor_value TREE spisor_value_tree)
 foreach(service IN ITEMS paths identity marketplace places config settings log secrets registry changes commands install
-        fetch catalog cache updates boot processes hosts loader detect lists ui)
-    weivel_contract(runtime_text ${service} DEFINITION runtime_${service}_definition
-        ANSWERED_BY runtime_${service}_definition_of
+        fetch catalog cache updates boot processes.2 hosts.2 loader detect lists ui layers.0)
+    string(REGEX REPLACE "[.][0-9]+$" "" service_name ${service})
+    weivel_contract(runtime_text ${service} DEFINITION runtime_${service_name}_definition
+        ANSWERED_BY runtime_${service_name}_definition_of
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers} ${spisor_contract_roles})
 endforeach()
 weivel_contract(runtime_text pages.0 DEFINITION runtime_pages_definition
@@ -331,9 +355,10 @@ weivel_contract(runtime_text pages.0 DEFINITION runtime_pages_definition
     ${PROJECT_SOURCE_DIR}/include/runtime/environment.h ${PROJECT_SOURCE_DIR}/include/runtime/pages.h
     TEXT_OF ${PROJECT_SOURCE_DIR}/include/terminal/pages.contracts
     ${spisor_contract_roles})
-foreach(service IN ITEMS http routes session)
-    weivel_contract(runtime_text spisor.${service} DEFINITION runtime_${service} MADE_AT_RUN_TIME
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/${service}.h
+foreach(service IN ITEMS http.2 routes session)
+    string(REGEX REPLACE "[.][0-9]+$" "" service_name ${service})
+    weivel_contract(runtime_text spisor.${service} DEFINITION runtime_${service_name} MADE_AT_RUN_TIME
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/${service_name}.h
         ${spisor_contract_roles})
 endforeach()
 set(runtime_standard_headers ${weivel_standard_SOURCE_DIR}/include/weivel)
@@ -375,6 +400,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(runtime_shipped_object_libraries runtime_objects runtime_change_reversal runtime_commands runtime_path_entry runtime_secret_store
     runtime_fetch runtime_identity runtime_install_by_id runtime_marketplace_build
     runtime_marketplace_reading runtime_catalog runtime_catalog_refresh runtime_cache runtime_updates runtime_processes
+    runtime_layers runtime_layers_definition runtime_ready_timeout
     runtime_hosts runtime_hosts_definition runtime_processes_definition runtime_ui runtime_pages runtime_install runtime_text runtime_standard
     runtime_standard_host)
 set(runtime_shipped_objects "")
@@ -429,7 +455,8 @@ function(runtime_shared_library target)
     target_compile_definitions(${target} PRIVATE RUNTIME_BUILDING)
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(${target} PRIVATE spisor_library spisor_allocator ${runtime_secret_store_libraries}
-        ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries} ${runtime_random_libraries})
+        ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries} ${runtime_random_libraries}
+        ${runtime_layers_libraries})
     runtime_link_naula(${target} ${naula_hooks})
     set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -474,4 +501,4 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 endif()
 
 set_property(GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES ${runtime_secret_store_libraries}
-    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
+    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries} ${runtime_layers_libraries})

@@ -3,8 +3,8 @@
 
 /**
  * @file
- * runtime's `spisor.routes`: the one route deciding which way every plugin's `spisor.http` request leaves, directly or through a
- * proxy. A scope answers it under the id RUNTIME_ROUTES_SERVICE, beside `spisor.http`, only to a plugin whose access holds a
+ * runtime's `spisor.routes`: the one route deciding which way every plugin's `spisor.http.2` request leaves, directly or through a
+ * proxy. A scope answers it under the id RUNTIME_ROUTES_SERVICE, beside `spisor.http.2`, only to a plugin whose access holds a
  * `network` entry of mode `route` with the target `any`. No library declares it and no function answers it: a scope
  * makes one for each such plugin, described by runtime's description of runtime_routes.
  *
@@ -108,7 +108,9 @@ typedef struct runtime_route {
      * Hears what became of a request it chose a way for, on the thread whose `open` sent it: SUCCEEDED once when its
      * response's head arrived, or FAILED once when its transfer failed on the network or at its proxy before that. A
      * request cancelled, ended by its scope's release, stopped at a redirect its plugin's access does not name, or
-     * that ran out of memory before its head is heard of not at all. LIMITED is heard once for each report of the
+     * that ran out of memory before its head is heard of not at all, and neither is one whose certificate the system
+     * refused: the server or its url may be at fault as well as a proxy that opens TLS itself, so a route that keeps a
+     * list of proxies cannot tell from here that one of them does. LIMITED is heard once for each report of the
      * requesting plugin, through `http`'s `limited`. Nothing is heard once the route ended.
      *
      * @return any answer; it is not read.

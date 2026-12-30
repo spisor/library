@@ -21,18 +21,23 @@ typedef struct runtime_scope_directories {
     char *plugin;
 } runtime_scope_directories;
 
-typedef struct runtime_scope_response runtime_scope_response;
-
 /**
- * The responses of a scope's `http` still open, `count` of them, so the scope's release ends every one, `ended` once it
- * has, after which no response opens.
+ * The bodies of a scope's `http` that hold one of its places, from `first` on, `count` of them: each until it was
+ * released and its transfer is over. `ending` of them are released and their transfer is not over yet, and `running`
+ * transfers have a thread at work. `finished` is the last whose thread said so and is still to be joined. `changed`
+ * wakes whoever waits for a transfer to be over. `ended` is set once the scope's release began, after which no response
+ * opens.
  */
-typedef struct runtime_scope_responses {
+typedef struct runtime_scope_bodies {
     spisor_mutex lock;
-    runtime_scope_response *first;
+    runtime_condition changed;
+    runtime_http_body *first;
+    runtime_http_body *finished;
     size_t count;
+    size_t ending;
+    size_t running;
     int ended;
-} runtime_scope_responses;
+} runtime_scope_bodies;
 
 /**
  * The calls running on a scope, `running` of them, which its release waits for, `ended` once the release began, after
@@ -48,7 +53,7 @@ typedef struct runtime_scope_calls {
 /**
  * One plugin's scope, which the scope's `storage` holds: the definitions it answers, each with this scope as its
  * `context`, the further services `services` lists, `service_count` of them (its `http`, its `session`, and its
- * `routes` when the plugin's access grants routes), and what they read. Nothing in it but `references`, `responses` and
+ * `routes` when the plugin's access grants routes), and what they read. Nothing in it but `references`, `bodies` and
  * `calls`, which their locks guard, and `opened_before`, which open_scopes.h keeps, changes after the open, so every
  * operation reads it from any thread.
  *
@@ -76,7 +81,7 @@ typedef struct runtime_plugin_scope {
     int settings_seen;
     weivel_standard_scope_service services[3];
     size_t service_count;
-    runtime_scope_responses responses;
+    runtime_scope_bodies bodies;
     runtime_scope_calls calls;
     runtime_owned_scope_host host;
     runtime_scope_manifest manifest;

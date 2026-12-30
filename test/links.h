@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "check.h"
 
@@ -63,6 +64,29 @@ static inline int is_link(const char *path) {
 
 static inline int create_link(const char *link_path, const char *target_path) {
     return create_link_of(link_path, target_path, 0);
+}
+
+/** Has link lead to folder: a junction on Windows, which any user may make, elsewhere a symbolic link. */
+static inline void link_folder(const char *folder, const char *link) {
+#if defined(_WIN32)
+    char command[3000];
+    snprintf(command, sizeof command, "mklink /J \"%s\" \"%s\" >NUL", link, folder);
+    for (char *at = strchr(command, '"'); *at != '\0'; at++) {
+        *at = *at == '/' ? '\\' : *at;
+    }
+    CHECK(system(command) == 0);
+#else
+    CHECK(symlink(folder, link) == 0);
+#endif
+}
+
+/** Removes a link to a folder and nothing it leads to; 0 when none stood there. */
+static inline int remove_folder_link(const char *link) {
+#if defined(_WIN32)
+    return is_link(link) && RemoveDirectoryA(link) != 0;
+#else
+    return is_link(link) && unlink(link) == 0;
+#endif
 }
 
 static int links_skipped = 0;

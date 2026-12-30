@@ -41,6 +41,7 @@ foreach(name paths_test settings_test log_test places_test)
 endforeach()
 
 # The stamper built with clocks the test sets; what it is linked with reads the real ones.
+runtime_test(said_queue_test ${PROJECT_SOURCE_DIR}/runtime/src/said_queue.c $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(run_stamper_test ${PROJECT_SOURCE_DIR}/runtime/src/run_stamper.c $<TARGET_OBJECTS:runtime_secret_store>)
 target_compile_definitions(run_stamper_test PRIVATE runtime_now_milliseconds=set_wall_milliseconds
     runtime_clock_milliseconds=set_awake_milliseconds)
@@ -56,6 +57,14 @@ runtime_test_with_allocator(scope_http_test spisor_allocator_counting TEST_HOOKS
 target_link_libraries(scope_http_test PRIVATE weivel_standard)
 if(WIN32)
     target_link_libraries(scope_http_test PRIVATE Ws2_32)
+endif()
+find_program(RUNTIME_TEST_OPENSSL openssl)
+if(RUNTIME_TEST_OPENSSL)
+    target_sources(scope_http_test PRIVATE ${download_SOURCE_DIR}/test/openssl_program.c)
+    target_include_directories(scope_http_test PRIVATE ${download_SOURCE_DIR}/test)
+    target_compile_definitions(scope_http_test PRIVATE DOWNLOAD_TEST_OPENSSL="${RUNTIME_TEST_OPENSSL}")
+else()
+    message(WARNING "scope_http_test leaves out the refused certificate, which it makes with the openssl program")
 endif()
 runtime_test_with_allocator(scope_endpoints_test spisor_allocator_counting http_fixture.c
     $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)

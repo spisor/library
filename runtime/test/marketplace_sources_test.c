@@ -14,6 +14,7 @@
 #include "marketplace_name_lookup.h"
 #include "marketplace_read.h"
 #include "marketplace_sources.h"
+#include "proxy_environment.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "hooks.h"
@@ -501,20 +502,8 @@ static void run_without_a_server(void) {
     lookup_refuses_an_unusable_call();
 }
 
-#if !defined(_WIN32)
-static void clear_proxy_environment(void) {
-    const char *names[] = {"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy",
-                           "ALL_PROXY",  "no_proxy",   "NO_PROXY"};
-    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
-        unsetenv(names[index]);
-    }
-}
-#endif
-
 int main(void) {
-#if !defined(_WIN32)
     clear_proxy_environment();
-#endif
     snprintf(scratch, sizeof scratch, "%s/marketplace-sources-%d", RUNTIME_SCRATCH_PATH, (int)current_process_id());
     start_empty_directory(scratch);
     download_allow_plain_http(1);

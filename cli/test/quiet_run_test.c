@@ -54,8 +54,16 @@ static cli_quiet_run run_of(const char *const *words) {
     return run;
 }
 
+/** Makes run one that can be left, which only one with a stop is, or with 0 one that cannot. */
+static void let_be_left(cli_quiet_run *run, int may_be_left) {
+    run->stop = may_be_left ? cli_open_quiet_stop() : NULL;
+    run->may_be_left = may_be_left;
+    CHECK(!may_be_left || run->stop != NULL);
+}
+
 static void finish(cli_quiet_run *run, cli_quiet_answer *answer) {
     cJSON_Delete((cJSON *)run->arguments);
+    cli_free_quiet_stop(run->stop);
     cli_free_quiet_answer(answer);
 }
 
@@ -104,24 +112,71 @@ static void has_a_standard_input_that_is_at_its_end(void) {
     finish(&run, &answer);
 }
 
-static void cuts_what_is_too_long_and_says_so(void) {
+static void cuts_what_is_too_long_of(int may_be_left) {
     cli_quiet_run run = run_of((const char *const[]){"flood", "200000", NULL});
+    let_be_left(&run, may_be_left);
     cli_quiet_answer answer = answer_of(&run);
     CHECK(answer.output != NULL && strlen(answer.output) == MOST_BYTES && answer.is_output_cut);
     CHECK(answer.errors != NULL && strlen(answer.errors) == CLI_QUIET_ERRORS_BYTES && answer.is_errors_cut);
     finish(&run, &answer);
 
     run = run_of((const char *const[]){"flood", "4096", NULL});
+    let_be_left(&run, may_be_left);
     run.most_bytes = 4096;
     answer = answer_of(&run);
     CHECK(answer.output != NULL && strlen(answer.output) == 4096 && !answer.is_output_cut && !answer.is_errors_cut);
     finish(&run, &answer);
 
     run = run_of((const char *const[]){"say", "\xC3\xA9\xC3\xA9", "", "0", NULL});
+    let_be_left(&run, may_be_left);
     run.most_bytes = 3;
     answer = answer_of(&run);
     check_text(answer.output, "\xC3\xA9", "whole characters");
     CHECK(answer.is_output_cut);
+    finish(&run, &answer);
+}
+
+static void cuts_what_is_too_long_and_says_so(void) {
+    cuts_what_is_too_long_of(0);
+    cuts_what_is_too_long_of(1);
+}
+
+static void ends_one_that_fills_the_disk(void) {
+    cli_quiet_run run = run_of((const char *const[]){"flood-on", "160000000", NULL});
+    cli_quiet_answer none = {0};
+    let_be_left(&run, 1);
+    expect_refusal(&run, "it wrote more than anybody reads and was stopped");
+    finish(&run, &none);
+}
+
+#if defined(_WIN32)
+#define TEMPORARY_FOLDER_NAME "TMP"
+#else
+#define TEMPORARY_FOLDER_NAME "TMPDIR"
+#endif
+
+/** Names folder, NULL for none, as the system's temporary folder of this process. */
+static void name_temporary_folder(const char *folder) {
+#if defined(_WIN32)
+    CHECK(_putenv_s(TEMPORARY_FOLDER_NAME, folder == NULL ? "" : folder) == 0);
+#else
+    CHECK((folder == NULL ? unsetenv(TEMPORARY_FOLDER_NAME) : setenv(TEMPORARY_FOLDER_NAME, folder, 1)) == 0);
+#endif
+}
+
+static void names_the_temporary_folder_that_takes_no_file(void) {
+    const char *named = getenv(TEMPORARY_FOLDER_NAME);
+    char before[4096];
+    snprintf(before, sizeof before, "%s", named == NULL ? "" : named);
+    cli_quiet_run run = run_of((const char *const[]){"say", "a pear", "", "0", NULL});
+    let_be_left(&run, 1);
+    name_temporary_folder(SCRATCH_PATH "/no shed");
+    expect_refusal(&run, "no shed");
+    expect_refusal(&run, "the temporary folder takes no file");
+    run.may_be_left = 0;
+    cli_quiet_answer answer = answer_of(&run);
+    check_text(answer.output, "a pear", "one that needs no file");
+    name_temporary_folder(named == NULL ? NULL : before);
     finish(&run, &answer);
 }
 
@@ -347,7 +402,6 @@ static const char *is_stopped_from_another_thread(void) {
     join_thread(thread);
     CHECK(is_marked(folder, "started"));
     expect_refusal(&run, "it was stopped");
-    cli_free_quiet_stop(request.stop);
     finish(&run, &none);
     return folder;
 }
@@ -405,8 +459,9 @@ static void refuses_what_another_batch_file_would_cut(void) {
 #endif
 
 /** Fails each allocation in turn: the run answers, or says that memory ran out and leaves nothing. */
-static void answers_or_says_that_memory_ran_out(allocation_failure_mode mode) {
+static void answers_or_says_that_memory_ran_out_of(int may_be_left, allocation_failure_mode mode) {
     cli_quiet_run run = run_of((const char *const[]){"say", "a pear", "ripe", "0", NULL});
+    let_be_left(&run, may_be_left);
     int has_failed = 1;
     for (uint64_t attempt = 1; has_failed && check_failures == 0; attempt++) {
         cli_quiet_answer answer;
@@ -425,7 +480,12 @@ static void answers_or_says_that_memory_ran_out(allocation_failure_mode mode) {
         cli_free_quiet_answer(&answer);
         CHECK(spisor_memory_live_blocks() == blocks);
     }
-    cJSON_Delete((cJSON *)run.arguments);
+    finish(&run, &(cli_quiet_answer){0});
+}
+
+static void answers_or_says_that_memory_ran_out(allocation_failure_mode mode) {
+    answers_or_says_that_memory_ran_out_of(0, mode);
+    answers_or_says_that_memory_ran_out_of(1, mode);
 }
 
 static void says_of_a_program_not_started_that_it_may_still_run(void) {
@@ -445,6 +505,8 @@ int main(void) {
     answers_both_streams_and_the_exit_code();
     has_a_standard_input_that_is_at_its_end();
     cuts_what_is_too_long_and_says_so();
+    ends_one_that_fills_the_disk();
+    names_the_temporary_folder_that_takes_no_file();
     runs_in_the_folder_it_is_given();
     runs_under_the_environment_it_is_given();
     refuses_a_program_that_is_not_there();

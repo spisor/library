@@ -12,21 +12,25 @@
 #include "cli/refusal.h"
 #include "wide_path.h"
 
-static int has_extension(const char *path) {
-    const char *name = path + strlen(path);
+/** Whether the shell takes path for the file it names: one without an extension or with an ending dot it does not. */
+static int is_named_whole(const char *path) {
+    const char *end = path + strlen(path);
+    const char *name = end;
     while (name > path && strchr("/\\:", name[-1]) == NULL) {
         name--;
     }
-    return strchr(name, '.') != NULL;
+    return strchr(name, '.') != NULL && strchr(". ", end[-1]) == NULL;
 }
 
-/** The error Windows itself would name for the file at path, which only the command shell starts; 0 where it can. */
-static DWORD error_of(const wchar_t *path, int is_named_whole) {
-    DWORD attributes = GetFileAttributesW(path);
-    return attributes == INVALID_FILE_ATTRIBUTES          ? GetLastError()
-           : (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? ERROR_ACCESS_DENIED
-           : !is_named_whole                              ? ERROR_BAD_EXE_FORMAT
-                                                          : ERROR_SUCCESS;
+/** The error Windows names when the file at path, no folder and no link to nothing, is opened to be read; 0 for none. */
+static DWORD error_of(const wchar_t *path) {
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        return GetLastError();
+    }
+    CloseHandle(file);
+    return ERROR_SUCCESS;
 }
 
 /**
@@ -39,8 +43,11 @@ static int is_startable(const char *command, cJSON **refusal) {
     if (path == NULL) {
         return 0;
     }
-    DWORD error = error_of(path, has_extension(command));
+    DWORD error = error_of(path);
     spisor_memory_release(path);
+    if (error == ERROR_SUCCESS && !is_named_whole(command)) {
+        error = ERROR_BAD_EXE_FORMAT;
+    }
     if (error != ERROR_SUCCESS) {
         snprintf(reason, sizeof reason, "Windows error %lu", (unsigned long)error);
         *refusal = cli_start_refusal(command, reason);

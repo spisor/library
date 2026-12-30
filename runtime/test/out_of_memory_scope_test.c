@@ -252,6 +252,13 @@ static const runtime_http *http_of(const weivel_standard_scope *scope) {
     return scope->services != NULL && scope->service_count == 2 ? scope->services[0].definition : NULL;
 }
 
+/** Releases what an open answered: its headers, then its body. */
+static void release_answer(const runtime_http *http, runtime_http_response *response) {
+    runtime_http_body *body = response->body;
+    http->release_response(http->context, response);
+    http->release_body(http->context, body);
+}
+
 static spisor_status run_http_refused(void) {
     const runtime_http *http = http_of(&opened);
     runtime_http_request request = SPISOR_INIT(runtime_http_request);
@@ -265,7 +272,7 @@ static spisor_status run_http_refused(void) {
     status = empty_unless_answered(status, &response, sizeof response);
     put(refusal.detail);
     put(refusal.fix);
-    http->release_response(http->context, &response);
+    release_answer(http, &response);
     http->release_refusal(http->context, &refusal);
     return status;
 }
@@ -279,7 +286,7 @@ static spisor_status read_to_end(const runtime_http *http, const runtime_http_re
     while (status == SPISOR_OK) {
         runtime_http_chunk chunk;
         start_empty(&chunk, sizeof chunk);
-        status = http->read(http->context, response, &chunk, refusal);
+        status = http->read(http->context, response->body, &chunk, refusal);
         status = empty_unless_answered(status, &chunk, sizeof chunk);
         length += chunk.length;
         http->release_chunk(http->context, &chunk);
@@ -311,10 +318,11 @@ static spisor_status read_through(const runtime_http *http) {
     status = empty_unless_answered(status, &response, sizeof response);
     if (status == SPISOR_OK) {
         put(response.headers[0].value);
+        CHECK(response.all_headers != NULL && response.all_header_count == 4);
         status = read_to_end(http, &response, &refusal);
     }
     put(refusal.detail);
-    http->release_response(http->context, &response);
+    release_answer(http, &response);
     http->release_refusal(http->context, &refusal);
     http->release_cancel(http->context, cancel);
     return status;
@@ -485,8 +493,8 @@ int main(void) {
         {"http's open refused", run_http_refused, 1, SPISOR_REFUSED, NULL},
         {"http's open refused, naming what is left out", run_http_left_out, 0, SPISOR_REFUSED, NULL},
         {"http's open and read in a scope of its own", run_http_read, 0, SPISOR_OK, NULL}};
-    http_route route = {"/case", 200, "X-Case: answered\r\n", HTTP_BODY, sizeof HTTP_BODY - 1, HTTP_ROUTE_BODY_LENGTH,
-                        NULL, NULL, 0, 0};
+    http_route route = {"/case", 200, "X-Case: answered\r\nX-Case: again\r\n", HTTP_BODY, sizeof HTTP_BODY - 1,
+                        HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
     http_fixture *server;
     char manifest[1024];
     spisor_json_use_library_allocator();

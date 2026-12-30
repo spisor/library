@@ -269,6 +269,12 @@ static inline void list_library(install_base *base, const char *id, const char *
     list_file(base, catalog_item(base, id, "library", NULL, version), id, version, "library.bin", id, 1);
 }
 
+/** The libraries every install takes, whatever is asked for. */
+static inline void list_own_libraries(install_base *base, const char *version) {
+    list_library(base, "runtime", version);
+    list_library(base, "forebay-library", version);
+}
+
 static inline void list_host(install_base *base, const char *id, const char *version, const char *runtime,
                              const char *host_json) {
     list_file(base, catalog_item(base, id, "host", runtime, version), id, version, "host.json",

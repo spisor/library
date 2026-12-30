@@ -21,9 +21,6 @@
 /** The {message, fix} refusal a definition filled; NULL for an empty refusal, as OUT_OF_MEMORY leaves it. */
 cJSON *host_refusal_json(const spisor_refusal *refusal);
 
-/** A registration as the record registry stores it; NULL when memory runs out or a value cannot be written. */
-cJSON *host_registration_json(const runtime_registration *registration);
-
 /** The hosts of the state place as {hosts: [{registration, orphan}], unreadable: [id]}; NULL with *refusal set. */
 cJSON *host_listing_of(const char *state, cJSON **refusal);
 

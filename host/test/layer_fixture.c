@@ -48,8 +48,8 @@ static void record_start(const host_context *context, int count, char **argument
 }
 
 /**
- * The layer's language when it runs as `<runtime binary> <language> <loader id>`, as every layer start ends; NULL for a
- * background host, started with its id alone.
+ * The layer's language when it runs as `<runtime binary> <language> <loader id>`, as every layer start ends; NULL
+ * otherwise.
  */
 static const char *layer_language(int count, char **arguments) {
     const char *language = count >= 4 ? arguments[count - 2] : NULL;
@@ -58,8 +58,7 @@ static const char *layer_language(int count, char **arguments) {
 
 /**
  * The identity the fixture publishes and is held under, as a real run's is: the loader's for the layer whose language
- * SPISOR_FIXTURE_FRONT_DOOR names, typescript by default, `<loader>.<language>` for any other layer, and a background
- * host's own id.
+ * SPISOR_FIXTURE_FRONT_DOOR names, typescript by default, and `<loader>.<language>` for any other layer.
  */
 static char *identity_of(const host_context *context, int count, char **arguments) {
     const char *language = layer_language(count, arguments);
@@ -75,22 +74,17 @@ static char *identity_of(const host_context *context, int count, char **argument
     return identity;
 }
 
-/** Appends `@<language>` to every value of environment, so a test reads which layer published what it sees. */
-static void tag_with_language(cJSON *environment, const char *language) {
-    cJSON *variable;
-    cJSON_ArrayForEach(variable, environment) {
-        char tagged[1024];
-        if (cJSON_IsString(variable)) {
-            snprintf(tagged, sizeof tagged, "%s@%s", variable->valuestring, language);
-            cJSON_SetValuestring(variable, tagged);
-        }
-    }
+/** Appends `@<language>` to the address of front_door, so a test reads which layer published what it sees. */
+static void tag_with_language(cJSON *front_door, const char *language) {
+    char tagged[1024];
+    snprintf(tagged, sizeof tagged, "%s@%s", host_text(front_door, "address"), language);
+    cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(front_door, "address"), tagged);
 }
 
 /**
  * Publishes the ready record a session host does on every start, through the library as the real one does: a refusal
- * when SPISOR_FIXTURE_READY is refuse or SPISOR_FIXTURE_REFUSING names the layer's language, each value tagged with
- * the layer's language when SPISOR_FIXTURE_TAG_LAYER is set.
+ * when SPISOR_FIXTURE_READY is refuse or SPISOR_FIXTURE_REFUSING names the layer's language, else the front door it
+ * holds, {address, authorization?}, the address tagged with the layer's language when SPISOR_FIXTURE_TAG_LAYER is set.
  */
 static void publish_ready(const host_context *context, const char *host_id, const char *language) {
     const char *configured = host_text(context->environment, "SPISOR_FIXTURE_READY");
@@ -101,26 +95,22 @@ static void publish_ready(const host_context *context, const char *host_id, cons
     if (strcmp(mode, "none") == 0) {
         return;
     }
-    const runtime_processes_definition *processes = runtime_processes_definition_of();
-    runtime_processes_ready_argument argument = SPISOR_INIT(runtime_processes_ready_argument);
-    cJSON *environment = strcmp(mode, "refuse") == 0 || mode[0] == 0 ? NULL : cJSON_Parse(mode);
-    if (environment != NULL && language != NULL &&
+    cJSON *front_door = strcmp(mode, "refuse") == 0 || mode[0] == 0 ? NULL : cJSON_Parse(mode);
+    if (front_door != NULL && language != NULL &&
         host_text(context->environment, "SPISOR_FIXTURE_TAG_LAYER") != NULL) {
-        tag_with_language(environment, language);
+        tag_with_language(front_door, language);
     }
-    runtime_variable *variables =
-        environment == NULL ? NULL : host_variables_of(environment, &argument.environment_count);
-    argument.state = context->state;
-    argument.host_id = host_id;
-    argument.pid = (int64_t)host_process_id();
-    argument.environment = variables;
-    if (strcmp(mode, "refuse") == 0) {
-        argument.refused = "the fixture session host refused";
-        argument.fix = "the fixture fix";
-    }
-    processes->ready(processes->context, &argument, NULL);
-    spisor_memory_release(variables);
-    cJSON_Delete(environment);
+    int is_refusing = strcmp(mode, "refuse") == 0;
+    runtime_processes_publication publication = {.state = context->state,
+                                                 .host_id = host_id,
+                                                 .pid = host_process_id(),
+                                                 .front_door = front_door,
+                                                 .refused = is_refusing ? "the fixture session host refused" : NULL,
+                                                 .fix = is_refusing ? "the fixture fix" : NULL};
+    cJSON *refusal = NULL;
+    runtime_processes_ready(&publication, &refusal);
+    cJSON_Delete(refusal);
+    cJSON_Delete(front_door);
 }
 
 static int prune_says_exit(const host_context *context, const char *host_id, double interval) {
@@ -180,11 +170,10 @@ static int run_action(int count, char **arguments, int with_result) {
 }
 
 /**
- * A host's language layer as the tests need one, run as a native background host <host-id>, as a native layer
- * <runtime binary> <language> <loader id>, or as the JS runtime the cache records, <entry> <runtime binary> <language>
- * <loader id>: loops on processes.prune for its identity until it is told to exit. SPISOR_FIXTURE_START_DELAY
- * milliseconds pass before it records its start, as a slow process start would let them. Asked -p for its version, as
- * install asks a node, it answers one.
+ * A host's language layer as the tests need one, run as a native layer <runtime binary> <language> <loader id>, or
+ * as the JS runtime the cache records, <entry> <runtime binary> <language> <loader id>: loops on processes.prune for its
+ * identity until it is told to exit. SPISOR_FIXTURE_START_DELAY milliseconds pass before it records its start, as a slow
+ * process start would let them. Asked -p for its version, as install asks a node, it answers one.
  */
 static int run(int count, char **arguments) {
     if (count >= 2 && strcmp(arguments[1], "-p") == 0) {

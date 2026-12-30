@@ -21,18 +21,19 @@
     { "id": "cache", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "updates", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "boot", "revision": 1, "hostOnly": true, "kind": "definition" },
-    { "id": "processes", "revision": 2, "hostOnly": true, "kind": "definition" },
-    { "id": "hosts", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "processes.2", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "hosts.2", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "loader", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "detect", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "lists", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "ui", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "layers.0", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "pages.0", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "weivel.host", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "weivel.scope", "revision": 1, "hostOnly": true, "kind": "definition" }
   ],
   "madeAtRunTime": [
-    { "id": "spisor.http", "revision": 1 },
+    { "id": "spisor.http.2", "revision": 1 },
     { "id": "spisor.routes", "revision": 1 },
     { "id": "spisor.session", "revision": 1 }
   ]

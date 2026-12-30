@@ -226,7 +226,7 @@ static int agrees(const program_action_caller *caller, const program_action *req
  * for an action that cannot run.
  *
  * @implNote A manifest that cannot be read here refuses nothing by itself: the start of a loader refuses every input of
- * such a plugin, and a background host's plugins need not be installed in this cache.
+ * such a plugin, and the plugins of a host that records its own start need not be installed in this cache.
  */
 static int read_secrets(const program_action_caller *caller, const program_action *request, int in_session_host,
                         cJSON **secrets, cJSON **manifest, char **reach, cJSON **refusal) {
@@ -288,7 +288,7 @@ static int run_start(const cJSON *start, const cJSON *secrets, int *exit_code, c
  * whose result is printed once the child exited 0 and the file removed before answering.
  *
  * @param asks set to whether its result asks for one more input.
- * @implNote A background host's recorded start is the archived host's, which takes no result path.
+ * @implNote A recorded start takes no result path.
  */
 static int run_action(const program_action_caller *caller, const char *host_id, const char *const *action_arguments,
                       int in_session_host, const cJSON *secrets, int *asks) {

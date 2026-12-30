@@ -1,6 +1,4 @@
 #include "own_run.h"
-#include "cli/refusal.h"
-#include "cli/output.h"
 #include "allocation.h"
 
 #include <stdlib.h>
@@ -14,6 +12,8 @@
 #include "file_times.h"
 #include "cli/own_executable.h"
 #include "paths.h"
+#include "refusal_json.h"
+#include "run_records.h"
 #include "runtime/processes.h"
 #include "path_separator.h"
 
@@ -67,18 +67,23 @@ static char *final_path(const char *path) {
 
 #endif
 
-static void report(const char *executable, const char *problem) {
-    cli_write(1, "spisor cannot keep the spisor-host version it runs from a sweep: ");
-    cli_write(1, executable);
-    cli_write(1, problem);
-    cli_write(1, "\nfix: run spisor-host from <cache>/bundles/spisor-host/<version>/, as spisor-boot does\n");
+static void report(const own_run *run, const char *executable, const char *problem, const char *fix) {
+    const char *parts[5] = {"spisor cannot keep the ", run->id, " version it runs from a sweep: ", executable, problem};
+    runtime_say(run->caller, parts, 5, fix);
 }
 
-/** The version segment of the executable below cache/bundles/spisor-host, freed; NULL outside it. */
-static char *own_version(const host_context *context) {
+static void report_elsewhere(const own_run *run, const char *executable, const char *problem) {
+    const char *way_out[5] = {"run ", run->id, " from <cache>/bundles/", run->id, "/<version>/, as spisor-boot does"};
+    char *fix = spisor_joined_text(way_out, 5);
+    report(run, executable, problem, fix);
+    spisor_memory_release(fix);
+}
+
+/** The version segment of the executable below the bundles of the program, freed; NULL outside it. */
+static char *own_version(const own_run *run) {
     char *executable = cli_own_executable();
-    const char *segments[2] = {"bundles", RUNTIME_ECOSYSTEM_HOST_ID};
-    char *joined = runtime_cache_resolve(context->cache, segments, 2);
+    const char *segments[2] = {"bundles", run->id};
+    char *joined = runtime_cache_resolve(run->context->cache, segments, 2);
     char *folder = joined == NULL ? NULL : final_path(joined);
     char *resolved = executable == NULL ? NULL : final_path(executable);
     char *version = NULL;
@@ -93,7 +98,7 @@ static char *own_version(const host_context *context) {
             memcpy(version, start, length);
             version[length] = 0;
         } else {
-            report(executable, " lies in the bundles folder but in no version of it");
+            report_elsewhere(run, executable, " lies in the bundles folder but in no version of it");
         }
     }
     spisor_memory_release(resolved);
@@ -105,14 +110,14 @@ static char *own_version(const host_context *context) {
 
 static char *recorded(const own_run *run, const char *version) {
     const runtime_processes_definition *processes = runtime_processes_definition_of();
-    runtime_item_version ran = {RUNTIME_ECOSYSTEM_HOST_ID, version};
+    runtime_item_version ran = {run->id, version};
     runtime_processes_record_argument argument = SPISOR_INIT(runtime_processes_record_argument);
     runtime_processes_record_answer answer = SPISOR_INIT(runtime_processes_record_answer);
     argument.state = run->context->state;
-    argument.host_id = RUNTIME_ECOSYSTEM_HOST_ID;
+    argument.host_id = run->id;
     argument.run = version == NULL ? NULL : &ran;
     argument.run_count = version == NULL ? 0 : 1;
-    argument.check_milliseconds = HOST_OWN_RUN_INTERVAL_MILLISECONDS;
+    argument.check_milliseconds = RUNTIME_DEFAULT_CHECK_MILLISECONDS;
     argument.record = run->record;
     char *copy = NULL;
     if (processes->record_run(processes->context, &argument, &answer, NULL) == SPISOR_OK) {
@@ -125,14 +130,31 @@ static char *recorded(const own_run *run, const char *version) {
     return copy;
 }
 
-void host_start_own_run(own_run *run, const host_context *context) {
+static void stamp(void *context) {
+    own_run *run = context;
+    spisor_memory_release(recorded(run, run->version));
+}
+
+static void start_stamping(own_run *run) {
+    if (!runtime_start_stamping(&run->stamper, stamp, run)) {
+        report(run, run->version, " is recorded, but the system starts no thread that keeps the record up to date",
+               "close some programs, then start it again");
+    }
+}
+
+void host_start_own_run(own_run *run, const host_context *context, const runtime_caller *caller, const char *id) {
     run->context = context;
+    run->caller = caller;
+    run->id = id;
     run->record = NULL;
-    run->version = own_version(context);
+    run->stamper.is_started = 0;
+    run->version = own_version(run);
     run->record = run->version == NULL ? NULL : recorded(run, run->version);
-    run->stamped = runtime_now_milliseconds();
-    if (run->version != NULL && run->record == NULL) {
-        report(run->version, " could not be recorded as running");
+    if (run->record != NULL) {
+        start_stamping(run);
+    } else if (run->version != NULL) {
+        report(run, run->version, " could not be recorded as running",
+               "check that the state folder can be written to, then start it again");
     }
 }
 
@@ -142,31 +164,18 @@ int host_is_own_run_current(const own_run *run, cJSON **refusal) {
         return 0;
     }
     cJSON *set = run->version == NULL ? NULL : runtime_read_active_set(run->context->cache, &out_of_memory);
-    const char *installed = runtime_active_version(set, RUNTIME_ECOSYSTEM_HOST_ID);
+    const char *installed = runtime_active_version(set, run->id);
     int current = installed == NULL || strcmp(installed, run->version) == 0;
     if (!current) {
         const char *parts[1] = {"an update replaced the installed versions while this start began"};
-        *refusal = cli_refusal(parts, 1, "start it again");
+        *refusal = spisor_refusal_json(parts, 1, "start it again");
     }
     cJSON_Delete(set);
     return current && !out_of_memory;
 }
 
-void host_stamp_own_run(own_run *run) {
-    if (run->record != NULL) {
-        spisor_memory_release(recorded(run, run->version));
-        run->stamped = runtime_now_milliseconds();
-    }
-}
-
-void host_stamp_own_run_when_due(own_run *run) {
-    double age = runtime_now_milliseconds() - run->stamped;
-    if (age < 0 || age >= HOST_OWN_RUN_INTERVAL_MILLISECONDS) {
-        host_stamp_own_run(run);
-    }
-}
-
 void host_finish_own_run(own_run *run) {
+    runtime_end_stamping(&run->stamper);
     spisor_memory_release(run->version);
     run->version = NULL;
     if (run->record == NULL) {
@@ -175,7 +184,7 @@ void host_finish_own_run(own_run *run) {
     const runtime_processes_definition *processes = runtime_processes_definition_of();
     runtime_processes_remove_argument argument = SPISOR_INIT(runtime_processes_remove_argument);
     argument.state = run->context->state;
-    argument.host_id = RUNTIME_ECOSYSTEM_HOST_ID;
+    argument.host_id = run->id;
     argument.record = run->record;
     processes->remove_runs(processes->context, &argument, NULL);
     spisor_memory_release(run->record);

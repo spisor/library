@@ -45,8 +45,8 @@ char *runtime_tier_variable(const char *name_template, const char *tier);
 /**
  * Sets in `models` the model variables the standard of loader_id names in `application.proxy.modelVariables`,
  * every `{{TIER}}` in `tierModel` and `tierModelName` standing for a tier in upper case, from the stored model map
- * (spisor/model_map.h) in the setting its front door, the standard's first required plugin at the version a live run
- * of loader_id runs, declares as `frontDoor.modelMap`, `setting:<key>`, merged from the loader's home over the
+ * (spisor/model_map.h) in the setting the plugin front_door, NULL for none, at the version a live run of loader_id
+ * runs, declares as `frontDoor.modelMap`, `setting:<key>`, merged from the loader's home over the
  * portable place over the plugin's defaults. Each tier with an entry is handed its own name, as the map
  * has it, and, to show, its primary's stored `name`, else the model id; the `default` slot is handed `default` under `model`.
  * A front door answers the name of a slot with what the map holds for it at that request, so a window that is open follows
@@ -66,7 +66,8 @@ char *runtime_tier_variable(const char *name_template, const char *tier);
  * be found running, has a manifest that cannot be read, or declares no `frontDoor.modelMap`, or with it NULL when
  * memory runs out.
  */
-int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const cJSON *standard,
-                              cJSON *models, runtime_mapped_models *mapped, cJSON *warnings, cJSON **refusal);
+int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const char *front_door,
+                              const cJSON *standard, cJSON *models, runtime_mapped_models *mapped, cJSON *warnings,
+                              cJSON **refusal);
 
 #endif

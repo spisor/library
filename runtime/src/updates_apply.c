@@ -51,8 +51,7 @@ static int plan_start(const runtime_updates_apply_request *request, start_plan *
     if (out_of_memory) {
         return 0;
     }
-    cJSON *settings = runtime_settings_of_loader(request->settings, target->cache, target->host_id,
-                                                 runtime_map_version(running_of(request), target->host_id));
+    cJSON *settings = runtime_settings_of_registered(request->settings, target->state, target->host_id, target->cache);
     plan->plugins = settings == NULL ? NULL
                                      : runtime_updates_resolve_plugins(settings, request->defaults, target->cache,
                                                                        &plan->catalog, refusal);
@@ -183,6 +182,12 @@ static int activate_moved(const runtime_updates_apply_request *request, const cJ
     return 1;
 }
 
+/** Whether set has id in use at version, or not at all, as a program run from outside the cache. */
+static int is_in_use(const cJSON *set, const char *id, const char *version) {
+    const char *active = runtime_active_version(set, id);
+    return active == NULL || strcmp(active, version) == 0;
+}
+
 /**
  * Whether set is still the one the start was planned with, and holds what the caller runs already.
  *
@@ -200,13 +205,12 @@ static int is_as_planned(const runtime_updates_apply_request *request, const cJS
     }
     const cJSON *running;
     cJSON_ArrayForEach(running, running_of(request)) {
-        const char *active = runtime_active_version(set, running->string);
-        if (active != NULL && cJSON_IsString(running) && strcmp(running->string, request->target.host_id) != 0 &&
-            strcmp(active, running->valuestring) != 0) {
+        if (cJSON_IsString(running) && strcmp(running->string, request->target.host_id) != 0 &&
+            !is_in_use(set, running->string, running->valuestring)) {
             return 0;
         }
     }
-    return 1;
+    return request->version == NULL || is_in_use(set, request->target.host_id, request->version);
 }
 
 static int record_start(const runtime_updates_apply_request *request, const start_plan *plan, start_record *record,

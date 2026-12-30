@@ -39,18 +39,18 @@ static void write_plugin(const char *id, const char *capability) {
 
 static void expect_told_with(const char *list_json, const char *enabled, const char *settings_json, int is_mapped,
                              const char *expected, const char *label) {
-    host_context context;
+    runtime_launch_place place;
     loader_start loader;
     cJSON *refusal = NULL;
-    memset(&context, 0, sizeof context);
+    memset(&place, 0, sizeof place);
     memset(&loader, 0, sizeof loader);
-    context.cache = PLACE;
-    context.state = PLACE;
+    place.cache = PLACE;
+    place.state = PLACE;
     loader.standard = cJSON_Parse(STANDARD);
     loader.plugins = cJSON_Parse(enabled);
     cJSON *list = cJSON_Parse(list_json);
     cJSON *warnings = cJSON_CreateArray();
-    launch_session session = {.context = &context, .loader_id = "acme-loader"};
+    launch_session session = {.place = &place, .loader_id = "acme-loader"};
     CHECK(runtime_write_session_list(PLACE, "acme-loader", list, &refusal));
     cJSON *settings = cJSON_Parse(settings_json);
     CHECK(host_warn_of_vendor(&session, &loader, settings, is_mapped, warnings));
@@ -131,9 +131,12 @@ static void a_window_says_that_the_login_a_model_is_set_to_is_missing(void) {
 static void what_a_plugin_says_cannot_touch_the_terminal(void) {
     launch_session session = {.loader_id = "acme-loader", .told_before = cJSON_CreateArray()};
     const char *parts[2] = {"spisor: it refused, since ", "no\n\x1b[31mkey\xe2\x80\xae"};
-    host_tell(&session, parts, 2);
+    runtime_tell(&session, parts, 2);
     check_text(cJSON_GetStringValue(cJSON_GetArrayItem(session.told_before, 0)),
                "spisor: it refused, since no\\x0a\\x1b[31mkey\\u202e\n", "one line, everything in it visible");
+    runtime_tell_with_fix(&session, parts, 1, "write\nit");
+    check_text(cJSON_GetStringValue(cJSON_GetArrayItem(session.told_before, 1)),
+               "spisor: it refused, since \nfix: write\\x0ait\n", "a fix is a line of its own, in the same entry");
     cJSON_Delete(session.told_before);
 }
 
