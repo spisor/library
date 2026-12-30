@@ -10,6 +10,7 @@
 #include "required_plugins.h"
 
 #include "host_references.h"
+#include "held_file.h"
 #include "hosts_start.h"
 #include "install_run.h"
 #include "pause.h"
@@ -314,6 +315,193 @@ static void a_start_beside_the_host_s_program_and_a_session_keeps_to_the_session
     finish_base();
 }
 
+static cJSON *start_in_process(void) {
+    cJSON *environment = environment_json();
+    cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
+    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1,
+                                           TYPESCRIPT, NULL, 0};
+    cJSON *refusal = NULL;
+    cJSON *answer = runtime_hosts_start(&request, &refusal);
+    CHECK(answer != NULL && refusal == NULL);
+    cJSON_Delete(refusal);
+    cJSON_Delete(libraries);
+    cJSON_Delete(environment);
+    return answer;
+}
+
+/** The last session ran a at 0.9.0, 1.0.0 was installed since, and the host's own program is open. */
+static void start_updated_world(const char *label) {
+    start_world(label);
+    register_test_host("1.0.0");
+    enable_plugin_a();
+    list_plugin("a", "0.9.0", "1.0.0");
+    write_catalog();
+    install_listed("a", "0.9.0");
+    record_a_previous_start();
+    record_the_host_s_program();
+}
+
+/** Starts an action of a, and expects it at version, in the run of the host's last session when reused is not 0. */
+static catalog_answer start_action_at(const char *version, int reused, const char *label) {
+    catalog_answer started = start_layer_in(environment_json(), 0, TYPESCRIPT, "a");
+    expect_success(started, label);
+    check_text(text_at(value_at(started.tree, "plan/plugins"), "a"), version, label);
+    CHECK(reused ? is_true_at(started.tree, "reusedRecordedRun") : is_false_at(started.tree, "reusedRecordedRun"));
+    return started;
+}
+
+static void end_start(catalog_answer started) {
+    const cJSON *plan = value_at(started.tree, "plan");
+    if (plan != NULL) {
+        runtime_hosts_start_undo(plan);
+    }
+    cJSON_Delete(started.tree);
+}
+
+/** The record of a live start of this process, which members, each ending in a comma, begin. */
+static void write_live_record(const char *name, const char *members, const char *run) {
+    char rest[128];
+    char content[512];
+    snprintf(rest, sizeof rest, "bundles/runs/" TEST_HOST "/%s", name);
+    snprintf(content, sizeof content,
+             "{%s\"pid\":%d,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"run\":%s}\n", members,
+             (int)current_process_id(), runtime_now_milliseconds(), run);
+    write_in(state, rest, content);
+}
+
+#define REFERENCES "bundles/" TEST_HOST ".json"
+
+/** An action says nothing of what the host runs next, so what the last session ran before stays there to go back to. */
+static void actions_record_nothing_for_the_next_session(int actions) {
+    start_updated_world("start-actions-then-session");
+    char *references = text_in(state, REFERENCES);
+    char *set = text_in(cache, "hosts/spisor-host.json");
+    for (int action = 0; action < actions; action++) {
+        end_start(start_action_at("1.0.0", 0, "an action after an update"));
+        expect_text_in(state, REFERENCES, references, "the references after an action");
+        expect_text_in(cache, "hosts/spisor-host.json", set, "the set in use after an action");
+    }
+    end_start(start_host(1));
+    char *recorded = text_in(state, REFERENCES);
+    cJSON *kept = parsed(recorded);
+    const cJSON *rollback = cJSON_GetObjectItemCaseSensitive(kept, "rollback");
+    check_text(text_at(rollback, "a"), "0.9.0", "what the session can go back to");
+    cJSON_Delete(kept);
+    spisor_memory_release(recorded);
+    spisor_memory_release(set);
+    spisor_memory_release(references);
+    finish_base();
+}
+
+/** A plugin installed at a newer version than the set holds moves with the next session, and the set with it. */
+static void an_action_of_a_newer_plugin_leaves_the_set_in_use(void) {
+    start_updated_world("start-action-moves");
+    list_plugin("a", "2.0.0", "2.0.0");
+    write_catalog();
+    install_listed("a", "2.0.0");
+    end_start(start_action_at("2.0.0", 0, "an action of the newest"));
+    expect_active("a", "1.0.0", "the set after the action");
+    end_start(start_host(1));
+    expect_active("a", "2.0.0", "the set after the session");
+    finish_base();
+}
+
+/** A login may wait for its user for minutes, while the pages start other actions. */
+static void an_action_beside_a_running_one_runs_what_is_installed(void) {
+    start_updated_world("start-actions-overlap");
+    catalog_answer first = start_action_at("1.0.0", 0, "the first action");
+    catalog_answer second = start_action_at("1.0.0", 0, "the second beside it");
+    end_start(first);
+    end_start(second);
+    write_live_record("older.json", "\"action\":\"a\",", RECORDED_RUN);
+    end_start(start_action_at("1.0.0", 0, "one beside an action that runs the version before"));
+    finish_base();
+}
+
+static void an_action_beside_a_session_and_an_action_keeps_to_the_session(void) {
+    start_updated_world("start-action-of-both");
+    end_start(start_action_at("1.0.0", 0, "before the session"));
+    spisor_memory_release(record_a_live_run());
+    catalog_answer first = start_action_at("0.9.0", 1, "beside the session");
+    end_start(start_action_at("0.9.0", 1, "beside the session and an action"));
+    end_start(first);
+    expect_references(TEST_HOST, "{\"run\":" RECORDED_RUN ",\"next\":{}}", "the session's references");
+    finish_base();
+}
+
+/** The action of a session that ended meanwhile is no session either. */
+static void an_action_started_beside_a_session_is_none_once_that_ended(void) {
+    start_updated_world("start-action-outlives");
+    char *session = record_a_live_run();
+    catalog_answer first = start_action_at("0.9.0", 1, "beside the session");
+    spisor_remove_file_in_place(session);
+    end_start(start_action_at("1.0.0", 0, "after the session"));
+    end_start(first);
+    spisor_memory_release(session);
+    finish_base();
+}
+
+static void an_action_starts_while_the_references_cannot_be_written(void) {
+    held_file held;
+    start_updated_world("start-action-unwritable");
+    char *path = runtime_joined(state, REFERENCES);
+    if (hold_file(&held, path)) {
+        end_start(start_action_at("1.0.0", 0, "with references that cannot be written"));
+        let_go(&held);
+    }
+    spisor_memory_release(path);
+    finish_base();
+}
+
+/** What an action runs stays until it ends, though nothing else names it. */
+static void a_sweep_keeps_what_an_action_runs(void) {
+    start_updated_world("start-action-swept");
+    char *session = record_a_live_run();
+    catalog_answer action = start_action_at("0.9.0", 1, "an action of the version before");
+    spisor_remove_file_in_place(session);
+    spisor_memory_release(session);
+    record_references(TEST_HOST, "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
+    const char *record = text_at(value_at(action.tree, "plan"), "runRecord");
+    cJSON *written = record == NULL ? NULL : read_json_file(record);
+    check_text(text_at(written, "action"), "a", "the action its record names");
+    cJSON_Delete(written);
+    cJSON_Delete(sweep_cache().tree);
+    CHECK(exists_in(cache, "bundles/a/0.9.0/.stored.json"));
+    end_start(action);
+    cJSON_Delete(sweep_cache().tree);
+    CHECK(!exists_in(cache, "bundles/a/0.9.0/.stored.json"));
+    finish_base();
+}
+
+static void expect_start_beside(const char *members, const char *run, int reused, const char *label) {
+    start_updated_world("start-beside-record");
+    write_live_record("beside.json", members, run);
+    end_start(start_action_at(reused ? "0.9.0" : "1.0.0", reused, label));
+    finish_base();
+}
+
+static void only_what_may_be_a_session_keeps_a_start_to_its_versions(void) {
+    expect_start_beside("\"format\":2,", "{}", 1, "a record of a newer version, which says no more");
+    expect_start_beside("", "{\"test-host\":\"1.0.0\",\"typescript-host\":\"2.0.0\"}", 1, "a layer without a plugin");
+    expect_start_beside("", "{\"test-host\":\"1.0.0\",\"runtime\":\"0.0.9\"}", 0,
+                        "the host's program with the library before");
+}
+
+/** A session formed inside its application asks for what is in use as an action does. */
+static void a_session_start_beside_the_host_s_program_alone_applies(void) {
+    start_updated_world("start-inside-beside-program");
+    cJSON *started = start_in_process();
+    CHECK(cJSON_IsFalse(value_at(started, "reusedRecordedRun")));
+    check_text(text_at(value_at(started, "plan/plugins"), "a"), "1.0.0", "a session beside the program alone");
+    char *recorded = text_in(state, REFERENCES);
+    cJSON *kept = parsed(recorded);
+    check_text(text_at(cJSON_GetObjectItemCaseSensitive(kept, "run"), "a"), "1.0.0", "what the session records");
+    cJSON_Delete(kept);
+    spisor_memory_release(recorded);
+    cJSON_Delete(started);
+    finish_base();
+}
+
 static void a_live_recorded_run_with_a_version_that_is_no_text_is_refused_as_unreadable(void) {
     start_world("start-run-number");
     register_test_host("1.0.0");
@@ -573,20 +761,6 @@ static void the_identity_version_is_the_one_the_plan_runs(void) {
     check_text(text_at(value_at(started.tree, "identity"), "version"), "2.0.0", "identity runs the switched version");
     cJSON_Delete(started.tree);
     finish_base();
-}
-
-static cJSON *start_in_process(void) {
-    cJSON *environment = environment_json();
-    cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
-    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1,
-                                           TYPESCRIPT, NULL, 0};
-    cJSON *refusal = NULL;
-    cJSON *answer = runtime_hosts_start(&request, &refusal);
-    CHECK(answer != NULL && refusal == NULL);
-    cJSON_Delete(refusal);
-    cJSON_Delete(libraries);
-    cJSON_Delete(environment);
-    return answer;
 }
 
 /**
@@ -2220,6 +2394,16 @@ int main(void) {
     a_non_session_start_plans_afresh_when_the_recorded_run_is_dead();
     a_start_beside_the_host_s_own_program_alone_runs_what_is_in_use();
     a_start_beside_the_host_s_program_and_a_session_keeps_to_the_session();
+    actions_record_nothing_for_the_next_session(1);
+    actions_record_nothing_for_the_next_session(3);
+    an_action_of_a_newer_plugin_leaves_the_set_in_use();
+    an_action_beside_a_running_one_runs_what_is_installed();
+    an_action_beside_a_session_and_an_action_keeps_to_the_session();
+    an_action_started_beside_a_session_is_none_once_that_ended();
+    an_action_starts_while_the_references_cannot_be_written();
+    a_sweep_keeps_what_an_action_runs();
+    only_what_may_be_a_session_keeps_a_start_to_its_versions();
+    a_session_start_beside_the_host_s_program_alone_applies();
     a_live_recorded_run_with_a_version_that_is_no_text_is_refused_as_unreadable();
     the_running_map_names_the_host_the_layer_and_every_library();
     an_unregistered_host_is_refused_with_the_reinstall_fix();

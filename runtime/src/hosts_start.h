@@ -44,12 +44,13 @@ typedef struct runtime_hosts_start_request {
  * records, refused with the reinstall fix unless it carries a string version and home, its version being
  * the one the plan runs hostId at; the ecosystem settings of that home; and the plan updates.apply answers
  * with running naming hostId, the layer and each library at the version it runs. A start that is not the
- * session start, or is an in-process one, reuses instead the run updates.recorded answers while a live run
- * record names hostId, with a run record of its own and as plugins that run less the running ids, and then
- * answers no next or rollback. The plan's plugins are then narrowed to those the catalog lists in layer_language, an
- * unlisted one running in no layer, and for an action_plugin to it and every plugin of the layer providing,
- * transitively, a capability it consumes; a layer_language the catalog lists no language-host item for is refused,
- * naming it, an action_plugin of another language is refused, naming its language, and a narrowed plugin consuming a
+ * session start, or is an in-process one, reuses instead the run updates.recorded answers while a live run record is
+ * that of a layer of hostId, neither the one of the host's own program nor an action's, with a run record of its own
+ * and as plugins that run less the running ids, and then answers no next or rollback; without such a record it applies
+ * as the session start does, but for an action_plugin records neither references nor active set. The plan's plugins are
+ * then narrowed to those the catalog lists in layer_language, an unlisted one running in no layer, and for an
+ * action_plugin to it and every plugin of the layer providing, transitively, a capability it consumes; a layer_language
+ * the catalog lists no language-host item for is refused, naming it, an action_plugin of another language is refused, naming its language, and a narrowed plugin consuming a
  * capability that no plugin of the layer provides and a plugin of another language does is refused, naming both. runId
  * is the identity the run publishes its ready record and holds its holders under, as runtime_run_identity answers it
  * for the front door runtime_read_loader_layers reads, and standard the loader standard that read holds, absent when

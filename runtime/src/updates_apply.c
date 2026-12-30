@@ -213,6 +213,21 @@ static int is_as_planned(const runtime_updates_apply_request *request, const cJS
     return request->version == NULL || is_in_use(set, request->target.host_id, request->version);
 }
 
+/** Records what the start runs for the starts after it; 0 with *refusal set, or with it NULL when memory runs out. */
+static int record_for_later_starts(const runtime_updates_apply_request *request, const cJSON *set, start_record *record,
+                                   cJSON **refusal) {
+    char *problem = NULL;
+    if (!activate_moved(request, set, record)) {
+        return 0;
+    }
+    if (!runtime_record_host_references(request->target.state, request->target.host_id, &record->references,
+                                        &problem)) {
+        *refusal = runtime_updates_unrecorded(problem);
+        return 0;
+    }
+    return 1;
+}
+
 static int record_start(const runtime_updates_apply_request *request, const start_plan *plan, start_record *record,
                         cJSON **refusal) {
     const runtime_updates_target *host_target = &request->target;
@@ -228,15 +243,10 @@ static int record_start(const runtime_updates_apply_request *request, const star
     const char *version = host_version(request, set);
     int built = !out_of_memory && recorded.run != NULL && start_references(&recorded, record) &&
                 (version == NULL || runtime_map_set(record->references.run, host_target->host_id, version)) &&
-                complete_run(request, &recorded, plan, record) && activate_moved(request, set, record);
+                complete_run(request, &recorded, plan, record) &&
+                (request->action != NULL || record_for_later_starts(request, set, record, refusal));
     runtime_free_host_references(&recorded);
     cJSON_Delete(set);
-    char *problem = NULL;
-    if (built &&
-        !runtime_record_host_references(host_target->state, host_target->host_id, &record->references, &problem)) {
-        *refusal = runtime_updates_unrecorded(problem);
-        return 0;
-    }
     return built;
 }
 
@@ -275,8 +285,8 @@ cJSON *runtime_updates_apply(const runtime_updates_apply_request *request, cJSON
     int recorded = guard != NULL && record_start(request, &plan, &record, refusal);
     int out_of_memory = 0;
     spisor_prepared_path removal;
-    char *run_record = recorded ? runtime_record_run(host_target->state, host_target->host_id, record.references.run,
-                                                     RUNTIME_DEFAULT_CHECK_MILLISECONDS, &removal, &out_of_memory)
+    char *run_record = recorded ? runtime_record_action(host_target->state, host_target->host_id, record.references.run,
+                                                        request->action, &removal, &out_of_memory)
                                 : NULL;
     spisor_unlock(guard);
     cJSON *answer = run_record == NULL ? NULL : started(&record, run_record);

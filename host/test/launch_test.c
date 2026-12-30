@@ -581,16 +581,26 @@ static void install_unmapped_world(host_world *world, const char *label, const c
     spisor_memory_release(node);
 }
 
-/** Records the loader's front door as running, since the session host of these tests runs no plugin. */
-static void record_front_door(const host_world *world) {
+/** Records a start of the loader with its front door at version, of that plugin's action when action is not NULL. */
+static void record_front_door_at(const host_world *world, const char *version, const char *action) {
     spisor_prepared_path removal = {0};
     int out_of_memory = 0;
-    cJSON *run = parsed("{\"" LOADER_ID "\": \"2.0.0\", \"" SESSION_PLUGIN "\": \"2.0.0\"}");
-    char *path = runtime_record_run(world->base.state, LOADER_ID, run, 600000, &removal, &out_of_memory);
+    cJSON *run = parsed("{\"" LOADER_ID "\": \"2.0.0\"}");
+    cJSON_AddStringToObject(run, SESSION_PLUGIN, version);
+    char *path = runtime_record_action(world->base.state, LOADER_ID, run, action, &removal, &out_of_memory);
     CHECK(path != NULL);
     spisor_release_prepared_path(&removal);
     spisor_memory_release(path);
     cJSON_Delete(run);
+}
+
+/**
+ * Records the loader's front door as running, since the session host of these tests runs no plugin, beside an action of
+ * it at a version that is gone, whose map no session reads.
+ */
+static void record_front_door(const host_world *world) {
+    record_front_door_at(world, "1.0.0", SESSION_PLUGIN);
+    record_front_door_at(world, "2.0.0", NULL);
 }
 
 static void expect_tier_handed(const char *label, const char *login, const char *expected) {

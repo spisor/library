@@ -264,13 +264,16 @@ item for is refused, naming it. The layer holding the front door, that of the pl
 other runs as `<loader id>.<language>`, and publishes its ready record and is held under that identity. Such a plugin the
 catalog lists in no language, or a loader naming none whose plugins span two languages, is refused, naming them, as
 no language could hold the front door. A layer reads all it has to know of its loader from the registration, so a loader
-that is a program of its own has no further file for it. Only the front door's session start applies updates; every other layer's reuses
-the run it recorded, so one session applies once. So does an ACTION beside a live run of one of the loader's layers
-(the loader's own program, which shows its pages, is none and holds nothing back), which adds the plugins enabled and
-installed since only when its own is one of them: a provider just installed can log in while windows are open, what
-the session runs stays at its version, and nothing is applied or recorded for the session. That apply records, beside the front door's own layer, the item of
-every other layer the loader's plugins run in at the version its boot hint names, so `updates.check` repairs a damaged
-copy of any of them. A plugin enabled while a session runs therefore reaches a layer other than the front door's only at
+that is a program of its own has no further file for it. The front door's session start applies updates, and every other
+layer's reuses the run it recorded, so one session applies once. Any other start, an in-process session's or an
+ACTION's, reuses that run too while one of the loader's layers runs. The loader's own program, which shows its pages, is
+no layer, and neither is another ACTION: beside those alone, as beside nothing, such a start runs what is installed and
+in use, and a session's is applied as the front door's is. An ACTION never records anything but its own run record, which
+keeps the files it runs and names the plugin as its `action`, so what the last session ran stays recorded to go back to.
+Beside a session it adds the plugins enabled and installed since only when its own is one of them: a provider just
+installed can log in while windows are open, and what the session runs stays at its version. The front door's session
+start records, beside its own layer, the item of every other layer the loader's plugins run in at the version its boot
+hint names, so `updates.check` repairs a damaged copy of any of them. A plugin enabled while a session runs therefore reaches a layer other than the front door's only at
 the next session: that layer's start, even a later one in the same session, reuses the run the front door recorded. The plan loads every hinted
 library with a binary but runtime itself, which the program was started with, and activates every plugin of that plan
 `cache.locate` finds installed. An ACTION plan names its plugin by that plugin's manifest path, the very text the plan's

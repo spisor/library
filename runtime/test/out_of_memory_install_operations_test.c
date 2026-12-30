@@ -1387,13 +1387,14 @@ static void prepare_start_beside_session(void) {
     prepare_start();
     snprintf(path, sizeof path, "bundles/runs/spisor-host/%d.1-1.json", (int)fixture_process_id());
     snprintf(text, sizeof text,
-             "{\"pid\":%d,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"run\":{\"spisor-host\":\"1.0.0\"}}\n",
+             "{\"pid\":%d,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"run\":{\"spisor-host\":\"1.0.0\","
+             "\"typescript-host\":\"2.0.0\"}}\n",
              (int)fixture_process_id(), runtime_now_milliseconds());
     write_in(base.state, path, text);
 }
 
 /** A start of spisor-host, as its session host when session is nonzero; WRONG_RUN for an OK missing what it owes. */
-static spisor_status start_spisor_host(int session) {
+static spisor_status start_spisor_host(int session, const char *action_plugin) {
     static const runtime_item_version layer = {"typescript-host", "2.0.0"};
     static const runtime_item_version libraries[1] = {{"runtime", "0.1.0"}};
     const runtime_hosts_definition *hosts = hosts_service();
@@ -1414,8 +1415,10 @@ static spisor_status start_spisor_host(int session) {
     argument.library_count = 1;
     argument.session = session;
     argument.layer_language = "typescript";
+    argument.action_plugin = action_plugin;
     last_status = hosts->start(hosts->context, &argument, &answer, &refusal);
-    int owed = answer.plan != NULL && answer.plan->run_record != NULL && (!session || answer.timers != NULL);
+    int owed = answer.plan != NULL && answer.plan->run_record != NULL && (!session || answer.timers != NULL) &&
+               answer.reused_recorded_run == (uint32_t)(!session && action_plugin == NULL);
     if (last_status == SPISOR_OK && !owed) {
         last_status = WRONG_RUN;
     }
@@ -1426,11 +1429,15 @@ static spisor_status start_spisor_host(int session) {
 }
 
 static spisor_status run_start(void) {
-    return start_spisor_host(1);
+    return start_spisor_host(1, NULL);
 }
 
 static spisor_status run_start_beside_session(void) {
-    return start_spisor_host(0);
+    return start_spisor_host(0, NULL);
+}
+
+static spisor_status run_start_of_an_action(void) {
+    return start_spisor_host(0, "p");
 }
 
 /** Whether a start beside the session that did not answer OK left the session's run record alone and added none. */
@@ -1844,6 +1851,8 @@ static const operation_case CASES[] = {
     {"hosts' start", prepare_start, run_start, recorded_no_run_unless_applied, SPISOR_OK, 0, {1, 2}},
     {"hosts' start beside a session", prepare_start_beside_session, run_start_beside_session,
      kept_the_session_run_unless_applied, SPISOR_OK, 0, {3, 4}},
+    {"hosts' start of an action", prepare_start, run_start_of_an_action, recorded_no_run_unless_applied, SPISOR_OK, 0,
+     {5, 6}},
     {"hosts' layer_start", prepare_layer_start, run_layer_start, NULL, SPISOR_OK, 0, {11, 12}},
     {"hosts' layer_start of a loader", prepare_loader_layer_start, run_layer_start, NULL, SPISOR_OK, 0, {7, 8}},
     {"loader's check", prepare_loader_check, run_loader_check, NULL, SPISOR_OK, 0, {5, 6}},
