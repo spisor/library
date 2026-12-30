@@ -155,7 +155,8 @@ static spisor_status tell_undrawn(runtime_pages_handle *pages, const runtime_pag
     }
     const cJSON *problem = runtime_pages_problem_of(pages, page->plugin);
     if (problem != NULL) {
-        if (!tell_problems(pages, page->plugin, TERMINAL_ROLE_DANGER_TEXT)) {
+        uint32_t role = runtime_ui_is_left_out_problem(problem) ? TERMINAL_ROLE_TEXT : TERMINAL_ROLE_DANGER_TEXT;
+        if (!tell_problems(pages, page->plugin, role)) {
             return SPISOR_OUT_OF_MEMORY;
         }
         if (runtime_ui_is_uninstalled_problem(problem)) {
