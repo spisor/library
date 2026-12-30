@@ -97,7 +97,9 @@ static int paint_not_running(const runtime_pages_handle *pages) {
         if (!keeps_from_running(pages, problem) || runtime_pages_problem_of(pages, id) != problem) {
             continue;
         }
-        if (runtime_ui_is_left_out_problem(problem)) {
+        if (runtime_ui_is_uninstalled_problem(problem)) {
+            row.state = "not installed";
+        } else if (runtime_ui_is_left_out_problem(problem)) {
             row.state = "for another application";
             row.role = TERMINAL_ROLE_TEXT_MUTED;
         }

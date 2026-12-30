@@ -38,6 +38,10 @@ typedef struct page_book {
     /** The keys each row of the sheet names, a line `<id>: <key> <label>, <key> <label>` for one. */
     char keys[BOOK_SHEET_SIZE];
     size_t column_count;
+    /** The terminal_role of the last cell of each row with one, a line `<id>: <role>` for one. */
+    char roles[BOOK_SHEET_SIZE];
+    /** The terminal_role the page's last text was told in. */
+    uint32_t text_role;
     /** The terminal_role the page's status was last told in. */
     uint32_t status_role;
     char left[BOOK_SHEET_SIZE];
@@ -96,6 +100,7 @@ static inline spisor_status book_title(void *context, const char *title, const c
 
 static inline spisor_status book_text(void *context, const char *text, uint32_t role) {
     CHECK(role <= TERMINAL_ROLE_DANGER_TEXT);
+    ((page_book *)context)->text_role = role;
     book_line(context, "text", &text, 1);
     return SPISOR_OK;
 }
@@ -139,6 +144,14 @@ static inline void book_take_keys(page_book *book, const terminal_row *row) {
     CHECK(row->id == NULL || (row->key_count > 0 && strcmp(row->keys[0].key, "enter") == 0));
 }
 
+static inline void book_take_role(page_book *book, const terminal_row *row) {
+    char line[BOOK_NAME_SIZE * 2];
+    if (row->id != NULL && row->cell_count > 0) {
+        snprintf(line, sizeof line, "%s: %u\n", row->id, (unsigned)row->cells[row->cell_count - 1].role);
+        book_add(book->roles, sizeof book->roles, line);
+    }
+}
+
 /** @implNote The terminal tells what a row is about only where the cursor is, which is never on a row that only tells. */
 static inline spisor_status book_row(void *context, const terminal_row *row) {
     page_book *book = context;
@@ -150,6 +163,7 @@ static inline spisor_status book_row(void *context, const terminal_row *row) {
         book_take_id(book, row->id);
     }
     book_take_keys(book, row);
+    book_take_role(book, row);
     for (size_t index = 0; index < row->cell_count; index++) {
         texts[count++] = row->cells[index].text;
     }
@@ -280,6 +294,7 @@ static inline void book_tell(page_book *book) {
         book->sheet[0] = '\0';
         book->id_count = 0;
         book->keys[0] = '\0';
+        book->roles[0] = '\0';
         book->column_count = 0;
         CHECK(book->program->tell(book->program->context, book_page(book)) == SPISOR_OK);
         book_add(book->told, sizeof book->told, book->sheet);
@@ -321,6 +336,16 @@ static inline void book_press(page_book *book, const char *id, const char *key) 
 
 static inline void book_choose(page_book *book, const char *id) {
     book_press(book, id, "enter");
+}
+
+/** Expects that the last cell of the row id is told in role. */
+static inline void book_expect_role(const page_book *book, const char *id, uint32_t role) {
+    char line[BOOK_NAME_SIZE * 2];
+    snprintf(line, sizeof line, "%s: %u\n", id, (unsigned)role);
+    if (strstr(book->roles, line) == NULL) {
+        fprintf(stderr, "no row is `%s`:\n%s", line, book->roles);
+        check_failures++;
+    }
 }
 
 /** Expects that the row id names keys, `<key> <label>` one after another with a comma between. */

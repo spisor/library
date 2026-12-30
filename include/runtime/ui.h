@@ -454,7 +454,8 @@ typedef struct runtime_ui_session_loader {
  * problem with a version in the cache, at the newest version there, and `available` every catalog plugin with none, at
  * the catalog's latest; the `problems`, a list of {id, version?, detail, fix} records in id order, each an enabled
  * plugin the home cannot draw, its detail naming its manifest where it has one, and, the one problem naming no plugin,
- * one with the id `catalog` and no version when no catalog source yields a catalog; and the catalog `sources` the
+ * one with the id `catalog` and no version when no catalog source yields a catalog, and one of a plugin that serves
+ * another application holding also the `displayName` its catalog states, if any; and the catalog `sources` the
  * groups were read from, those spisor-host's settings name; and when its size reaches it `no_color`, 1 when the
  * environment sets NO_COLOR to a value that is not empty, as no-color.org defines it and every colour C draws follows,
  * so the interface draws without colour exactly when C does; and when its size reaches it the `loader`, NULL for a host

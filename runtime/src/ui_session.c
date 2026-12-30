@@ -232,6 +232,23 @@ static int add_uninstalled(cJSON *problems, const runtime_loader_layers *layers)
     return added;
 }
 
+static cJSON *row_of(const cJSON *rows, const char *id) {
+    cJSON *row;
+    cJSON_ArrayForEach(row, rows) {
+        if (strcmp(runtime_json_text(row, "id"), id) == 0) {
+            return row;
+        }
+    }
+    return NULL;
+}
+
+/** Adds to the problem of id the name the catalog states for the plugin, if any; 0 when memory runs out. */
+static int name_problem(cJSON *problems, const cJSON *catalog, const char *id) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(catalog, "items"), id);
+    const char *name = runtime_json_nonempty_text(item, "displayName");
+    return name == NULL || cJSON_AddStringToObject(row_of(problems, id), "displayName", name) != NULL;
+}
+
 /** Adds to problems each enabled plugin that is the front door of another application; 0 when memory runs out. */
 static int add_left_out(cJSON *problems, const runtime_loader_layers *layers) {
     const cJSON *choice;
@@ -241,7 +258,8 @@ static int add_left_out(cJSON *problems, const runtime_loader_layers *layers) {
         }
         const char *parts[2] = {choice->string, " serves another application and runs only in its sessions"};
         char *detail = spisor_joined_text(parts, 2);
-        int added = detail != NULL && add_problem(problems, choice->string, NULL, detail, LEFT_OUT_FIX);
+        int added = detail != NULL && add_problem(problems, choice->string, NULL, detail, LEFT_OUT_FIX) &&
+                    name_problem(problems, layers->catalog, choice->string);
         spisor_memory_release(detail);
         if (!added) {
             return 0;
@@ -265,16 +283,6 @@ static const char *newest_of(const cJSON *versions) {
         }
     }
     return newest;
-}
-
-static cJSON *row_of(const cJSON *rows, const char *id) {
-    cJSON *row;
-    cJSON_ArrayForEach(row, rows) {
-        if (strcmp(runtime_json_text(row, "id"), id) == 0) {
-            return row;
-        }
-    }
-    return NULL;
 }
 
 /** Adds what is ready to pick in the plugin of the manifest at path, nothing when its file is wrong; 0 out of memory. */
