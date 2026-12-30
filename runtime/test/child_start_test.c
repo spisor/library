@@ -873,7 +873,10 @@ static void a_run_answers_once_its_grandchild_has_ended(const char *action, void
 #if defined(_WIN32)
 static int is_grandchild_noted(const void *unused) {
     (void)unused;
-    return exists_in(pids, "grandchild");
+    char *text = exists_in(pids, "grandchild") ? text_in(pids, "grandchild") : NULL;
+    int is_whole = text != NULL && strchr(text, ' ') != NULL;
+    spisor_memory_release(text);
+    return is_whole;
 }
 
 /** Gives up the privilege that opens every process, which an elevated shell may hand on. */
