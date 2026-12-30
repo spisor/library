@@ -83,15 +83,32 @@ static char *listen_anew(const launch_session *session, cJSON *wire) {
     return endpoint;
 }
 
+/**
+ * Whether due is pause after since, or later by what reading the time may take.
+ *
+ * @implNote Compared as sums, as due is made: just below a power of two the sum is rounded more coarsely than since, so
+ * their difference can come out less than pause.
+ */
+static int is_paused(double due, double since, double pause) {
+    return due >= since + pause && due <= since + pause + READING_MILLISECONDS;
+}
+
+/** The sum passes 2^21 milliseconds, a machine up for 35 minutes. */
+static void a_pause_from_the_very_time_read_is_whole(void) {
+    double since = 2095152.0001;
+    CHECK(is_paused(since + 8000, since, 8000));
+    CHECK(!is_paused(since + 7999, since, 8000));
+    CHECK(!is_paused(since + 8001 + READING_MILLISECONDS, since, 8000));
+}
+
 /** A layer without a pause may also just be started with the front door, no repair of it noted. */
 static void expect_paused(const cJSON *wire, double since, double pause, const char *label) {
     if (pause == 0 && runtime_repair_of(wire, LANGUAGE) == RUNTIME_REPAIR_NONE) {
         return;
     }
-    double left = runtime_repair_time(wire, LANGUAGE, "due") - since;
-    if (runtime_repair_of(wire, LANGUAGE) != RUNTIME_REPAIR_AGAIN || !(left >= pause) ||
-        left > pause + READING_MILLISECONDS) {
-        fprintf(stderr, "%s: started again after %.0f ms, not %.0f\n", label, left, pause);
+    double due = runtime_repair_time(wire, LANGUAGE, "due");
+    if (runtime_repair_of(wire, LANGUAGE) != RUNTIME_REPAIR_AGAIN || !is_paused(due, since, pause)) {
+        fprintf(stderr, "%s: started again after %.4f ms, not %.0f\n", label, due - since, pause);
         check_failures++;
     }
 }
@@ -160,6 +177,7 @@ int main(int count, char **arguments) {
     if (count > 1) {
         return 0;
     }
+    a_pause_from_the_very_time_read_is_whole();
     a_front_door_that_ended_is_not_started_uncounted(arguments[0]);
     each_end_pauses_longer_until_it_is_given_up(at_failed_launch, RUNTIME_ABSENT_GIVEN_UP, 0, "a launch that failed");
     each_end_pauses_longer_until_it_is_given_up(beside_front, RUNTIME_ABSENT_GIVEN_UP, 0, "a repair");
