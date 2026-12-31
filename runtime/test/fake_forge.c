@@ -89,7 +89,7 @@ void fake_forge_release_everything(const char *index, const char *url) {
 const char *fake_forge_file(const char *name, const char *homes) {
     require(text_count < TEXT_LIMIT, "files");
     char *text = texts[text_count++];
-    snprintf(text, TEXT_SIZE, "{\"format\":2,\"name\":\"%s\",\"importName\":\"plugin\",\"homes\":[%s]}", name, homes);
+    snprintf(text, TEXT_SIZE, "{\"format\":4,\"name\":\"%s\",\"importName\":\"plugin\",\"homes\":[%s]}", name, homes);
     return text;
 }
 

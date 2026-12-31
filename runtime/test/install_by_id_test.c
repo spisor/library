@@ -23,6 +23,8 @@
 #define PLUGIN_MANIFEST "{\"importName\":\"greeter\",\"language\":\"typescript\",\"version\":\"1.0.0\",\"entry\":\"dist/index.js\"}"
 #define PLUGIN_ENTRY "export default {};"
 #define FOLDER "git+" FAKE_ROOT
+#define OTHER_ROOT "1000000000000000000000000000000000000001"
+#define THIRD_ROOT "2000000000000000000000000000000000000002"
 
 static char scratch[1024];
 static char *index_good;
@@ -261,6 +263,26 @@ static void installs_from_a_home_serving_the_true_tip(void) {
     char *identity = read_scratch("confirmed/plugins/greeter_identity.json");
     CHECK(identity != NULL && strstr(identity, FAKE_ID) != NULL);
     spisor_memory_release(identity);
+    cJSON_Delete(answer.tree);
+}
+
+/** The repo's file names other repos in every shape a place has: by number, by domain and by its address alone. */
+static void installs_a_repo_whose_file_gives_every_place_its_address(void) {
+    static const char file[] =
+        "{\"format\":4,\"name\":\"greeter\",\"homes\":[" FAKE_HOME("alpha") "],\"implements\":[{\"id\":\"git:" OTHER_ROOT
+        "\",\"at\":[{\"url\":\"https://forge.example/acme/rules.git\",\"number\":\"forge:7\"}],"
+        "\"standards\":[{\"name\":\"naming\",\"version\":1}]}],\"dependencies\":[{\"id\":\"git:" THIRD_ROOT
+        "\",\"at\":[{\"url\":\"https://forge.example/acme/base.git\",\"number\":\"forge:8\"},"
+        "{\"url\":\"https://base.example/base.git\",\"domain\":\"base.example\"},"
+        "{\"url\":\"ssh://git@mirror.example/base.git\"}],\"commit\":\"" OTHER_ROOT "\",\"path\":\"siblings/base\"}]}";
+    fake_forge_reset();
+    fake_repo *alpha = add_released(5, "alpha", file);
+    catalog_answer answer = install_with("addresses", FAKE_ID, "forge:5", NULL);
+    if (succeeded(answer, "a repo file whose places have addresses")) {
+        check_text(text_at(answer.tree, "name"), "greeter", "the name the file states");
+        check_text(text_at(answer.tree, "trueTip"), fake_forge_tip(alpha), "the true tip");
+    }
+    CHECK(exists_in_scratch("addresses/plugins/greeter.json"));
     cJSON_Delete(answer.tree);
 }
 
@@ -839,6 +861,7 @@ static void an_install_says_where_naulas_trust_started(void) {
 static void run_against_the_forge(void) {
     a_cache_naula_cannot_keep_records_in_is_a_warning();
     installs_from_a_home_serving_the_true_tip();
+    installs_a_repo_whose_file_gives_every_place_its_address();
     a_release_is_read_from_a_home_at_the_true_tip_never_a_stale_one();
     a_pending_rename_deploys_under_the_name_the_true_tip_states();
     a_folder_id_installs_at_its_folder();

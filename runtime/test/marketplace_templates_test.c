@@ -141,9 +141,9 @@ static void checks_the_repo_file(const char *root, const template_host *host, ch
     const cJSON *dependency = library_dependency(file);
     const cJSON *path = cJSON_GetObjectItemCaseSensitive(dependency, "path");
     const cJSON *commit = cJSON_GetObjectItemCaseSensitive(dependency, "commit");
-    if (!cJSON_IsNumber(format) || format->valuedouble != 2 || dependency == NULL || !cJSON_IsString(path) ||
+    if (!cJSON_IsNumber(format) || format->valuedouble != 4 || dependency == NULL || !cJSON_IsString(path) ||
         strcmp(path->valuestring, LIBRARY_PATH) != 0 || !cJSON_IsString(commit) || !is_commit(commit->valuestring)) {
-        fprintf(stderr, "%s repo.json: must be format 2 and list the library as %s at a commit in %s\n", host->host,
+        fprintf(stderr, "%s repo.json: must be format 4 and list the library as %s at a commit in %s\n", host->host,
                 LIBRARY_ID, LIBRARY_PATH);
         check_failures++;
     } else {

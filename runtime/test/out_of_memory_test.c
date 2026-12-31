@@ -412,7 +412,7 @@ static spisor_status resolve_a_repo(void) {
     return status;
 }
 
-#define REPO_FILE "{\"format\":2,\"name\":\"lib\",\"importName\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"a\"}]}"
+#define REPO_FILE "{\"format\":4,\"name\":\"lib\",\"importName\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"a\"}]}"
 
 /** naula reads repo.json through cJSON, so a failing allocation inside cJSON must answer out of memory too. */
 static spisor_status parse_a_repo_file(void) {

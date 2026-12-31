@@ -79,7 +79,7 @@ unsigned fake_forge_calls(void);
 unsigned fake_forge_calls_with_token(const char *token);
 
 /**
- * A format 2 repo.json naming `name`, whose import name is `plugin` so any repo name fits, with `homes` the JSON members
+ * A format 4 repo.json naming `name`, whose import name is `plugin` so any repo name fits, with `homes` the JSON members
  * of its homes array; it lives until the reset.
  */
 const char *fake_forge_file(const char *name, const char *homes);
