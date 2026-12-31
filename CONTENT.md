@@ -156,7 +156,7 @@ the library's text to its declaration first.
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.9.1, each service a definition,
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.9.2, each service a definition,
 and names `runtime_contracts`, the exported function answering the text of its contracts. The build writes that text with
 the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header but `pages.h`, for `pages.0`
 from that one with `include/terminal`, or for a standard service from the standard's headers, so a language that cannot read
