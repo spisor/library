@@ -7,7 +7,10 @@ set(Sanitized_systems linux-x64:1 windows-x64:- macos-x64:- macos-arm64:1)
 set(Release_systems linux-x64:1 windows-x64:1 macos-x64:1 macos-arm64:1)
 
 file(READ "${JOBS}" file)
-execute_process(COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${BUILD} -C ${CONFIG} -N
+if(CONFIG)
+    set(of_config -C ${CONFIG})
+endif()
+execute_process(COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${BUILD} ${of_config} -N
     OUTPUT_VARIABLE listing COMMAND_ERROR_IS_FATAL ANY)
 string(REGEX MATCHALL "Test +#[0-9]+: [^ \r\n]+" tests "${listing}")
 list(TRANSFORM tests REPLACE "^Test +#[0-9]+: " "")

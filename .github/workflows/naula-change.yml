@@ -29,7 +29,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -102,7 +102,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -173,7 +173,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -244,7 +244,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -315,7 +315,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -386,7 +386,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -457,7 +457,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -528,7 +528,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -599,7 +599,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -661,7 +661,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -734,7 +734,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -807,7 +807,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -880,7 +880,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -953,7 +953,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -1015,7 +1015,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -1088,7 +1088,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -1150,7 +1150,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -1215,7 +1215,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -1275,7 +1275,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -1337,7 +1337,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -1407,7 +1407,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+          NAULA_COMMIT: '22df427e8859a6b6380b928bb471b3c5f4737050'
         run: |
           token=$TOKEN
           unset TOKEN

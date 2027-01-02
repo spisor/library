@@ -107,10 +107,17 @@ static void tell(const server *opened, const char *name) {
     }
 }
 
+/** @implNote Windows removes no file while the server has it open, which looks for it again and again. */
 static void stop_telling(const server *opened, const char *name) {
     char path[1280];
     snprintf(path, sizeof path, "%s.%s", opened->control, name);
-    CHECK(remove(path) == 0);
+    double since = runtime_now_milliseconds();
+    int is_removed = remove(path) == 0;
+    while (!is_removed && runtime_now_milliseconds() - since < START_TIMEOUT) {
+        runtime_pause_milliseconds(20);
+        is_removed = remove(path) == 0;
+    }
+    CHECK(is_removed);
 }
 
 static char *starts_of(const server *opened) {
