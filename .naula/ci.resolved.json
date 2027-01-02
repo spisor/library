@@ -1,7 +1,19 @@
 {
   "format": 1,
-  "from": "cbc99d33cc71819d715b7e66aaf621280f983417ea524679ff4f4ad0a6a808ea",
+  "from": "95688eceb3e2b2bb3b61c95e9735a2f040b6e690412fa8ab5b4cd4e39a56af8c",
   "jobs": {
+    "readme": {
+      "run": [
+        ["node",{"source":".github/actions/generate-readme/generate-readme.ts"},"--offline","--repository","spisor/library","--output","README.md"]
+      ],
+      "writes": [
+        "README.md"
+      ],
+      "minutes": 10,
+      "tools": {
+        "node": "24.23.0"
+      }
+    },
     "neutral": {
       "run": [
         ["cmake","-P",{"source":".github/actions/neutral/shared.cmake"},{"setting":"NEUTRAL_NAMES"}]
@@ -18,18 +30,6 @@
       "minutes": 10,
       "tools": {
         "cmake": "4.4.4"
-      }
-    },
-    "readme": {
-      "run": [
-        ["node",{"source":".github/actions/generate-readme/generate-readme.ts"},"--offline","--repository","spisor/library","--output","README.md"]
-      ],
-      "writes": [
-        "README.md"
-      ],
-      "minutes": 10,
-      "tools": {
-        "node": "24.23.0"
       }
     }
   }

@@ -1,0 +1,818 @@
+{
+  "jobs": {
+    "change": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "does": "check"
+    },
+    "test": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "windows-x64",
+        "macos-x64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Debug",
+          "--parallel",
+          "-E",
+          "^out_of_memory_"
+        ]
+      ]
+    },
+    "test-memory": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "windows-x64",
+        "macos-x64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Debug",
+          "--parallel",
+          "-R",
+          "^out_of_memory_[a-g]"
+        ]
+      ]
+    },
+    "test-memory-host": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "windows-x64",
+        "macos-x64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Debug",
+          "--parallel",
+          "-R",
+          "^out_of_memory_h"
+        ]
+      ]
+    },
+    "test-memory-more": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "windows-x64",
+        "macos-x64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Debug",
+          "--parallel",
+          "-R",
+          "^out_of_memory_[^a-h]"
+        ]
+      ]
+    },
+    "sanitized": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "macos-arm64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Debug",
+          "-DSPISOR_SANITIZE=ON"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Debug",
+          "--parallel",
+          "-E",
+          "out_of_memory_"
+        ]
+      ]
+    },
+    "sanitized-memory": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "macos-arm64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Debug",
+          "-DSPISOR_SANITIZE=ON"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Debug",
+          "--parallel",
+          "-R",
+          "out_of_memory_[a-g]"
+        ]
+      ]
+    },
+    "sanitized-memory-more": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "macos-arm64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Debug",
+          "-DSPISOR_SANITIZE=ON"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Debug",
+          "--parallel",
+          "-R",
+          "out_of_memory_[^a-gl]"
+        ]
+      ]
+    },
+    "sanitized-launches": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "macos-arm64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Debug",
+          "-DSPISOR_SANITIZE=ON"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Debug",
+          "--parallel",
+          "-R",
+          "out_of_memory_l"
+        ]
+      ]
+    },
+    "sanitized-threads": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64"
+      ],
+      "minutes": 60,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Debug",
+          "-DSPISOR_SANITIZE_THREADS=ON"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Debug"
+        ],
+        {
+          "run": [
+            "setarch",
+            "-R",
+            "ctest",
+            "--test-dir",
+            "build",
+            "--output-on-failure",
+            "-C",
+            "Debug",
+            "-R",
+            "^host_(layers|session_caller)_test$"
+          ],
+          "env": {
+            "TSAN_OPTIONS": "io_sync=0:history_size=7"
+          }
+        }
+      ]
+    },
+    "release": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "windows-x64",
+        "macos-x64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "jdk": "25.0.5.1+2",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Release"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Release"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Release",
+          "--parallel",
+          "-E",
+          "^out_of_memory_"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "-C",
+          "Release",
+          "-V",
+          "-R",
+          "_cost$"
+        ]
+      ]
+    },
+    "release-memory": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "windows-x64",
+        "macos-x64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Release"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Release"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Release",
+          "--parallel",
+          "-R",
+          "^out_of_memory_[a-g]"
+        ]
+      ]
+    },
+    "release-memory-host": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "windows-x64",
+        "macos-x64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Release"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Release"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Release",
+          "--parallel",
+          "-R",
+          "^out_of_memory_h"
+        ]
+      ]
+    },
+    "release-memory-more": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "windows-x64",
+        "macos-x64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Release"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Release"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Release",
+          "--parallel",
+          "-R",
+          "^out_of_memory_[^a-h]"
+        ]
+      ]
+    },
+    "release-arm": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "macos-arm64"
+      ],
+      "minutes": 100,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "jdk": "25.0.5.1+2",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Release"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Release"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Release",
+          "--parallel"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "-C",
+          "Release",
+          "-V",
+          "-R",
+          "_cost$"
+        ]
+      ]
+    },
+    "parity": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "needs": [
+        "change"
+      ],
+      "systems": [
+        "linux-x64",
+        "windows-x64",
+        "macos-arm64"
+      ],
+      "minutes": 60,
+      "siblings": true,
+      "tools": {
+        "node": "24.23.0",
+        "cmake": "4.4.4"
+      },
+      "run": [
+        [
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-DCMAKE_BUILD_TYPE=Release"
+        ],
+        [
+          "cmake",
+          "--build",
+          "build",
+          "--config",
+          "Release",
+          "--target",
+          "parity_test"
+        ],
+        [
+          "ctest",
+          "--test-dir",
+          "build",
+          "--output-on-failure",
+          "-C",
+          "Release",
+          "-R",
+          "^parity_test$"
+        ]
+      ]
+    },
+    "neutral": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "history": true,
+      "login": "read",
+      "use": "neutral"
+    },
+    "numbers": {
+      "on": {
+        "push": [
+          "any"
+        ],
+        "pull": true,
+        "manual": true
+      },
+      "history": true,
+      "use": "numbers"
+    }
+  }
+}

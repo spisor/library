@@ -1,0 +1,51 @@
+{
+  "jobs": {
+    "promote": {
+      "on": {
+        "push": [
+          "development"
+        ]
+      },
+      "needs": [
+        "test",
+        "test-memory",
+        "test-memory-host",
+        "test-memory-more",
+        "sanitized",
+        "sanitized-memory",
+        "sanitized-memory-more",
+        "sanitized-launches",
+        "sanitized-threads",
+        "release",
+        "release-memory",
+        "release-memory-host",
+        "release-memory-more",
+        "release-arm",
+        "parity",
+        "neutral",
+        "numbers"
+      ],
+      "marks": [
+        "neutral"
+      ],
+      "does": "promote"
+    },
+    "readme": {
+      "on": {
+        "push": [
+          "development"
+        ]
+      },
+      "needs": [
+        "promote"
+      ],
+      "marks": [
+        "neutral"
+      ],
+      "use": "readme",
+      "with": {
+        "repository": "spisor/library"
+      }
+    }
+  }
+}
