@@ -1,4 +1,4 @@
-# All tests take longer than a job may, so jobs of ci.json share them: on each system a kind of build is tested on, its jobs
+# All tests take longer than a job may, so the jobs of .naula share them: on each system a kind of build is tested on, its jobs
 # run every test of BUILD once between them. Left out are the second run of what costs are measured with, the jobs that
 # build a single target, and the one under the thread sanitizer, which is meant for two tests alone.
 cmake_minimum_required(VERSION 3.19)

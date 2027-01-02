@@ -39,7 +39,7 @@ add_test(NAME public_headers_are_ascii
     COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/include -P ${CMAKE_CURRENT_SOURCE_DIR}/ascii_check.cmake)
 
 add_test(NAME job_split_check
-    COMMAND ${CMAKE_COMMAND} -DJOBS=${PROJECT_SOURCE_DIR}/ci.json -DBUILD=${CMAKE_BINARY_DIR} -DCONFIG=$<CONFIG>
+    COMMAND ${CMAKE_COMMAND} -DJOBS=${PROJECT_SOURCE_DIR}/.naula/workflows/test.json -DBUILD=${CMAKE_BINARY_DIR} -DCONFIG=$<CONFIG>
         -P ${CMAKE_CURRENT_SOURCE_DIR}/job_split_check.cmake)
 
 include(${PROJECT_SOURCE_DIR}/cmake/header_isolation.cmake)
