@@ -1,0 +1,1458 @@
+# Written by naula ci write from ci.json. Change that file, not this one.
+name: 'change'
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: naula-change-${{ github.ref }}
+  cancel-in-progress: false
+permissions: {}
+defaults:
+  run:
+    shell: bash
+jobs:
+  'change':
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Check the change
+        env:
+          TOKEN: ${{ github.token }}
+          PLACE: github:${{ github.repository_id }}
+          PUSHED_REF: ${{ github.ref }}
+          PREVIOUS: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          previous=()
+          [ -z "$PREVIOUS" ] || previous=(--previous "$PREVIOUS")
+          "$RUNNER_TEMP/naula/build/bin/naula" check --home "$PLACE" --ref "$PUSHED_REF" "${previous[@]}"
+  'test':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'test (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-x64'
+            runner: 'macos-15-intel'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch test
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run test --offline'
+  'test-memory':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'test-memory (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-x64'
+            runner: 'macos-15-intel'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch test-memory
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run test-memory --offline'
+  'test-memory-host':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'test-memory-host (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-x64'
+            runner: 'macos-15-intel'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch test-memory-host
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run test-memory-host --offline'
+  'test-memory-more':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'test-memory-more (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-x64'
+            runner: 'macos-15-intel'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch test-memory-more
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run test-memory-more --offline'
+  'sanitized':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'sanitized (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'macos-arm64'
+            runner: 'macos-15'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch sanitized
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run sanitized --offline'
+  'sanitized-memory':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'sanitized-memory (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'macos-arm64'
+            runner: 'macos-15'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch sanitized-memory
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run sanitized-memory --offline'
+  'sanitized-memory-more':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'sanitized-memory-more (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'macos-arm64'
+            runner: 'macos-15'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch sanitized-memory-more
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run sanitized-memory-more --offline'
+  'sanitized-launches':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'sanitized-launches (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'macos-arm64'
+            runner: 'macos-15'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch sanitized-launches
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run sanitized-launches --offline'
+  'sanitized-threads':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch sanitized-threads
+      - name: Run the job
+        timeout-minutes: 60
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run sanitized-threads --offline'
+  'release':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'release (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-x64'
+            runner: 'macos-15-intel'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch release
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run release --offline'
+  'release-memory':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'release-memory (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-x64'
+            runner: 'macos-15-intel'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch release-memory
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run release-memory --offline'
+  'release-memory-host':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'release-memory-host (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-x64'
+            runner: 'macos-15-intel'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch release-memory-host
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run release-memory-host --offline'
+  'release-memory-more':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'release-memory-more (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-x64'
+            runner: 'macos-15-intel'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch release-memory-more
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run release-memory-more --offline'
+  'release-arm':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    runs-on: macos-15
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch release-arm
+      - name: Run the job
+        timeout-minutes: 100
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run release-arm --offline'
+  'parity':
+    needs: ['change']
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    name: 'parity (${{ matrix.system }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'linux-x64'
+            runner: 'ubuntu-24.04'
+          - system: 'windows-x64'
+            runner: 'windows-2025'
+          - system: 'macos-arm64'
+            runner: 'macos-15'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch parity
+      - name: Run the job
+        timeout-minutes: 60
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run parity --offline'
+  'neutral':
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch neutral
+      - name: Run the job
+        timeout-minutes: 15
+        env:
+          NAULA_CI_LOGIN: ${{ github.token }}
+          NAULA_SETTING_NEUTRAL_NAMES: ${{ vars.NEUTRAL_NAMES }}
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run neutral --offline'
+  'numbers':
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') ||
+      (github.event_name == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch numbers
+      - name: Run the job
+        timeout-minutes: 10
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run numbers --offline'
+  'promote':
+    needs: ['test', 'test-memory', 'test-memory-host', 'test-memory-more', 'sanitized', 'sanitized-memory', 'sanitized-memory-more', 'sanitized-launches', 'sanitized-threads', 'release', 'release-memory', 'release-memory-host', 'release-memory-more', 'release-arm', 'parity', 'neutral', 'numbers']
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/development')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Promote the commit
+        env:
+          NAULA_CI_USER: x-access-token
+          NAULA_CI_TOKEN: ${{ github.token }}
+          NAULA_CI_PLACE: github:${{ github.repository_id }}
+          NAULA_CI_COMMITTER: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+        run: |
+          mail="$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.${GITHUB_SERVER_URL#https://}"
+          export NAULA_CI_AUTHOR="$GITHUB_ACTOR <$mail>"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci promote promote --files "$RUNNER_TEMP"
+  'readme':
+    needs: ['promote']
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/development')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.repository.default_branch || github.ref }}
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch readme
+      - name: Run the job
+        timeout-minutes: 10
+        env:
+          NAULA_CI_LOGIN: ${{ github.token }}
+          NAULA_SETTING_NEUTRAL_NAMES: ${{ vars.NEUTRAL_NAMES }}
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run readme --offline --files "$RUNNER_TEMP/files"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: 'readme'
+          path: ${{ runner.temp }}/files
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+  'readme-commit':
+    needs: 'readme'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch || github.ref }}
+          persist-credentials: false
+      - name: Fetch naula
+        env:
+          TOKEN: ${{ github.token }}
+          NAULA_COMMIT: '3f83ed10fac28ef88fe1e42ec4fcd7bf1a0f3b25'
+        run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
+          read_json() { jq "$@" | tr -d '\r'; }
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          naula="$RUNNER_TEMP/naula"
+          url=$(ask 1472199689 .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
+          pin=$(read_json -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
+          commit=$(read_json -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
+      - name: Build naula
+        run: |
+          naula="${RUNNER_TEMP//\\//}/naula"
+          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$naula/build/bin"
+          cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
+      - name: Check the made files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci check
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: 'readme'
+          path: ${{ runner.temp }}/files
+      - name: Commit the files
+        env:
+          NAULA_CI_USER: x-access-token
+          NAULA_CI_TOKEN: ${{ github.token }}
+          NAULA_CI_PLACE: github:${{ github.repository_id }}
+          NAULA_CI_COMMITTER: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+        run: |
+          mail="$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.${GITHUB_SERVER_URL#https://}"
+          export NAULA_CI_AUTHOR="$GITHUB_ACTOR <$mail>"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci commit readme --files "$RUNNER_TEMP/files"
